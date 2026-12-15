@@ -469,6 +469,39 @@ public sealed class Config : IWindowConfig {{
     runtime.reload().unwrap();
     assert!(host.pop().is_none(), "duplicate reload notification");
     assert_eq!(label(&evaluate(runtime.as_mut(), &window)), Some("after"));
+    // Saving a broken source must report the error without a reload key.
+    fs::write(&source, "invalid automatic edit").unwrap();
+    assert!(
+        await_preparation(&host)
+            .unwrap_err()
+            .contains("build failed")
+    );
+    assert_eq!(label(&evaluate(runtime.as_mut(), &window)), Some("after"));
+
+    // A save during compilation is picked up after the prepared assembly
+    // has been consumed. The first build may already see the latest edit.
+    fs::remove_file(&pid).unwrap();
+    fs::write(&gate, "hold").unwrap();
+    fs::write(&source, config_source("automatic")).unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    while !pid.exists() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "watcher did not retry"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    fs::write(&source, config_source("last edit")).unwrap();
+    assert_eq!(label(&evaluate(runtime.as_mut(), &window)), Some("after"));
+    fs::remove_file(&gate).unwrap();
+    await_preparation(&host).unwrap();
+    runtime.reload().unwrap();
+    await_preparation(&host).unwrap();
+    runtime.reload().unwrap();
+    assert_eq!(
+        label(&evaluate(runtime.as_mut(), &window)),
+        Some("last edit")
+    );
     // Cancel a real blocked compiler, including its MSBuild Exec descendant.
     fs::remove_file(&pid).unwrap();
     fs::write(&gate, "hold").unwrap();

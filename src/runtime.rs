@@ -17,6 +17,7 @@ use shojiwm_lib::{
 };
 
 use crate::bridge::{assembly::GenerationDirectory, evaluator::DotNetDecorationEvaluator, source};
+use crate::watch::Watch;
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct DotNetLauncher;
@@ -51,8 +52,7 @@ impl RuntimeLauncher for DotNetLauncher {
     }
 }
 
-/// Owns the managed runtime through the public lifecycle. The bridge serializes
-/// borrowed requests before sending owned bytes to the dedicated managed thread.
+/// Owns the managed runtime and its reload worker through the public lifecycle.
 pub struct DotNetRuntime {
     context: LaunchContext,
     evaluator: Option<DotNetDecorationEvaluator>,
@@ -169,49 +169,109 @@ fn stage_config(
 
 /// Only owned paths/output cross this worker boundary. It never holds the
 /// evaluator lock or calls managed code, so active requests remain usable.
+enum Preparation {
+    Idle,
+    Requested,
+    Building,
+    Ready(Result<StagedConfig, String>),
+}
+
 struct ReloadJob {
+    watching: bool,
     stop: Arc<AtomicBool>,
-    result: Arc<Mutex<Option<Result<StagedConfig, String>>>>,
+    state: Arc<Mutex<Preparation>>,
     worker: Option<JoinHandle<()>>,
 }
 
 impl ReloadJob {
     fn spawn(
         host: RuntimeHost,
-        prepare: impl FnOnce(&AtomicBool) -> Result<StagedConfig, String> + Send + 'static,
+        mut watch: Option<Watch>,
+        mut prepare: impl FnMut(&AtomicBool) -> Result<StagedConfig, String> + Send + 'static,
     ) -> Result<Self, String> {
         let stop = Arc::new(AtomicBool::new(false));
-        let result = Arc::new(Mutex::new(None));
+        let watching = watch.is_some();
+        let initial = if watching {
+            Preparation::Idle
+        } else {
+            Preparation::Requested
+        };
+        let state = Arc::new(Mutex::new(initial));
         let worker_stop = stop.clone();
-        let worker_result = result.clone();
+        let worker_state = state.clone();
         let worker = thread::Builder::new()
             .name("dotnet-reload".into())
             .spawn(move || {
-                let prepared = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    prepare(&worker_stop)
-                }))
-                .unwrap_or_else(|_| Err(".NET reload worker panicked".into()));
-                let notification = prepared.as_ref().map(|_| ()).map_err(Clone::clone);
-                // Store before notifying, under the same lock, so a retry cannot
-                // overtake an old failure notification.
-                let mut result = worker_result.lock().unwrap();
-                if !worker_stop.load(Ordering::Acquire) {
-                    *result = Some(prepared);
-                    host.send(HostMessage::ReloadReady(notification));
+                let mut scan_failed = false;
+                while !worker_stop.load(Ordering::Acquire) {
+                    let manual = match *worker_state.lock().unwrap() {
+                        Preparation::Requested => Some(true),
+                        Preparation::Idle | Preparation::Ready(Err(_)) => Some(false),
+                        // Never overwrite an assembly awaiting compositor commit.
+                        _ => None,
+                    };
+                    let Some(manual) = manual else {
+                        thread::park();
+                        continue;
+                    };
+                    if let Some(watch) = &mut watch {
+                        let ready = match watch.poll(manual) {
+                            Ok(ready) => {
+                                scan_failed = false;
+                                ready
+                            }
+                            Err(error) => {
+                                if !scan_failed {
+                                    tracing::warn!(%error, "could not scan .NET configuration");
+                                }
+                                scan_failed = true;
+                                manual
+                            }
+                        };
+                        if !ready {
+                            thread::park_timeout(std::time::Duration::from_millis(250));
+                            continue;
+                        }
+                    }
+                    if worker_stop.load(Ordering::Acquire) {
+                        break;
+                    }
+                    *worker_state.lock().unwrap() = Preparation::Building;
+                    let prepared = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        prepare(&worker_stop)
+                    }))
+                    .unwrap_or_else(|_| Err(".NET reload worker panicked".into()));
+                    let notification = prepared.as_ref().map(|_| ()).map_err(Clone::clone);
+                    let mut state = worker_state.lock().unwrap();
+                    if !worker_stop.load(Ordering::Acquire) {
+                        *state = Preparation::Ready(prepared);
+                        host.send(HostMessage::ReloadReady(notification));
+                    }
+                    if watch.is_none() {
+                        break;
+                    }
                 }
             })
             .map_err(|e| format!("could not start reload worker: {e}"))?;
         Ok(Self {
+            watching,
             stop,
-            result,
+            state,
             worker: Some(worker),
         })
+    }
+
+    fn wake(&self) {
+        if let Some(worker) = &self.worker {
+            worker.thread().unpark();
+        }
     }
 }
 
 impl Drop for ReloadJob {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Release);
+        self.wake();
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }
@@ -225,7 +285,30 @@ impl ConfigRuntime for DotNetRuntime {
         if self.evaluator.is_some() {
             return Ok(());
         }
-        self.load_initial(self.stage()?)
+        let config = self.config_path()?.to_owned();
+        let project = self.project();
+        let watch = if self.context.dev && self.preparation.is_none() {
+            match Watch::new(&config, project.as_deref()) {
+                Ok(watch) => Some(watch),
+                Err(error) => {
+                    tracing::warn!(%error, "could not start .NET config watch");
+                    None
+                }
+            }
+        } else {
+            None
+        };
+        let initial = self.stage().and_then(|staged| self.load_initial(staged));
+        // Watch even after an initial compiler error, so saving a fix recovers.
+        if let Some(watch) = watch {
+            match ReloadJob::spawn(self.context.host.clone(), Some(watch), move |stop| {
+                stage_config(&config, project.as_deref(), stop)
+            }) {
+                Ok(job) => self.preparation = Some(job),
+                Err(error) => tracing::warn!(%error, "could not start .NET config watch"),
+            }
+        }
+        initial
     }
 
     fn enable(&mut self) -> Result<(), RuntimeError> {
@@ -239,15 +322,13 @@ impl ConfigRuntime for DotNetRuntime {
     fn prepare_reload(&mut self) -> Result<ReloadPreparation, RuntimeError> {
         self.ensure_running()?;
         if let Some(job) = &self.preparation {
-            // Coalesce repeated reload keys. A failed build has already notified
-            // upstream (which does not call reload on failure), so allow retry.
-            if !job
-                .result
-                .lock()
-                .unwrap()
-                .as_ref()
-                .is_some_and(Result::is_err)
-            {
+            let mut state = job.state.lock().unwrap();
+            if !matches!(*state, Preparation::Idle | Preparation::Ready(Err(_))) {
+                return Ok(ReloadPreparation::Pending);
+            }
+            if self.context.dev && job.watching {
+                *state = Preparation::Requested;
+                job.wake();
                 return Ok(ReloadPreparation::Pending);
             }
         }
@@ -255,7 +336,7 @@ impl ConfigRuntime for DotNetRuntime {
         let config = self.config_path()?.to_owned();
         let project = self.project();
         self.preparation = Some(
-            ReloadJob::spawn(self.context.host.clone(), move |stop| {
+            ReloadJob::spawn(self.context.host.clone(), None, move |stop| {
                 stage_config(&config, project.as_deref(), stop)
             })
             .map_err(error)?,
@@ -269,13 +350,22 @@ impl ConfigRuntime for DotNetRuntime {
             .preparation
             .as_ref()
             .ok_or_else(|| error("reload requires prepare_reload first"))?;
-        let prepared = job
-            .result
-            .lock()
-            .unwrap()
-            .take()
-            .ok_or_else(|| error(".NET reload preparation is still running"))?;
-        self.preparation.take();
+        let prepared = {
+            let mut state = job.state.lock().unwrap();
+            if !matches!(*state, Preparation::Ready(_)) {
+                return Err(error(".NET reload preparation is still running"));
+            }
+            let Preparation::Ready(prepared) = std::mem::replace(&mut *state, Preparation::Idle)
+            else {
+                unreachable!()
+            };
+            prepared
+        };
+        if job.watching {
+            job.wake();
+        } else {
+            self.preparation.take();
+        }
         let (directory, assembly) = prepared.map_err(error)?;
         // Recovery uses the prepared output too; never compile again at commit.
         if self.evaluator.is_none() {
@@ -409,7 +499,7 @@ mod tests {
         let mut runtime = DotNetRuntime::new(ctx);
         let (release, wait) = std::sync::mpsc::channel();
         runtime.preparation = Some(
-            ReloadJob::spawn(host.clone(), move |_| {
+            ReloadJob::spawn(host.clone(), None, move |_| {
                 wait.recv().unwrap();
                 Err("test failure".into())
             })
@@ -461,7 +551,7 @@ mod tests {
         let mut runtime = DotNetRuntime::new(context());
         let (started, wait) = std::sync::mpsc::channel();
         runtime.preparation = Some(
-            ReloadJob::spawn(host.clone(), move |stop| {
+            ReloadJob::spawn(host.clone(), None, move |stop| {
                 let directory = GenerationDirectory::create()?;
                 started.send(directory.path().to_owned()).unwrap();
                 while !stop.load(Ordering::Acquire) {

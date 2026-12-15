@@ -83,3 +83,17 @@ managed evaluation を含む往復を測定します。managed allocation bytes�
 ではありません。1 / 128 / 512 nodes・strings・actions を比較し、CI に速度閾値は設けません。
 native response allocation が一回であることは回帰テストでも検証します。
 数値は JIT・負荷・環境に依存します。
+
+## 開発時の自動 reload
+
+`--dev` 指定時は手動 reload に加えて、保存時にも再読み込みします。
+`--dotnet-project` を指定すると、プロジェクトのあるディレクトリ以下の
+`.cs`、`.csproj`、`.props`、`.targets`、`.resx` を監視します。
+`bin`、`obj`、`.git`、`.vs`、`node_modules`、`target` とシンボリックリンクは
+走査しません。外部の参照プロジェクトを変更した場合は手動で reload してください。
+プロジェクト指定がない場合は `--config` の DLL 本体だけを監視します。
+
+250 ms 間隔でファイル名・更新時刻・サイズ・inode を比較し、変化が止まったら
+準備を始めます。コンパイル中や反映待ちの追加保存は次回の走査で検出します。
+コンパイル失敗後は修正を保存すると再試行します。手動 reload と同じく
+`ReloadReady` で compositor に通知し、反映時にだけ世代を切り替えます。
