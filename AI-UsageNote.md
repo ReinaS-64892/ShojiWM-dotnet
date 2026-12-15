@@ -119,7 +119,7 @@ native response allocation が一回であることは回帰テストでも検�
 | window.composition | 一部（WindowBorder、Box、Label、Button、Image、ClientWindow） | AppIcon、ManagedWindow、ShaderEffect、FontWeight、動的な子要素 |
 | window.decoration / event | 一部（装飾方針、評価、プレビュー、クリック、open、initial configure、first commit、focus、start close、close） | アニメーション描画、実セッションでの装飾切り替え |
 | window の操作と要求 | 一部（移動・リサイズ通知、最大化・最小化・全画面・activate 要求への応答、close、focus などの発行） | 重なり順、リアクティブ更新 |
-| signals / scheduler / runtime | 一部（ウィンドウ単位のキャッシュ、終了期限と汎用タイマーの SchedulerTick、次回実行時刻） | 依存関係、差分更新、再描画抑制 |
+| signals / scheduler / runtime | 一部（ウィンドウ単位のキャッシュ、差分ノードの送信、終了期限と汎用タイマーの SchedulerTick、次回実行時刻） | 依存関係、再評価の抑制 |
 | animation / effect | 未対応 | 座標・サイズ・変形、補間、シェーダー、背景・ウィンドウ効果 |
 | layer / popup | 未対応 | レイヤーの生成・変更・破棄と作成済み効果の評価、ポップアップ効果 |
 | debug | 一部（DebugConfig の enable / commit 時反映） | 動的変更、設定解除 |
@@ -375,3 +375,11 @@ config.Scheduler.CreatePoll(500, poll =>
 その時刻から次の期限を決めます。`NowMs` は直近の発火バッチの compositor 時刻です。
 既定では実行後にランタイム全体を更新対象とし、`invalidateRuntime: false` で抑制できます。
 `Cancel()` は複数回呼べます。reload に成功すると旧世代のタイマーは破棄され、失敗時は継続します。
+
+### キャッシュ済み装飾の差分
+
+通常のキャッシュ再評価では、Rust が前回と今回の検証済みツリーを比較し、
+変更のある部分木を `CompositionPatch::ReplaceNode` で送ります。ツリーに変化がなければ
+`managed_window_only` を返し、ツリーの再構築を省きます。強制再評価、初回評価、
+置換対象の ID が対応しない場合は全体を返します。C# から Rust への転送は引き続き
+ツリー全体が対象です。

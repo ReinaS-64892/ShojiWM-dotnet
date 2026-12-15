@@ -650,7 +650,8 @@ impl DotNetDecorationEvaluator {
         &self,
         snapshot: &WaylandWindowSnapshot,
         now_ms: u64,
-    ) -> Result<DecorationEvaluationResult, DecorationEvaluationError> {
+        force_full: bool,
+    ) -> Result<DecorationCachedEvaluationResult, DecorationEvaluationError> {
         let mut state = self.lock()?;
         let request = EvaluateCachedRequest {
             snapshot: Some(snapshot.clone()),
@@ -659,10 +660,14 @@ impl DotNetDecorationEvaluator {
         };
         let response = self.use_host(&mut state, |host| host.evaluate_cached(request))?;
         let result = self.evaluation_result(&mut state, true, response)?;
-        state
+        let previous = state
             .windows
             .insert(snapshot.id.clone(), (snapshot.clone(), result.clone()));
-        Ok(result)
+        let old = previous
+            .as_ref()
+            .filter(|_| !force_full)
+            .map(|(_, result)| &result.node);
+        Ok(super::composition::cached_update(old, result))
     }
     fn decode_response_tree(
         wire: Option<shojiwm_lib::ssd::WireDecorationNode>,
@@ -730,7 +735,7 @@ impl DecorationEvaluator for DotNetDecorationEvaluator {
                     "cached snapshot windowId mismatch".into(),
                 ));
             }
-            return self.render_cached(snapshot, now_ms).map(Into::into);
+            return self.render_cached(snapshot, now_ms, force_full);
         }
         let state = self.lock()?;
         if let Some(error) = &state.failure {
@@ -743,10 +748,11 @@ impl DecorationEvaluator for DotNetDecorationEvaluator {
         })?;
         drop(state);
         if force_full {
-            return self.render_cached(&snapshot, now_ms).map(Into::into);
+            return self.render_cached(&snapshot, now_ms, true);
         }
         let mut cached: DecorationCachedEvaluationResult = result.into();
         cached.node = None;
+        cached.managed_window_only = true;
         cached.actions.clear();
         Ok(cached)
     }

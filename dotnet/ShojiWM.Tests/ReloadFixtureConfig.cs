@@ -254,6 +254,7 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
             ] };
         if (!context.IsPreview) lastWindow = window;
         var label = text == "environment" ? $"displays:{context.Displays.Count};inputs:{context.Inputs.Count}" : text;
+        if (window.Title == "patch-label") label = "差分";
         return new WindowBorder { Children = [new Label { Text = label }, new ClientWindow(), new Button { OnClick = () => {
             Trace("handler");
             if (text == "after") processes?.Spawn(ProcessSpec.Shell("button"));

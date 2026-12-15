@@ -271,6 +271,44 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
     let tree = evaluate(runtime.as_mut(), &window);
     assert_eq!(label(&tree), Some("initial"));
     let old_handler = handler(&tree).unwrap().to_string();
+    let mut changed = window.clone();
+    changed.title = "patch-label".into();
+    let mut cached = |snapshot: &WaylandWindowSnapshot, force_full| {
+        let result = runtime
+            .request(
+                1234.,
+                RuntimeRequest::Decoration(DecorationRequest::EvaluateCached {
+                    window_id: "1",
+                    window: Some(snapshot),
+                    force_full,
+                }),
+            )
+            .unwrap();
+        let RuntimeReply::CachedEvaluation(result) = result else {
+            panic!("unexpected cached reply")
+        };
+        result
+    };
+    let patched = cached(&changed, false);
+    assert!(patched.node.is_none() && !patched.managed_window_only);
+    assert_eq!(patched.dirty_node_ids, ["root.0"]);
+    assert_eq!(patched.node_patches.len(), 1);
+    assert_eq!(
+        label(patched.node_patches[0].replacement_node().unwrap()),
+        Some("差分")
+    );
+    let unchanged = cached(&changed, false);
+    assert!(
+        unchanged.managed_window_only
+            && unchanged.node.is_none()
+            && unchanged.node_patches.is_empty()
+    );
+    let full = cached(&window, true);
+    assert_eq!(
+        handler(full.node.as_ref().unwrap()),
+        Some(old_handler.as_str())
+    );
+    assert!(full.node_patches.is_empty());
     exercise_pointer_hooks(runtime.as_mut(), &host, &traces);
     let mut rejected = window.clone();
     rejected.title = "reject-native-render".into();
