@@ -69,6 +69,7 @@ public sealed class ConfigurationHost : IDisposable
         var debug = CandidateSession.DebugConfig;
         if (debug is null && CurrentSession.DebugConfig is { FpsCounter: true } or { Profile: true })
             debug = new();
+        CandidateSession.ActivateIpc(CurrentSession);
         SwitchGeneration();
         VerifyUnloads();
         return new(debug);

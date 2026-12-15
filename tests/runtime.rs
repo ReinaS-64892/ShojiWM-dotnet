@@ -124,13 +124,16 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
         }
     }
     let config = config_dir.join(original.file_name().unwrap());
+    let ipc = directory.0.join("runtime.sock");
+    let occupied = directory.0.join("runtime.sock.occupied");
+    fs::write(&occupied, "preserve").unwrap();
     let traces = directory.0.join("threads.log");
     let disposal = directory.0.join("disposal.log");
     let settings = |text: &str, failure: &str| {
         fs::write(
             config_dir.join("fixture-settings.json"),
             serde_json::to_vec(&serde_json::json!({
-                "text": text, "failure": failure, "threadMarker": traces, "marker": disposal,
+                "text": text, "failure": failure, "threadMarker": traces, "marker": disposal, "ipc": ipc,
             }))
             .unwrap(),
         )
@@ -513,6 +516,38 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
         matches!(host.pop(), Some(HostMessage::Env(env)) if env.operations[0].value.as_deref() == Some("5"))
     );
     evaluate(runtime.as_mut(), &window);
+    use std::io::{BufRead, BufReader, Write};
+    use std::os::unix::net::UnixStream;
+    let connect = || {
+        let stream = UnixStream::connect(&ipc).unwrap();
+        stream
+            .set_read_timeout(Some(std::time::Duration::from_secs(3)))
+            .unwrap();
+        BufReader::new(stream)
+    };
+    let read = |stream: &mut BufReader<UnixStream>| {
+        let mut line = String::new();
+        stream.read_line(&mut line).unwrap();
+        serde_json::from_str::<serde_json::Value>(&line).unwrap()
+    };
+    let tick_ipc = |runtime: &mut dyn ConfigRuntime| {
+        let start = std::time::Instant::now();
+        while !host.take_wake_request() {
+            assert!(
+                start.elapsed().as_secs() < 3,
+                "IPC did not wake the compositor"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        runtime.request(0., RuntimeRequest::SchedulerTick).unwrap()
+    };
+    let mut client = connect();
+    writeln!(client.get_mut(), r#"{{"id":1,"method":"generation"}}"#).unwrap();
+    tick_ipc(runtime.as_mut());
+    assert_eq!(
+        read(&mut client),
+        serde_json::json!({"id":1,"result":"initial"})
+    );
     for failure in [
         "constructor",
         "restore",
@@ -524,6 +559,7 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
         "key",
         "size",
         "pointer",
+        "ipc",
     ] {
         settings("rejected", failure);
         assert!(
@@ -542,6 +578,13 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
             matches!(runtime.request(0.0, request_handler(&old_handler)).unwrap(), RuntimeReply::Handler(reply) if reply.invoked)
         );
     }
+    assert_eq!(fs::read_to_string(occupied).unwrap(), "preserve");
+    writeln!(client.get_mut(), r#"{{"id":2,"method":"generation"}}"#).unwrap();
+    tick_ipc(runtime.as_mut());
+    assert_eq!(
+        read(&mut client),
+        serde_json::json!({"id":2,"result":"initial"})
+    );
     use shojiwm_lib::runtime_api::WorkspaceRequest;
     use shojiwm_lib::runtime_workspace::RuntimeWorkspaceActivateRequestSnapshot;
     let activate = |runtime: &mut dyn ConfigRuntime, id: &str, group: Option<&str>| {
@@ -582,8 +625,14 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
         RuntimeReply::SchedulerTick(tick) if !tick.dirty && tick.next_poll_in_ms == Some(50)
         && tick.actions.len() == 1 && tick.actions[0].action == WaylandWindowAction::Close)
     );
+    writeln!(client.get_mut(), r#"{{"id":10,"method":"pending"}}"#).unwrap();
+    tick_ipc(runtime.as_mut());
     settings("after", "");
     reload(runtime.as_mut(), &host).unwrap();
+    assert!(
+        client.fill_buf().unwrap().is_empty(),
+        "old connection survived commit"
+    );
     assert_eq!(background(runtime.as_mut()), None);
     assert!(matches!(host.pop(), Some(HostMessage::Workspace(config)) if config.groups.is_empty()));
     assert!(!activate(runtime.as_mut(), "main", None).invoked);
@@ -602,6 +651,45 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
     assert!(
         matches!(runtime.request(2400., RuntimeRequest::SchedulerTick).unwrap(),
         RuntimeReply::SchedulerTick(tick) if tick.next_poll_in_ms.is_none() && tick.actions.is_empty())
+    );
+    let mut client = connect();
+    let mut second = connect();
+    writeln!(second.get_mut(), r#"{{"id":3,"method":"generation"}}"#).unwrap();
+    tick_ipc(runtime.as_mut());
+    assert_eq!(
+        read(&mut second),
+        serde_json::json!({"id":3,"result":"after"})
+    );
+    writeln!(client.get_mut(), r#"{{"method":"notify","params":7}}"#).unwrap();
+    tick_ipc(runtime.as_mut());
+    assert_eq!(
+        read(&mut client),
+        serde_json::json!({"event":"private","payload":7})
+    );
+    let event = serde_json::json!({"event":"all","payload":7});
+    assert_eq!(read(&mut client), event);
+    assert_eq!(read(&mut second), event);
+    for (method, error) in [
+        ("missing", "unknown method: missing"),
+        ("fail", "IPC failure"),
+    ] {
+        writeln!(client.get_mut(), r#"{{"method":"{method}","id":4}}"#).unwrap();
+        tick_ipc(runtime.as_mut());
+        assert_eq!(read(&mut client), serde_json::json!({"id":4,"error":error}));
+    }
+    writeln!(
+        client.get_mut(),
+        r#"{{"id":5,"method":"echo","params":"日本語"}}"#
+    )
+    .unwrap();
+    tick_ipc(runtime.as_mut());
+    tick_ipc(runtime.as_mut());
+    assert_eq!(
+        read(&mut client),
+        serde_json::json!({"id":5,"result":"日本語"})
+    );
+    assert!(
+        matches!(host.pop(), Some(HostMessage::Env(env)) if env.operations[0].value.as_deref() == Some("日本語"))
     );
     let tree = evaluate(runtime.as_mut(), &window);
     assert_eq!(label(&tree), Some("after"));
@@ -878,6 +966,7 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
         .unwrap();
     assert!(matches!(reply, RuntimeReply::Done));
     runtime.shutdown();
+    assert!(!ipc.exists(), "IPC path survived shutdown");
     runtime.shutdown();
     assert!(runtime.reload().is_err());
     drop(runtime);
@@ -897,6 +986,8 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
         "key",
         "workspace",
         "poll",
+        "ipc",
+        "ipc-cancel",
         "move-end",
         "swipe",
         "disable",

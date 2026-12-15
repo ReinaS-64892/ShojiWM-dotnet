@@ -72,6 +72,8 @@ public sealed partial class RuntimeSession
         actions.Clear();
         try {
             var dirty = enabled && registrations.Updates.Tick(request.Tick);
+            if (enabled)
+                foreach (var server in registrations.Servers) dirty |= server.Drain();
             return new(dirty, null, [.. actions]) { Updates = changes.Complete() };
         } finally { actions.Clear(); }
     }

@@ -204,7 +204,7 @@ native response allocation が一回であることは回帰テストでも検�
 | animation / effect | 一部（配置・変形、矩形・オフセット・透明度のアニメーション予約と取消、装飾シェーダー、背景・ウィンドウ効果） | 実画面での補間・描画確認 |
 | layer / popup | 一部（出力別の効果、ポップアップの不透明領域方針、レイヤー通知、作業領域、レイヤー効果のシグナル依存） | レイヤーのアニメーション、実画面での確認 |
 | debug | 対応（FPS 表示・プロファイルの変更、reload 時の解除） | 実画面での表示確認 |
-| IPC | 未対応 | Unix ソケットの要求・応答、通知、reload と終了時の接続管理 |
+| IPC | 対応（Unix ソケット、同期・非同期応答、通知、reload と終了時の接続管理） | 実セッションで外部バーと接続、残存ソケットの扱い |
 
 ### 機能追加時の確認項目
 
@@ -249,6 +249,40 @@ config.Key.Bind("switch", "Super+F2", () => shortcut.Value = "Super+Return");
 ABI v7 で `SWMReadConfiguration` と `SWMInvokeKeyBinding` を追加しました。
 Rust は候補のショートカットを upstream のパーサーで検証し、commit 後に全登録を
 `RuntimeHost` へ通知します。空の一覧は旧登録を削除します。失敗した候補の登録は公開しません。
+
+## IPC
+
+`Configure` 内で `config.CreateIpcServer()` を呼ぶと、上流と同じ
+`$XDG_RUNTIME_DIR/shojiwm-$WAYLAND_DISPLAY.sock` で待ち受けます。
+未設定時はそれぞれ `/tmp`、`wayland-0` です。引数で別のパスも指定できます。
+使用中のソケットや既存ファイルを保護するため、同名のファイルが残っていると起動に失敗します。
+同じ設定ホスト内の reload は待受ソケットを引き継ぎます。
+
+```csharp
+var ipc = config.CreateIpcServer();
+ipc.Handle("echo", (args, client) => {
+    client.Send("received", args);
+    return args;
+});
+ipc.HandleAsync("delayed", async (args, client, token) => {
+    await Task.Delay(100, token);
+    return args;
+});
+config.Key.Bind("notify", "Super+F8", () =>
+    ipc.Broadcast("clients", System.Text.Json.JsonSerializer.SerializeToElement(ipc.ClientCount)));
+```
+
+UTF-8 の JSON を改行で区切ります。`{"id":1,"method":"echo","params":"hello"}` に対して、
+上の例では送信元に `{"event":"received","payload":"hello"}` と `{"id":1,"result":"hello"}`
+が順に届きます。`id` を省略すると応答はありません。未登録メソッドや例外は `error` で返します。
+同じメソッドを再登録すると最後の登録が有効です。引数と戻り値は `JsonElement?` です。
+
+- `HandleAsync` の通常の await は設定スレッドで再開します。設定 API を呼ぶ処理では
+  `ConfigureAwait(false)` を避けてください。終了時にキャンセルできるよう渡された token を使用します。
+- `Close()` または `Dispose()` で停止します。reload 成功時と shutdown 時にも自動で停止し、
+  旧クライアントを切断します。候補を破棄したときは以前の接続を維持します。
+- ソケットの権限は 0600 です。サーバーごとに最大 64 接続、同時処理 128 件、1 行 1 MiB までです。
+  送信待ちが 64 件または 4 MiB を超えるクライアントは切断します。
 
 ## デバッグ設定
 

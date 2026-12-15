@@ -2,6 +2,19 @@ namespace ShojiWM.Runtime;
 
 internal sealed class ConfigurationBuilder : IConfigBuilder
 {
+    internal List<IpcServer> Servers { get; } = [];
+    private bool registering = true;
+    public IIpcServer CreateIpcServer(string? socketPath = null)
+    {
+        if (!registering) throw new InvalidOperationException("Create IPC servers during Configure");
+        socketPath ??= Path.Combine(Updates.Get("XDG_RUNTIME_DIR") ?? "/tmp",
+            $"shojiwm-{Updates.Get("WAYLAND_DISPLAY") ?? "wayland-0"}.sock");
+        var path = Path.GetFullPath(socketPath);
+        if (Servers.Any(s => s.SocketPath == path)) throw new ArgumentException($"Duplicate IPC socket {path}");
+        var server = new IpcServer(path);
+        Servers.Add(server);
+        return server;
+    }
     public IDebugController Debug => Updates;
     public ISignals Signals => Updates;
     public IScheduler Scheduler => Updates;
@@ -29,6 +42,11 @@ internal sealed class ConfigurationBuilder : IConfigBuilder
     public IRuntimeEnvironment Env => Updates;
     public IProcesses Process => Registry;
 
-    public void Finish() { Registry.Finish(); Workspaces.Finish(); }
-    public void Clear() { Updates.ClearBindings(); Workspaces.Clear(); Inputs.Clear(); Outputs.Clear(); Updates.ClearEvents(); Updates.ClearPolls(); Updates.ClearSignals(); }
+    public void Finish() { registering = false; Registry.Finish(); Workspaces.Finish(); }
+    public void Clear()
+    {
+        foreach (var server in Servers) server.Close();
+        Servers.Clear();
+        Updates.ClearBindings(); Workspaces.Clear(); Inputs.Clear(); Outputs.Clear(); Updates.ClearEvents(); Updates.ClearPolls(); Updates.ClearSignals();
+    }
 }

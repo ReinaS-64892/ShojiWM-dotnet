@@ -3,6 +3,7 @@ namespace ShojiWM;
 /// Registrations are scoped to one configuration generation.
 public interface IConfigBuilder
 {
+    IIpcServer CreateIpcServer(string? socketPath = null);
     IDebugController Debug { get; }
     ISignals Signals { get; }
     IScheduler Scheduler { get; }

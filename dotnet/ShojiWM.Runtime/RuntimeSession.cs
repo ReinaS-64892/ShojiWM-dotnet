@@ -188,7 +188,19 @@ public sealed partial class RuntimeSession : IDisposable
         } finally { actions.Clear(); }
     }
 
-    public LifecycleEnableResult LifecycleEnable(LifecycleEnableRequest request) => LifecycleEnable(request, null);
+    internal void ActivateIpc(RuntimeSession? previous) =>
+        IpcServer.Activate(registrations.Servers, previous?.registrations.Servers);
+
+    public LifecycleEnableResult LifecycleEnable(LifecycleEnableRequest request)
+    {
+        var start = !enabled;
+        var result = LifecycleEnable(request, null);
+        if (start) {
+            try { ActivateIpc(null); }
+            catch { Disable("enable-failed"); throw; }
+        }
+        return result;
+    }
 
     internal LifecycleEnableResult LifecycleEnable(LifecycleEnableRequest request, IReadOnlyDictionary<string, byte[]>? state)
     {

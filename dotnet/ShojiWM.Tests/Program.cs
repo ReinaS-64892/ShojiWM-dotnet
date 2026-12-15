@@ -1,3 +1,4 @@
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using System.Runtime.CompilerServices;
@@ -307,6 +308,52 @@ Test("closed window state is released even if the listener or native result fail
     })).Contains("encoding failure"));
     session.Evaluate(Evaluate());
     Check(config.Created == 3);
+});
+
+Test("IPC default path, fragmented UTF-8, malformed lines and explicit close", () =>
+{
+    var dir = Directory.CreateTempSubdirectory("shoji-ipc-");
+    try {
+        var builder = new ConfigurationBuilder();
+        using var call = builder.Updates.Begin();
+        builder.Env.Set("XDG_RUNTIME_DIR", dir.FullName);
+        builder.Env.Set("WAYLAND_DISPLAY", "wayland-9");
+        using var server = builder.CreateIpcServer();
+        Check(server.SocketPath == Path.Combine(dir.FullName, "shojiwm-wayland-9.sock"));
+        Check(Failure(() => builder.CreateIpcServer()).Contains("Duplicate"));
+        var received = new List<string>();
+        server.Handle("echo", (args, _) => {
+            received.Add(args!.Value.GetString()!);
+            return args;
+        });
+        builder.Finish();
+        Check(Failure(() => builder.CreateIpcServer()).Contains("Configure"));
+        IpcServer.Activate(builder.Servers, null);
+        using var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        socket.Connect(new UnixDomainSocketEndPoint(server.SocketPath));
+        socket.ReceiveTimeout = 3000;
+        using var stream = new NetworkStream(socket);
+        var data = Encoding.UTF8.GetBytes("""
+            bad json
+            []
+            {"method":"echo","params":"日本語"}
+            {"method":"echo","params":"end","id":42}
+
+            """);
+        var split = Array.IndexOf(data, (byte)0xe6) + 1;
+        stream.Write(data.AsSpan(0, split));
+        stream.Write(data.AsSpan(split));
+        Check(SpinWait.SpinUntil(() => {
+            builder.Servers.Single().Drain();
+            return received.Count == 2;
+        }, 3000));
+        Check(server.ClientCount == 1 && received.SequenceEqual(["日本語", "end"]));
+        using var reader = new StreamReader(stream);
+        Check(reader.ReadLine() == """{"id":42,"result":"end"}""");
+        server.Close();
+        server.Close();
+        Check(reader.ReadLine() is null && server.ClientCount == 0 && !File.Exists(server.SocketPath));
+    } finally { dir.Delete(true); }
 });
 
 Test("debug controller merges enable defaults and skips unchanged snapshots", () =>

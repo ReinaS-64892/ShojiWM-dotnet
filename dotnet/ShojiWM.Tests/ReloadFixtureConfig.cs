@@ -67,6 +67,29 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
 
     public void Configure(IConfigBuilder config)
     {
+        if (Setting("ipc", "SHOJI_TEST_IPC") is { } path) {
+            var server = config.CreateIpcServer(path);
+            if (failure == "ipc") config.CreateIpcServer(path + ".occupied");
+            server.HandleAsync("pending", async (_, _, token) => {
+                using var registration = token.Register(() => Trace("ipc-cancel"));
+                await Task.Delay(Timeout.Infinite, token);
+                return null;
+            });
+            server.Handle("generation", (_, _) => throw new Exception("replaced IPC handler"));
+            server.Handle("generation", (_, _) => System.Text.Json.JsonSerializer.SerializeToElement(text));
+            server.Handle("fail", (_, _) => throw new Exception("IPC failure"));
+            server.Handle("notify", (args, client) => {
+                client.Send("private", args);
+                server.Broadcast("all", args);
+                return null;
+            });
+            server.HandleAsync("echo", async (args, _, token) => {
+                await Task.Delay(5, token);
+                Trace("ipc");
+                config.Env.Set("SHOJI_TEST_IPC_ECHO", args!.Value.GetString()!);
+                return args;
+            });
+        }
         processes = config.Process;
         if (text == "rejected") config.Env.Set("SHOJI_TEST_SHARED", "rejected");
         if (text == "rejected") config.Process.Spawn(ProcessSpec.Exec("must-not-escape"));
