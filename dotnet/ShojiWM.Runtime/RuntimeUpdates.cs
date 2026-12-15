@@ -11,20 +11,21 @@ internal sealed class WireUpdates
     public WireInputSettings? Input { get; set; }
     public RuntimeCursorConfigUpdate? Cursor { get; set; }
     public RuntimePointerConfigUpdate? Pointer { get; set; }
+    public RuntimeEventConfigUpdate? Events { get; set; }
     public RuntimeEnvUpdates? Env { get; set; }
 }
 
 // Changes are local to one callback until its result is ready. Neither the
 // configuration nor a candidate assembly changes the CLR's process environment.
-internal sealed class RuntimeUpdates : IRuntimeEnvironment, ICursor, IPointer
+internal sealed partial class RuntimeUpdates : IRuntimeEnvironment, ICursor, IPointer
 {
     private readonly int thread = Environment.CurrentManagedThreadId;
     private bool active;
     private WireUpdates? pending;
     private ImmutableDictionary<string, string?> inherited = ImmutableDictionary<string, string?>.Empty;
     internal readonly record struct State(ImmutableDictionary<string, string?> Values,
-        RuntimeCursorConfigUpdate? Cursor, RuntimePointerConfigUpdate? Pointer);
-    internal State Committed { get; set; } = new(ImmutableDictionary<string, string?>.Empty, null, null);
+        RuntimeCursorConfigUpdate? Cursor, RuntimePointerConfigUpdate? Pointer, Listeners Events);
+    internal State Committed { get; set; } = new(ImmutableDictionary<string, string?>.Empty, null, null, new());
     private ImmutableDictionary<string, string?> Values => Committed.Values;
     private ImmutableDictionary<string, string?>? edits;
     internal void Inherit(RuntimeUpdates previous) => inherited = previous.inherited.SetItems(previous.Values);
@@ -172,12 +173,13 @@ internal sealed class RuntimeUpdates : IRuntimeEnvironment, ICursor, IPointer
         {
             owner.Committed = new(owner.edits ?? owner.Values,
                 owner.pending?.Cursor ?? owner.Committed.Cursor,
-                owner.pending?.Pointer ?? owner.Committed.Pointer);
+                owner.pending?.Pointer ?? owner.Committed.Pointer, owner.Events);
             return owner.pending;
         }
         public void Dispose()
         {
             owner.active = false;
+            owner.subscriptions = null;
             owner.edits = null;
             owner.pending = null;
         }

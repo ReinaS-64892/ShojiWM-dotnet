@@ -9,6 +9,7 @@ public interface IConfigBuilder
     IWorkspaces Workspace { get; }
     IProcesses Process { get; }
     ICursor Cursor { get; }
+    IPointerEvents Events { get; }
     IPointer Pointer { get; }
     IRuntimeEnvironment Env { get; }
 }

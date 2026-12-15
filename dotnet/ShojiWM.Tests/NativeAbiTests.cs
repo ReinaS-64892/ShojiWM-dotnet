@@ -24,7 +24,7 @@ internal static unsafe class NativeAbiTests
         delegate* unmanaged<ArenaString, SwmStatusResult> initialize = &NativeEntryPoint.SWMInitialize;
         delegate* unmanaged<SwmEvaluateInput, SwmEvaluateResult> evaluate = &NativeEntryPoint.SWMEvaluate;
         delegate* unmanaged<SwmStatusResult> shutdown = &NativeEntryPoint.SWMShutdown;
-        Check(version() == 13);
+        Check(version() == 14);
         var hostError = Consume(evaluate(default), 2);
         Check(hostError.Contains("System.InvalidOperationException") && hostError.Contains("NativeEntryPoint.CurrentHost"));
         Consume(shutdown(), 0);

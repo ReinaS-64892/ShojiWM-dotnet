@@ -14,7 +14,7 @@
 初回起動の `preload()` は同期処理です。managed configuration の初期化・検証・切り替えも
 反映時点の同期処理ですが、reload の C# コンパイルは compositor thread で実行しません。
 
-## Native transport ABI v13
+## Native transport ABI v14
 
 Rust ↔ .NET の実行時通信は、操作別 `SWM*` unmanaged export に移行しました。
 JSON invoke、requestId、ExternalRuntimeRequest/Response は廃止しています。
@@ -115,7 +115,7 @@ native response allocation が一回であることは回帰テストでも検�
 | workspace | 対応（グループ設定、Activate 通知、再設定、ウィンドウ操作） | 実セッションでの切り替え確認 |
 | input | 対応（共通・機器別設定、追加・変更・削除通知、配列変更） | 実機での入力確認 |
 | output | 対応（拡張・ミラー・無効化、設定と変更通知） | 実機でのモード変更確認 |
-| cursor / pointer | 一部（テーマ、サイズ、再読込、移動・リサイズの修飾キー） | 移動・スワイプの同期処理と非同期応答、購読解除 |
+| cursor / pointer | 一部（テーマ、サイズ、再読込、修飾キー、移動・スワイプの同期・非同期購読、解除） | 変更ノード・次回実行時刻の通知、実機検証 |
 | window.composition | 一部（WindowBorder、Box、Label、Button、Image、ClientWindow） | AppIcon、ManagedWindow、ShaderEffect、FontWeight、動的な子要素 |
 | window.decoration / event | 一部（評価、プレビュー、クリック、終了通知） | 装飾方針、open、initial configure、first commit、focus、start close |
 | window の操作と要求 | 一部（close、focus、最大化・最小化・全画面などの発行） | move、resize、最大化・最小化・全画面・activate 要求への応答、重なり順 |
@@ -268,3 +268,33 @@ config.Key.Bind("cursor-reload", "Super+F5", config.Cursor.Reload);
 未設定時は `XCURSOR_THEME` と `XCURSOR_SIZE` を参照し、既定値は `default` と 24 です。
 設定と再読込のどちらでも、両環境変数を公開してからカーソルを更新します。
 修飾キーは実行中に片方だけ変更できます。設定ファイルの reload で省略した割り当ては解除されます。
+
+### ポインター移動とスワイプの購読
+
+ABI v14 から `config.Events` で同期・非同期の購読と解除ができます。
+下の例では `Configure` 内で、ウィンドウ上の最初の移動とスワイプ終了を記録します。
+
+```csharp
+void OnMove(ShojiWM.Wire.PointerMoveEventSnapshot motion)
+{
+    if (motion.Target.WindowId is not { } id) return;
+    Console.WriteLine(id);
+    config.Events.PointerMove -= OnMove;
+}
+config.Events.PointerMove += OnMove;
+config.Events.GestureSwipeAsync += async swipe =>
+{
+    if (swipe.Phase == ShojiWM.Wire.GestureSwipePhaseSnapshot.End)
+        await Console.Out.WriteLineAsync($"Swipe {swipe.Fingers}");
+};
+```
+
+`PointerMove` と `GestureSwipe` は同期応答です。長い処理は入力を遅らせます。
+`PointerMoveAsync` と `GestureSwipeAsync` は `ValueTask` を返し、登録順に実行します。
+通常の `await` 後もホストのスレッドに戻ります。設定を操作する場合は
+`ConfigureAwait(false)` や別スレッドに処理を移す方法を避けてください。
+
+非同期の保留枠は上流と同じく移動・スワイプで一つです。最新の入力で上書きしますが、
+スワイプ終了・キャンセルを後続の移動では上書きしません。同期処理と競合すると
+非同期の入力は破棄される場合があります。設定の反映と終了は実行中のコールバックを
+待つため、必ず完了する処理にしてください。世代切り替え時に旧購読を破棄します。

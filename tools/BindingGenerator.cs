@@ -27,9 +27,11 @@ internal static class BindingGenerator
     internal const string Output = "dotnet/ShojiWM/Generated/Protocol.g.cs";
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private static readonly string[] RootTypes =
-        ["WaylandWindowSnapshot", "WaylandOutputSnapshot", "RuntimeInputDeviceSnapshot", "RuntimeInputConfig", "KeyboardLayoutSnapshot", "RuntimeCursorConfigUpdate", "RuntimePointerConfigUpdate", "RuntimeOutputMode", "RuntimeOutputTransform", "RuntimeOutputSubpixel", "WireDecorationNode", "RuntimeWindowAction", "RuntimeDebugConfigUpdate", "RuntimeKeyBindingConfigUpdate", "RuntimeEnvUpdates", "RuntimeWorkspaceConfigUpdate", "RuntimeWorkspaceActivateRequestSnapshot", "WireRuntimeHandler", "WireWindowAction"];
+        ["WaylandWindowSnapshot", "WaylandOutputSnapshot", "RuntimeInputDeviceSnapshot", "RuntimeInputConfig", "KeyboardLayoutSnapshot", "PointerMoveEventSnapshot", "GestureSwipeEventSnapshot", "RuntimeEventConfigUpdate", "RuntimeCursorConfigUpdate", "RuntimePointerConfigUpdate", "RuntimeOutputMode", "RuntimeOutputTransform", "RuntimeOutputSubpixel", "WireDecorationNode", "RuntimeWindowAction", "RuntimeDebugConfigUpdate", "RuntimeKeyBindingConfigUpdate", "RuntimeEnvUpdates", "RuntimeWorkspaceConfigUpdate", "RuntimeWorkspaceActivateRequestSnapshot", "WireRuntimeHandler", "WireWindowAction"];
     private static readonly Dictionary<string, string> Custom = new(StringComparer.Ordinal)
     {
+        ["PointerHitTargetSnapshot"] = "PointerTarget",
+        ["crate::runtime_input::RuntimeInputDeviceSnapshot"] = "RuntimeInputDeviceSnapshot",
         ["WireDecorationChild"] = "WireDecorationNode", // MVP: node children only
         ["WireDimension"] = "Dimension",
         ["WireFontFamily"] = "FontFamily",

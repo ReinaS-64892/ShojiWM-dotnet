@@ -15,9 +15,11 @@ use super::{
         EvaluationContext, EvaluationResponse, InvokeHandlerRequest, WorkspaceActivateRequest,
     },
 };
+use crate::pointer::Hook;
 use shojiwm_lib::runtime_api::{HostMessage, RuntimeHost};
 use shojiwm_lib::runtime_input::RuntimeInputDeviceSnapshot;
 use shojiwm_lib::runtime_process::RuntimeProcessEntry;
+use shojiwm_lib::ssd::DecorationPointerMoveAsyncInvocation;
 use shojiwm_lib::ssd::{
     DecorationCachedEvaluationResult, DecorationEvaluationError, DecorationEvaluationResult,
     DecorationEvaluator, DecorationHandlerInvocation, DecorationTree, ManagedWindowState,
@@ -382,6 +384,51 @@ impl DotNetDecorationEvaluator {
             self.publish(*updates);
         }
         Ok(())
+    }
+
+    pub(crate) fn pointer_hook(
+        &self,
+        event: Hook,
+    ) -> Result<DecorationPointerMoveAsyncInvocation, DecorationEvaluationError> {
+        let mut state = self.lock()?;
+        self.dispatch_hook(&mut state, event, false)
+    }
+
+    pub(crate) fn post_pointer_hook(&self, event: Hook) -> Result<(), DecorationEvaluationError> {
+        // Async motion is lossy when a synchronous request owns the host.
+        let Ok(mut state) = self.state.try_lock() else {
+            return Ok(());
+        };
+        if state.host.is_none() {
+            return Ok(());
+        }
+        let result = self.dispatch_hook(&mut state, event, true)?;
+        self.runtime_host
+            .send(HostMessage::PointerHookResult(result));
+        Ok(())
+    }
+
+    fn dispatch_hook(
+        &self,
+        state: &mut RuntimeState,
+        event: Hook,
+        asynchronous: bool,
+    ) -> Result<DecorationPointerMoveAsyncInvocation, DecorationEvaluationError> {
+        use super::native::{GestureSwipeRequest, PointerMoveRequest};
+        let response = self.use_host(state, |host| match event {
+            Hook::Move(snapshot) => {
+                host.pointer_move(PointerMoveRequest(snapshot.into(), asynchronous))
+            }
+            Hook::Swipe(snapshot) => {
+                host.gesture_swipe(GestureSwipeRequest(snapshot, asynchronous))
+            }
+        })?;
+        self.publish_callback(response.updates)?;
+        Ok(DecorationPointerMoveAsyncInvocation {
+            invoked: response.invoked,
+            actions: response.actions,
+            ..Default::default()
+        })
     }
 
     pub(crate) fn workspace_activate(

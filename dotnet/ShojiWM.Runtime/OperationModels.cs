@@ -17,6 +17,8 @@ public sealed record EvaluateCandidatePreviewRequest(WaylandWindowSnapshot Snaps
 public sealed record EvaluateCachedRequest(WaylandWindowSnapshot? Snapshot, string WindowId, EvaluationContext Context);
 public sealed record InvokeHandlerRequest(string WindowId, string HandlerId, EvaluationContext Context);
 internal sealed record DeviceStateRequest(EvaluationContext Context, KeyboardLayoutSnapshot? Layout);
+internal sealed record PointerMoveRequest(PointerMoveEventSnapshot Event, bool Async);
+internal sealed record GestureSwipeRequest(GestureSwipeEventSnapshot Event, bool Async);
 public sealed record WorkspaceActivateRequest(RuntimeWorkspaceActivateRequestSnapshot Event);
 public sealed record InvokeKeyBindingRequest(string BindingId);
 public sealed record KeyBindingResult(bool Invoked, IReadOnlyList<RuntimeWindowAction> Actions)

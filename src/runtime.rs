@@ -17,6 +17,7 @@ use shojiwm_lib::{
 };
 
 use crate::bridge::{assembly::GenerationDirectory, evaluator::DotNetDecorationEvaluator, source};
+use crate::pointer::{Hook, PointerWorker};
 use crate::watch::Watch;
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -56,6 +57,7 @@ impl RuntimeLauncher for DotNetLauncher {
 pub struct DotNetRuntime {
     context: LaunchContext,
     evaluator: Option<DotNetDecorationEvaluator>,
+    pointer: PointerWorker,
     preparation: Option<ReloadJob>,
     enabled: bool,
     stopped: bool,
@@ -76,6 +78,7 @@ impl DotNetRuntime {
         Self {
             context,
             evaluator: None,
+            pointer: PointerWorker::default(),
             preparation: None,
             enabled: false,
             stopped: false,
@@ -384,6 +387,9 @@ impl ConfigRuntime for DotNetRuntime {
             self.load_initial((directory, assembly))?;
             return self.enable();
         }
+        // Drain the in-flight callback before switching managed generations.
+        // On abort, the next event lazily starts a worker for the old session.
+        self.pointer = PointerWorker::default();
         let current = self.evaluator()?;
         if !current.has_active_host() {
             return Err(error(".NET host is unavailable; restart required"));
@@ -453,6 +459,12 @@ impl ConfigRuntime for DotNetRuntime {
             RuntimeRequest::Workspace(WorkspaceRequest::Activate(event)) => {
                 RuntimeReply::Handler(Box::new(self.evaluator()?.workspace_activate(event)?))
             }
+            RuntimeRequest::Input(InputRequest::PointerMove(event)) => RuntimeReply::PointerHook(
+                self.evaluator()?.pointer_hook(Hook::Move(event.clone()))?,
+            ),
+            RuntimeRequest::Input(InputRequest::GestureSwipe(event)) => RuntimeReply::PointerHook(
+                self.evaluator()?.pointer_hook(Hook::Swipe(event.clone()))?,
+            ),
             RuntimeRequest::Input(InputRequest::KeyBinding { binding_id }) => {
                 RuntimeReply::KeyBinding(self.evaluator()?.invoke_key_binding(binding_id)?)
             }
@@ -468,6 +480,7 @@ impl ConfigRuntime for DotNetRuntime {
                 RuntimeReply::Evaluation(result) => Some(&mut result.actions),
                 RuntimeReply::CachedEvaluation(result) => Some(&mut result.actions),
                 RuntimeReply::Handler(result) => Some(&mut result.actions),
+                RuntimeReply::PointerHook(result) => Some(&mut result.actions),
                 RuntimeReply::KeyBinding(result) => Some(&mut result.actions),
                 RuntimeReply::SchedulerTick(result) => Some(&mut result.actions),
                 _ => None,
@@ -486,6 +499,16 @@ impl ConfigRuntime for DotNetRuntime {
         // Owned notifications are fire-and-forget; no managed reply is awaited.
         // Environment snapshots are copied into the next semantic request.
         match event {
+            RuntimeEvent::PointerMove(event) if self.enabled => {
+                if let Some(evaluator) = &self.evaluator {
+                    self.pointer.post(evaluator, Hook::Move(event));
+                }
+            }
+            RuntimeEvent::GestureSwipe(event) if self.enabled => {
+                if let Some(evaluator) = &self.evaluator {
+                    self.pointer.post(evaluator, Hook::Swipe(event));
+                }
+            }
             RuntimeEvent::DisplayState(state) if state != self.displays => {
                 self.devices_dirty = true;
                 self.displays = state;
@@ -516,6 +539,7 @@ impl ConfigRuntime for DotNetRuntime {
             return;
         }
         self.stopped = true;
+        self.pointer = PointerWorker::default();
         self.preparation.take();
         if let Some(evaluator) = self.evaluator.take() {
             evaluator.retire("shutdown");

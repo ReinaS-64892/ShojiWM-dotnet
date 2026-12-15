@@ -69,6 +69,18 @@ pub struct SwmDeviceStateInput {
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct SwmPointerMoveInput {
+    pub event: AbiPointerMoveEventSnapshot,
+    pub asynchronous: u8,
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SwmGestureSwipeInput {
+    pub event: AbiGestureSwipeEventSnapshot,
+    pub asynchronous: u8,
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct SwmWorkspaceActivateInput {
     pub event: AbiRuntimeWorkspaceActivateRequestSnapshot,
 }
@@ -232,6 +244,7 @@ pub struct WireInputSettings {
     pub devices: Vec<WireDeviceSetting>,
 }
 pub struct WireUpdates {
+    pub events: Option<shojiwm_lib::ssd::RuntimeEventConfigUpdate>,
     pub pointer: Option<shojiwm_lib::runtime_pointer::RuntimePointerConfigUpdate>,
     pub cursor: Option<shojiwm_lib::cursor::RuntimeCursorConfigUpdate>,
     pub displays: Option<Vec<outputs::WireOutputSetting>>,
@@ -257,6 +270,7 @@ impl ConfigUpdates {
             env: updates.env,
             cursor: updates.cursor,
             delta: RuntimeConfigDelta {
+                event_config: updates.events,
                 pointer_config: updates.pointer,
                 display_config: updates.displays.map(outputs::display_config).transpose()?,
                 workspace_config: updates.workspace,
@@ -514,6 +528,64 @@ impl DeviceStateRequest {
             Ok(SwmDeviceStateInput {
                 context: self.context.encode(w)?,
                 layout: w.optional(self.layout.as_ref(), encode_KeyboardLayoutSnapshot)?,
+            })
+        })
+    }
+}
+
+pub struct PointerTarget {
+    pub window_id: Option<String>,
+    pub layer_id: Option<String>,
+}
+pub struct PointerMoveEventSnapshot {
+    pub position: shojiwm_lib::ssd::PointerMovePointSnapshot,
+    pub delta: shojiwm_lib::ssd::PointerMovePointSnapshot,
+    pub target: PointerTarget,
+    pub output_name: Option<String>,
+    pub modifiers: shojiwm_lib::ssd::PointerModifierStateSnapshot,
+    pub timestamp: u64,
+}
+impl From<shojiwm_lib::ssd::PointerMoveEventSnapshot> for PointerMoveEventSnapshot {
+    fn from(event: shojiwm_lib::ssd::PointerMoveEventSnapshot) -> Self {
+        use shojiwm_lib::ssd::PointerHitTargetSnapshot::*;
+        let (window_id, layer_id) = match event.target {
+            Window { window_id } => (Some(window_id), Option::None),
+            Layer { layer_id } => (Option::None, Some(layer_id)),
+            None => (Option::None, Option::None),
+        };
+        Self {
+            position: event.position,
+            delta: event.delta,
+            target: PointerTarget {
+                window_id,
+                layer_id,
+            },
+            output_name: event.output_name,
+            modifiers: event.modifiers,
+            timestamp: event.timestamp,
+        }
+    }
+}
+
+pub struct PointerMoveRequest(pub PointerMoveEventSnapshot, pub bool);
+impl PointerMoveRequest {
+    pub fn borrowed(&self) -> Result<(Writer, SwmPointerMoveInput), String> {
+        borrowed(|w| {
+            Ok(SwmPointerMoveInput {
+                event: encode_PointerMoveEventSnapshot(&self.0, w)?,
+                asynchronous: self.1.into(),
+            })
+        })
+    }
+}
+
+pub struct GestureSwipeRequest(pub shojiwm_lib::ssd::GestureSwipeEventSnapshot, pub bool);
+impl GestureSwipeRequest {
+    pub fn borrowed(&self) -> Result<(Writer, SwmGestureSwipeInput), String> {
+        borrowed(|w| {
+            Ok(SwmGestureSwipeInput {
+                event: encode_GestureSwipeEventSnapshot(&self.0, w)?,
+                asynchronous: self.1.into(),
             })
         })
     }

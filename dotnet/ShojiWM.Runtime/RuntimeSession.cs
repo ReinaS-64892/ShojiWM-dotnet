@@ -106,6 +106,27 @@ public sealed class RuntimeSession : IDisposable
         } finally { actions.Clear(); }
     }
 
+    internal HandlerInvocationResult PointerMove(PointerMoveRequest request) =>
+        PointerHook(request.Event, request.Async, registrations.Updates.Events.Move, registrations.Updates.Events.MoveAsync);
+
+    internal HandlerInvocationResult GestureSwipe(GestureSwipeRequest request) =>
+        PointerHook(request.Event, request.Async, registrations.Updates.Events.Swipe, registrations.Updates.Events.SwipeAsync);
+
+    private HandlerInvocationResult PointerHook<T>(T snapshot, bool asynchronous, Action<T>? sync, Func<T, ValueTask>? asyncHandler)
+    {
+        RequireConfig();
+        using var changes = registrations.Updates.Begin();
+        actions.Clear();
+        try {
+            var invoked = enabled && (asynchronous ? asyncHandler is not null : sync is not null);
+            if (invoked) {
+                if (asynchronous) HookContext.Invoke(asyncHandler!, snapshot);
+                else sync!(snapshot);
+            }
+            return new(invoked, null, [.. actions]) { Updates = changes.Complete() };
+        } finally { actions.Clear(); }
+    }
+
     internal HandlerInvocationResult WorkspaceActivate(WorkspaceActivateRequest request)
     {
         RequireConfig();
@@ -142,7 +163,7 @@ public sealed class RuntimeSession : IDisposable
             if (!enabled) {
                 var builder = new ConfigurationBuilder();
                 builder.Updates.Inherit(registrations.Updates);
-                using var changes = builder.Updates.Begin(new() { Pointer = new() });
+                using var changes = builder.Updates.Begin(new() { Pointer = new(), Events = new() });
                 try { current.Configure(builder); }
                 finally { builder.Finish(); }
                 registrations = builder;
@@ -186,6 +207,9 @@ public sealed class RuntimeSession : IDisposable
     }
     private void Disable(string reason)
     {
+        // Let OnDisable unsubscribe normally. Its changes belong to the
+        // retiring generation and must never replace the new host filter.
+        using var changes = registrations.Updates.Begin();
         try { if (enabled) config?.OnDisable(reason); }
         finally { enabled = false; startup = null; registrations.Clear(); windows.Clear(); actions.Clear(); }
     }

@@ -1077,6 +1077,11 @@
           "name": "Pointer",
           "rust": "pointer",
           "type": "RuntimePointerConfigUpdate?"
+        },
+        {
+          "name": "Events",
+          "rust": "events",
+          "type": "RuntimeEventConfigUpdate?"
         }
       ]
     },
@@ -1483,6 +1488,192 @@
           "type": "string?"
         }
       ]
+    },
+    {
+      "name": "PointerMovePointSnapshot",
+      "semantic": "shojiwm_lib::ssd::PointerMovePointSnapshot",
+      "fields": [
+        {
+          "name": "X",
+          "rust": "x",
+          "type": "double"
+        },
+        {
+          "name": "Y",
+          "rust": "y",
+          "type": "double"
+        }
+      ]
+    },
+    {
+      "name": "PointerModifierStateSnapshot",
+      "semantic": "shojiwm_lib::ssd::PointerModifierStateSnapshot",
+      "fields": [
+        {
+          "name": "Logo",
+          "rust": "logo",
+          "type": "bool"
+        },
+        {
+          "name": "Alt",
+          "rust": "alt",
+          "type": "bool"
+        },
+        {
+          "name": "Ctrl",
+          "rust": "ctrl",
+          "type": "bool"
+        },
+        {
+          "name": "Shift",
+          "rust": "shift",
+          "type": "bool"
+        }
+      ]
+    },
+    {
+      "name": "PointerTarget",
+      "semantic": "super::native::PointerTarget",
+      "fields": [
+        {
+          "name": "WindowId",
+          "rust": "window_id",
+          "type": "string?"
+        },
+        {
+          "name": "LayerId",
+          "rust": "layer_id",
+          "type": "string?"
+        }
+      ]
+    },
+    {
+      "name": "PointerMoveEventSnapshot",
+      "semantic": "super::native::PointerMoveEventSnapshot",
+      "fields": [
+        {
+          "name": "Position",
+          "rust": "position",
+          "type": "PointerMovePointSnapshot"
+        },
+        {
+          "name": "Delta",
+          "rust": "delta",
+          "type": "PointerMovePointSnapshot"
+        },
+        {
+          "name": "Target",
+          "rust": "target",
+          "type": "PointerTarget"
+        },
+        {
+          "name": "OutputName",
+          "rust": "output_name",
+          "type": "string?"
+        },
+        {
+          "name": "Modifiers",
+          "rust": "modifiers",
+          "type": "PointerModifierStateSnapshot"
+        },
+        {
+          "name": "Timestamp",
+          "rust": "timestamp",
+          "type": "ulong"
+        }
+      ]
+    },
+    {
+      "name": "GestureSwipeEventSnapshot",
+      "semantic": "shojiwm_lib::ssd::GestureSwipeEventSnapshot",
+      "fields": [
+        {
+          "name": "Phase",
+          "rust": "phase",
+          "type": "GestureSwipePhaseSnapshot"
+        },
+        {
+          "name": "Fingers",
+          "rust": "fingers",
+          "type": "uint"
+        },
+        {
+          "name": "Position",
+          "rust": "position",
+          "type": "PointerMovePointSnapshot?"
+        },
+        {
+          "name": "DeltaX",
+          "rust": "delta_x",
+          "type": "double"
+        },
+        {
+          "name": "DeltaY",
+          "rust": "delta_y",
+          "type": "double"
+        },
+        {
+          "name": "TotalX",
+          "rust": "total_x",
+          "type": "double"
+        },
+        {
+          "name": "TotalY",
+          "rust": "total_y",
+          "type": "double"
+        },
+        {
+          "name": "VelocityX",
+          "rust": "velocity_x",
+          "type": "double"
+        },
+        {
+          "name": "VelocityY",
+          "rust": "velocity_y",
+          "type": "double"
+        },
+        {
+          "name": "OutputName",
+          "rust": "output_name",
+          "type": "string?"
+        },
+        {
+          "name": "Device",
+          "rust": "device",
+          "type": "RuntimeInputDeviceSnapshot?"
+        },
+        {
+          "name": "Timestamp",
+          "rust": "timestamp",
+          "type": "ulong"
+        }
+      ]
+    },
+    {
+      "name": "RuntimeEventConfigUpdate",
+      "semantic": "shojiwm_lib::ssd::RuntimeEventConfigUpdate",
+      "fields": [
+        {
+          "name": "PointerMove",
+          "rust": "pointer_move",
+          "type": "bool"
+        },
+        {
+          "name": "PointerMoveAsync",
+          "rust": "pointer_move_async",
+          "type": "bool"
+        },
+        {
+          "name": "GestureSwipe",
+          "rust": "gesture_swipe",
+          "type": "bool"
+        },
+        {
+          "name": "GestureSwipeAsync",
+          "rust": "gesture_swipe_async",
+          "type": "bool"
+        }
+      ]
     }
   ],
   "enums": [
@@ -1664,6 +1855,16 @@
         "HorizontalBgr",
         "VerticalRgb",
         "VerticalBgr"
+      ]
+    },
+    {
+      "name": "GestureSwipePhaseSnapshot",
+      "semantic": "shojiwm_lib::ssd::GestureSwipePhaseSnapshot",
+      "values": [
+        "Begin",
+        "Update",
+        "End",
+        "Cancel"
       ]
     }
   ]

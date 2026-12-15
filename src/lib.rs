@@ -1,5 +1,6 @@
 //! A .NET configuration runtime injected through ShojiWM's public runtime API.
 mod bridge;
+mod pointer;
 mod runtime;
 mod watch;
 

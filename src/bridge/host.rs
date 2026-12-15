@@ -11,7 +11,7 @@ use std::{
     sync::{OnceLock, mpsc},
     thread::{self, JoinHandle},
 };
-const ABI_VERSION: u32 = 13;
+const ABI_VERSION: u32 = 14;
 type Initialize = extern "system" fn(ArenaString) -> SwmStatusResult;
 type Shutdown = extern "system" fn() -> SwmStatusResult;
 #[derive(Clone, Copy)]
@@ -25,6 +25,8 @@ struct DotNetExports {
         extern "system" fn(SwmEvaluateCandidatePreviewInput) -> SwmEvaluateResult,
     evaluate_cached: extern "system" fn(SwmEvaluateCachedInput) -> SwmEvaluateResult,
     invoke_handler: extern "system" fn(SwmInvokeHandlerInput) -> SwmInvokeHandlerResult,
+    pointer_move: extern "system" fn(SwmPointerMoveInput) -> SwmInvokeHandlerResult,
+    gesture_swipe: extern "system" fn(SwmGestureSwipeInput) -> SwmInvokeHandlerResult,
     workspace_activate: extern "system" fn(SwmWorkspaceActivateInput) -> SwmInvokeHandlerResult,
     device_state: extern "system" fn(SwmDeviceStateInput) -> SwmInvokeHandlerResult,
     read_configuration: extern "system" fn(SwmDeviceStateInput) -> SwmReadConfigurationResult,
@@ -113,7 +115,7 @@ fn find_hostfxr() -> Result<PathBuf, String> {
 
 fn bootstrap(path: &Path) -> Result<DotNetExports, String> {
     if std::mem::size_of::<usize>() != 8 {
-        return Err("native ABI v13 requires 64-bit pointers".into());
+        return Err("native ABI v14 requires 64-bit pointers".into());
     }
     let path = component_path(path)?;
     let loaded = BOOTSTRAP.get_or_init(|| {
@@ -154,6 +156,8 @@ fn bootstrap(path: &Path) -> Result<DotNetExports, String> {
         let evaluate_candidate_preview = *loader.get_function_with_unmanaged_callers_only::<fn(SwmEvaluateCandidatePreviewInput) -> SwmEvaluateResult>(name, pdcstr!("SWMEvaluateCandidatePreview")).map_err(|e| e.to_string())?;
         let evaluate_cached = *loader.get_function_with_unmanaged_callers_only::<fn(SwmEvaluateCachedInput) -> SwmEvaluateResult>(name, pdcstr!("SWMEvaluateCached")).map_err(|e| e.to_string())?;
         let invoke_handler = *loader.get_function_with_unmanaged_callers_only::<fn(SwmInvokeHandlerInput) -> SwmInvokeHandlerResult>(name, pdcstr!("SWMInvokeHandler")).map_err(|e| e.to_string())?;
+        let pointer_move = *loader.get_function_with_unmanaged_callers_only::<fn(SwmPointerMoveInput) -> SwmInvokeHandlerResult>(name, pdcstr!("SWMPointerMove")).map_err(|e| e.to_string())?;
+        let gesture_swipe = *loader.get_function_with_unmanaged_callers_only::<fn(SwmGestureSwipeInput) -> SwmInvokeHandlerResult>(name, pdcstr!("SWMGestureSwipe")).map_err(|e| e.to_string())?;
         let workspace_activate = *loader.get_function_with_unmanaged_callers_only::<fn(SwmWorkspaceActivateInput) -> SwmInvokeHandlerResult>(name, pdcstr!("SWMWorkspaceActivate")).map_err(|e| e.to_string())?;
         let device_state = *loader.get_function_with_unmanaged_callers_only::<fn(SwmDeviceStateInput) -> SwmInvokeHandlerResult>(name, pdcstr!("SWMDeviceState")).map_err(|e| e.to_string())?;
         let read_configuration = *loader.get_function_with_unmanaged_callers_only::<fn(SwmDeviceStateInput) -> SwmReadConfigurationResult>(name, pdcstr!("SWMReadConfiguration")).map_err(|e| e.to_string())?;
@@ -166,7 +170,7 @@ fn bootstrap(path: &Path) -> Result<DotNetExports, String> {
         let abort_assembly = *loader.get_function_with_unmanaged_callers_only::<fn() -> SwmStatusResult>(name, pdcstr!("SWMAbortAssembly")).map_err(|e| e.to_string())?;
         let drain_preload = *loader.get_function_with_unmanaged_callers_only::<fn() -> SwmStatusResult>(name, pdcstr!("SWMDrainPreload")).map_err(|e| e.to_string())?;
         let shutdown_assemblies = *loader.get_function_with_unmanaged_callers_only::<fn() -> SwmStatusResult>(name, pdcstr!("SWMShutdownAssemblies")).map_err(|e| e.to_string())?;
-        Ok((path.clone(), DotNetExports { initialize, shutdown, arena_free, evaluate, evaluate_preview, evaluate_candidate_preview, evaluate_cached, invoke_handler, workspace_activate, device_state, read_configuration, invoke_key_binding, window_closed, prepare_assembly, lifecycle_enable, lifecycle_disable, commit_assembly, abort_assembly, drain_preload, shutdown_assemblies }))
+        Ok((path.clone(), DotNetExports { initialize, shutdown, arena_free, evaluate, evaluate_preview, evaluate_candidate_preview, evaluate_cached, invoke_handler, pointer_move, gesture_swipe, workspace_activate, device_state, read_configuration, invoke_key_binding, window_closed, prepare_assembly, lifecycle_enable, lifecycle_disable, commit_assembly, abort_assembly, drain_preload, shutdown_assemblies }))
     });
     match loaded {
         Ok((active, api)) if active == &path => Ok(*api),
@@ -227,6 +231,14 @@ impl ManagedHost {
     ) -> Result<HandlerResponse, BridgeError> {
         let (_input_owner, input) = request.borrowed()?;
         (self.api.invoke_handler)(input).decode(self.api.arena_free)
+    }
+    fn pointer_move(&self, request: PointerMoveRequest) -> Result<HandlerResponse, BridgeError> {
+        let (_input_owner, input) = request.borrowed()?;
+        (self.api.pointer_move)(input).decode(self.api.arena_free)
+    }
+    fn gesture_swipe(&self, request: GestureSwipeRequest) -> Result<HandlerResponse, BridgeError> {
+        let (_input_owner, input) = request.borrowed()?;
+        (self.api.gesture_swipe)(input).decode(self.api.arena_free)
     }
     fn workspace_activate(
         &self,
@@ -406,6 +418,18 @@ impl InProcessDotNetHost {
         request: InvokeHandlerRequest,
     ) -> Result<HandlerResponse, BridgeError> {
         self.on_runtime_thread(move |host| host.invoke_handler(request))
+    }
+    pub fn pointer_move(
+        &mut self,
+        request: PointerMoveRequest,
+    ) -> Result<HandlerResponse, BridgeError> {
+        self.on_runtime_thread(move |host| host.pointer_move(request))
+    }
+    pub fn gesture_swipe(
+        &mut self,
+        request: GestureSwipeRequest,
+    ) -> Result<HandlerResponse, BridgeError> {
+        self.on_runtime_thread(move |host| host.gesture_swipe(request))
     }
     pub fn workspace_activate(
         &mut self,

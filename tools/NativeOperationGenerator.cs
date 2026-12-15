@@ -55,6 +55,14 @@ internal static class NativeOperationGenerator
             new("ArenaString", "HandlerId", "ReadString(input.HandlerId)"),
             new("SwmEvaluationContext", "Context", "ReadContext(input.Context)"),
         ]), Handler),
+        new("PointerMove", new("PointerMove", "SwmPointerMoveInput", [
+            new("AbiPointerMoveEventSnapshot", "Event", "ReadPointerMoveEventSnapshot(input.Event, 0)"),
+            new("byte", "Async", "ReadBool(input.Async)"),
+        ]), Handler),
+        new("GestureSwipe", new("GestureSwipe", "SwmGestureSwipeInput", [
+            new("AbiGestureSwipeEventSnapshot", "Event", "ReadGestureSwipeEventSnapshot(input.Event, 0)"),
+            new("byte", "Async", "ReadBool(input.Async)"),
+        ]), Handler),
         new("WorkspaceActivate", new("WorkspaceActivate", "SwmWorkspaceActivateInput", [
             new("AbiRuntimeWorkspaceActivateRequestSnapshot", "Event", "ReadRuntimeWorkspaceActivateRequestSnapshot(input.Event, 0)"),
         ]), Handler),
@@ -132,11 +140,11 @@ internal static class NativeOperationGenerator
                 entry.AppendLine($"            failureStatus = NativeFailureStatus.InvalidArgument;\n            var request = AbiConvert.Read{request.Name}(input);");
             entry.AppendLine("            failureStatus = NativeFailureStatus.SemanticError;");
             string call = $"current.{operation.Name}({(operation.Input is null ? "" : "request")})";
-            if (operation.Name is "Evaluate" or "EvaluateCached" or "InvokeHandler" or "InvokeKeyBinding" or "WorkspaceActivate" or "DeviceState")
+            if (operation.Name is "Evaluate" or "EvaluateCached" or "InvokeHandler" or "InvokeKeyBinding" or "PointerMove" or "GestureSwipe" or "WorkspaceActivate" or "DeviceState")
             {
                 string id = operation.Name switch {
                     "Evaluate" => "request.Snapshot.Id",
-                    "InvokeKeyBinding" or "WorkspaceActivate" or "DeviceState" => "null",
+                    "InvokeKeyBinding" or "PointerMove" or "GestureSwipe" or "WorkspaceActivate" or "DeviceState" => "null",
                     _ => "request.WindowId",
                 };
                 entry.AppendLine($"            return current.CurrentSession.Publish({id}, request, static (session, input) => AbiConvert.Write{operation.Result!.Name}(session.{operation.Name}(input)));");

@@ -341,7 +341,18 @@ sealed class LifecycleConfig : IWindowConfig
     public int Enables { get; private set; }
     public int Disables { get; private set; }
     public void OnEnable(string reason) => Enables++;
-    public void OnDisable(string reason) => Disables++;
+    private IPointerEvents? events;
+    private void Move(ShojiWM.Wire.PointerMoveEventSnapshot snapshot) { }
+    public void Configure(IConfigBuilder config)
+    {
+        events = config.Events;
+        events.PointerMove += Move;
+    }
+    public void OnDisable(string reason)
+    {
+        events!.PointerMove -= Move;
+        Disables++;
+    }
     public CompositionNode RenderWindow(WaylandWindow window, RenderContext context) => new ClientWindow();
 }
 

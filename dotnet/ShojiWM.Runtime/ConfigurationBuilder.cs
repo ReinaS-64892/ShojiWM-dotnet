@@ -23,6 +23,7 @@ internal sealed class ConfigurationBuilder : IConfigBuilder, IKeyBindings
         Workspaces = new(Updates);
     }
     public ICursor Cursor => Updates;
+    public IPointerEvents Events => Updates;
     public IPointer Pointer => Updates;
     public IRuntimeEnvironment Env => Updates;
     public IProcesses Process => Registry;
@@ -53,5 +54,5 @@ internal sealed class ConfigurationBuilder : IConfigBuilder, IKeyBindings
         return true;
     }
 
-    public void Clear() { bindings.Clear(); Workspaces.Clear(); Inputs.Clear(); Outputs.Clear(); }
+    public void Clear() { bindings.Clear(); Workspaces.Clear(); Inputs.Clear(); Outputs.Clear(); Updates.ClearEvents(); }
 }

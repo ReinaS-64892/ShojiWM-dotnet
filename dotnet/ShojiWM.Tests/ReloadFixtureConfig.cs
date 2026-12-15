@@ -106,6 +106,34 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
             config.Env.Set("SHOJI_TEST_SHARED", "設定");
             config.Env.Unset("SHOJI_TEST_REMOVED");
             config.Env.Publish();
+            void OnMove(ShojiWM.Wire.PointerMoveEventSnapshot motion)
+            {
+                if (motion.Target.WindowId == "1" && motion.Modifiers.Logo && motion.Delta.Y == -0.5
+                    && motion.Position.X == 4 && motion.OutputName == "画面" && motion.Timestamp == 123)
+                    lastWindow?.Focus();
+                config.Events.PointerMove -= OnMove;
+                if (motion.Timestamp == 0) throw new Exception("abort pointer change");
+            }
+            config.Events.PointerMove += OnMove;
+            config.Events.GestureSwipe += swipe => {
+                if (swipe is { Fingers: 3, TotalX: 17, VelocityY: -3, Position: null }) lastWindow?.Close();
+            };
+            config.Events.PointerMoveAsync += async motion => {
+                Trace("move-start");
+                for (var i = 0; i < 500 && !File.Exists(threadMarker + ".release"); i++)
+                    await Task.Delay(10);
+                Trace("move-end");
+                config.Env.Set("TARGET", motion.Target.LayerId ?? "none");
+            };
+            config.Events.PointerMoveAsync += motion => {
+                if (config.Env.Get("TARGET") == "layer-1") lastWindow?.Focus();
+                return ValueTask.CompletedTask;
+            };
+            config.Events.GestureSwipeAsync += async swipe => {
+                await Task.Yield();
+                Trace("swipe");
+                if (swipe.Phase == ShojiWM.Wire.GestureSwipePhaseSnapshot.End) lastWindow?.Close();
+            };
             config.Cursor.Configure("  test  ", 32);
             config.Pointer.BindWindowMoveModifier(" Super + + Shift ");
             config.Pointer.BindWindowResizeModifier("Alt");

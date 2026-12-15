@@ -213,6 +213,9 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
         RuntimeProcessEntry, RuntimeProcessLaunch, RuntimeProcessReloadPolicy,
         RuntimeProcessRestartPolicy, RuntimeProcessRunPolicy,
     };
+    assert!(
+        matches!(host.pop(), Some(HostMessage::EventFilter(filter)) if filter.pointer_move && filter.pointer_move_async && filter.gesture_swipe && filter.gesture_swipe_async)
+    );
     let Some(HostMessage::Process(processes)) = host.pop() else {
         panic!("missing process config")
     };
@@ -264,6 +267,7 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
     let tree = evaluate(runtime.as_mut(), &window);
     assert_eq!(label(&tree), Some("initial"));
     let old_handler = handler(&tree).unwrap().to_string();
+    exercise_pointer_hooks(runtime.as_mut(), &host, &traces);
     let mut rejected = window.clone();
     rejected.title = "reject-native-render".into();
     let failure = runtime.request(
@@ -403,6 +407,9 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
     );
     assert!(
         matches!(host.pop(), Some(HostMessage::Pointer(pointer)) if pointer.window_move_modifier.is_none() && pointer.window_resize_modifier.is_none())
+    );
+    assert!(
+        matches!(host.pop(), Some(HostMessage::EventFilter(filter)) if !filter.pointer_move && !filter.pointer_move_async && !filter.gesture_swipe && !filter.gesture_swipe_async)
     );
     assert!(matches!(host.pop(), Some(HostMessage::Process(update)) if update.entries.is_empty()));
     assert!(matches!(host.pop(), Some(HostMessage::Debug(update)) if update.fps_counter));
@@ -554,6 +561,9 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
             .as_deref(),
         Some("us")
     );
+    assert!(
+        matches!(host.pop(), Some(HostMessage::EventFilter(filter)) if !filter.pointer_move && !filter.pointer_move_async && !filter.gesture_swipe && !filter.gesture_swipe_async)
+    );
     assert!(matches!(host.pop(), Some(HostMessage::Process(update)) if update.entries.is_empty()));
     assert!(matches!(host.pop(), Some(HostMessage::Debug(_))));
     assert!(matches!(runtime.request(0.0, key("new")).unwrap(),
@@ -653,6 +663,8 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
         "handler",
         "key",
         "workspace",
+        "move-end",
+        "swipe",
         "disable",
         "dispose",
     ] {
@@ -782,6 +794,9 @@ public sealed class Config : IWindowConfig {{
         matches!(host.pop(), Some(HostMessage::KeyBindings(update)) if update.entries.is_empty())
     );
     assert!(matches!(host.pop(), Some(HostMessage::Pointer(_))));
+    assert!(
+        matches!(host.pop(), Some(HostMessage::EventFilter(filter)) if !filter.pointer_move && !filter.pointer_move_async && !filter.gesture_swipe && !filter.gesture_swipe_async)
+    );
     assert!(matches!(host.pop(), Some(HostMessage::Process(update)) if update.entries.is_empty()));
     assert!(host.pop().is_none(), "duplicate reload notification");
     assert_eq!(label(&evaluate(runtime.as_mut(), &window)), Some("after"));
@@ -822,6 +837,9 @@ public sealed class Config : IWindowConfig {{
         matches!(host.pop(), Some(HostMessage::KeyBindings(update)) if update.entries.is_empty())
     );
     assert!(matches!(host.pop(), Some(HostMessage::Pointer(_))));
+    assert!(
+        matches!(host.pop(), Some(HostMessage::EventFilter(filter)) if !filter.pointer_move && !filter.pointer_move_async && !filter.gesture_swipe && !filter.gesture_swipe_async)
+    );
     assert!(matches!(host.pop(), Some(HostMessage::Process(update)) if update.entries.is_empty()));
     // Cancel a real blocked compiler, including its MSBuild Exec descendant.
     fs::remove_file(&pid).unwrap();
@@ -855,4 +873,104 @@ public sealed class Config : IWindowConfig {{
     assert!(host.pop().is_none());
     // Drop is also a shutdown boundary, even if the caller omits shutdown().
     drop(runtime);
+}
+
+fn exercise_pointer_hooks(runtime: &mut dyn ConfigRuntime, host: &RuntimeHost, traces: &Path) {
+    use shojiwm_lib::runtime_api::InputRequest;
+    use shojiwm_lib::ssd::{
+        GestureSwipeEventSnapshot, GestureSwipePhaseSnapshot, PointerHitTargetSnapshot,
+        PointerModifierStateSnapshot, PointerMoveEventSnapshot, PointerMovePointSnapshot,
+    };
+    let mut motion = PointerMoveEventSnapshot {
+        position: PointerMovePointSnapshot { x: 4., y: 8. },
+        delta: PointerMovePointSnapshot { x: 1., y: -0.5 },
+        target: PointerHitTargetSnapshot::Window {
+            window_id: "1".into(),
+        },
+        output_name: Some("画面".into()),
+        modifiers: PointerModifierStateSnapshot {
+            logo: true,
+            alt: false,
+            ctrl: false,
+            shift: false,
+        },
+        timestamp: 0,
+    };
+    let swipe = GestureSwipeEventSnapshot {
+        phase: GestureSwipePhaseSnapshot::End,
+        fingers: 3,
+        position: None,
+        delta_x: 0.,
+        delta_y: 0.,
+        total_x: 17.,
+        total_y: 0.,
+        velocity_x: 0.,
+        velocity_y: -3.,
+        output_name: None,
+        device: None,
+        timestamp: 125,
+    };
+
+    // Throwing after removal must restore the subscription without changing the host filter.
+    assert!(
+        runtime
+            .request(
+                0.,
+                RuntimeRequest::Input(InputRequest::PointerMove(&motion))
+            )
+            .is_err()
+    );
+    assert!(host.pop().is_none());
+    motion.timestamp = 123;
+    assert!(
+        matches!(runtime.request(0., RuntimeRequest::Input(InputRequest::PointerMove(&motion))).unwrap(),
+        RuntimeReply::PointerHook(result) if result.invoked && result.actions[0].action == WaylandWindowAction::Focus)
+    );
+    assert!(
+        matches!(host.pop(), Some(HostMessage::EventFilter(filter)) if !filter.pointer_move && filter.pointer_move_async && filter.gesture_swipe && filter.gesture_swipe_async)
+    );
+    assert!(
+        matches!(runtime.request(0., RuntimeRequest::Input(InputRequest::PointerMove(&motion))).unwrap(),
+        RuntimeReply::PointerHook(result) if !result.invoked)
+    );
+    assert!(
+        matches!(runtime.request(0., RuntimeRequest::Input(InputRequest::GestureSwipe(&swipe))).unwrap(),
+        RuntimeReply::PointerHook(result) if result.invoked && result.actions[0].action == WaylandWindowAction::Close)
+    );
+
+    motion.target = PointerHitTargetSnapshot::Layer {
+        layer_id: "layer-1".into(),
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(4);
+    let wait = || {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "async hooks blocked or timed out"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    };
+    runtime.post(0., RuntimeEvent::PointerMove(motion.clone()));
+    while !fs::read_to_string(traces).unwrap().contains("move-start:") {
+        wait();
+    }
+    assert!(host.pop().is_none());
+    // A terminal swipe must survive later motion while the callback awaits.
+    runtime.post(0., RuntimeEvent::GestureSwipe(swipe));
+    runtime.post(0., RuntimeEvent::PointerMove(motion));
+    fs::write(format!("{}.release", traces.display()), "").unwrap();
+    let next = || loop {
+        if let Some(message) = host.pop() {
+            break message;
+        }
+        wait();
+    };
+    assert!(
+        matches!(next(), HostMessage::Env(env) if env.operations[0].value.as_deref() == Some("layer-1"))
+    );
+    assert!(
+        matches!(next(), HostMessage::PointerHookResult(result) if result.invoked && result.actions[0].action == WaylandWindowAction::Focus)
+    );
+    assert!(
+        matches!(next(), HostMessage::PointerHookResult(result) if result.invoked && result.actions[0].action == WaylandWindowAction::Close)
+    );
 }
