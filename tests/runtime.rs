@@ -306,7 +306,7 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
     let patched = cached(&changed, false);
     assert!(patched.window_effects.is_none());
     assert!(patched.node.is_none() && !patched.managed_window_only);
-    assert_eq!(patched.dirty_node_ids, ["root.0"]);
+    assert_eq!(patched.dirty_node_ids, ["root.Label[0]"]);
     assert_eq!(patched.node_patches.len(), 1);
     assert_eq!(
         label(patched.node_patches[0].replacement_node().unwrap()),
@@ -1267,6 +1267,44 @@ fn exercise_surface_effects(runtime: &mut dyn ConfigRuntime) {
     );
 }
 
+fn exercise_interactions(runtime: &mut dyn ConfigRuntime, window: &WaylandWindowSnapshot) {
+    let mut changed = window.clone();
+    changed.title = "buttons-first".into();
+    let tree = evaluate(runtime, &changed);
+    let button = &tree.children[0];
+    assert_eq!(button.stable_id.as_deref(), Some("root.Button#先頭"));
+    let hover = button.interaction.hover_change.as_ref().unwrap();
+    let active = button.interaction.active_change.as_ref().unwrap();
+    changed.title = "buttons-last".into();
+    let reordered = evaluate(runtime, &changed);
+    assert_eq!(reordered.children[1], *button);
+    for (id, action) in [
+        (hover.handler_for(true), WaylandWindowAction::Maximize),
+        (active.handler_for(true), WaylandWindowAction::Fullscreen),
+        (active.handler_for(false), WaylandWindowAction::Unfullscreen),
+        (hover.handler_for(false), WaylandWindowAction::Unmaximize),
+        (handler(button).unwrap(), WaylandWindowAction::Focus),
+    ] {
+        let request = RuntimeRequest::Decoration(DecorationRequest::InvokeHandler {
+            window_id: &changed.id,
+            handler_id: id,
+        });
+        assert!(
+            matches!(runtime.request(0.,request).unwrap(),RuntimeReply::Handler(result)
+            if result.invoked && result.actions.len() == 1 && result.actions[0].action == action)
+        );
+    }
+    evaluate(runtime, window);
+    let removed = RuntimeRequest::Decoration(DecorationRequest::InvokeHandler {
+        window_id: &changed.id,
+        handler_id: hover.handler_for(true),
+    });
+    assert!(
+        matches!(runtime.request(0., removed).unwrap(), RuntimeReply::Handler(result)
+        if !result.invoked && result.actions.is_empty())
+    );
+}
+
 fn exercise_images(runtime: &mut dyn ConfigRuntime, window: &WaylandWindowSnapshot) {
     use shojiwm_lib::ssd::{ImageFit, WindowIconSnapshot};
     let mut changed = window.clone();
@@ -1446,6 +1484,7 @@ fn exercise_window_lifecycle(
     assert_eq!(result.managed_window.workspace.unwrap(), 3);
     assert!(result.managed_window.visible_outputs.unwrap().is_empty());
     assert_eq!(result.managed_window.transform.opacity, 0.75);
+    exercise_interactions(runtime, &window);
     exercise_images(runtime, &window);
     exercise_shaders(runtime, &window);
     let start = |window_id| RuntimeRequest::Decoration(DecorationRequest::StartClose { window_id });

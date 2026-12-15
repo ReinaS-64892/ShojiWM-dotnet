@@ -115,8 +115,8 @@ native response allocation が一回であることは回帰テストでも検�
 | input | 対応（共通・機器別設定、追加・変更・削除通知、配列変更） | 実機での入力確認 |
 | output | 対応（拡張・ミラー・無効化、設定と変更通知） | 実機でのモード変更確認 |
 | cursor / pointer | 一部（テーマ、サイズ、再読込、修飾キー、移動・スワイプの同期・非同期購読、解除） | 変更ノード・次回実行時刻の通知、実機検証 |
-| window.composition | 一部（ManagedWindow、ShaderEffect、WindowBorder、Box、Label、Button、AppIcon、Image、ClientWindow、FontWeight） | 動的な子要素 |
-| window.decoration / event | 一部（装飾方針、評価、プレビュー、クリック、open、initial configure、first commit、focus、start close、close） | アニメーション描画、実セッションでの装飾切り替え |
+| window.composition | 一部（ManagedWindow、ShaderEffect、WindowBorder、Box、Label、Button、AppIcon、Image、ClientWindow、FontWeight、Fragment、キー付き子要素） | ノード単位のリアクティブ更新 |
+| window.decoration / event | 一部（装飾方針、評価、プレビュー、クリック、ホバー、押下状態、open、initial configure、first commit、focus、start close、close） | アニメーション描画、実セッションでの装飾切り替え |
 | window の操作と要求 | 一部（移動・リサイズ通知、最大化・最小化・全画面・activate 要求への応答、close、focus などの発行） | リアクティブ更新 |
 | signals / scheduler / runtime | 一部（ウィンドウ単位の依存追跡・状態、差分ノードの送信、SchedulerTick、次回実行時刻） | ノード単位の依存追跡、派生値のキャッシュ、effect、再評価の抑制 |
 | animation / effect | 一部（配置・変形、矩形・オフセット・透明度のアニメーション予約と取消、装飾シェーダー、背景・ウィンドウ効果） | 実画面での補間・描画確認 |
@@ -568,3 +568,22 @@ ABI v26 から `Style.FontWeight` に `"normal"`、`"medium"`、`"semibold"`、`
 または `550` などの整数を指定できます。既定値を使う場合は省略します。
 上流の描画処理が使う符号なし 16 ビットの範囲に合わせ、0〜65535 の整数を受け付けます。
 ABI では数値と名前を区別し、Rust 側で上流の `WireStyle` 用の値に変換します。
+
+## 装飾のキーと操作イベント
+
+`CompositionNode.Key` に兄弟間で一意な文字列を指定すると、子要素の並べ替え後も
+同じ要素のハンドラー ID を使えます。キーがない子要素は種類と位置で区別します。
+上流に合わせてノード ID は `root.Button#close` や `root.Label[0]` の形式になります。
+`Fragment` で複数の子要素をまとめられます。
+
+```csharp
+new Button {
+    Key = "close", OnClick = window.Close,
+    OnHoverChange = hovered => hover.Value = hovered,
+    OnActiveChange = pressed => active.Value = pressed,
+}
+```
+
+`hover` と `active` はウィンドウごとに用意した `ISignal<bool>` です。
+ポインターが離れたときとボタンを離したときには、それぞれ `false` が渡されます。
+要素を削除すると、そのハンドラー ID は無効になります。

@@ -315,6 +315,16 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
         if (context.IsPreview) processes?.Spawn(ProcessSpec.Exec("preview"));
         if (failure == "tree") return new WindowBorder();
         if (failure == "render") throw new InvalidOperationException("fixture render failure");
+        if (window.Title.StartsWith("buttons-", StringComparison.Ordinal)) {
+            var button = new Button {
+                Id = "focus", Key = "先頭", OnClick = window.Focus,
+                OnHoverChange = hovered => { if (hovered) window.Maximize(); else window.Unmaximize(); },
+                OnActiveChange = active => { if (active) window.Fullscreen(); else window.Unfullscreen(); },
+            };
+            var other = new Button { Key = "other", OnClick = window.Close };
+            return new Fragment { Children = window.Title == "buttons-first"
+                ? [button, other, new ClientWindow()] : [other, button, new ClientWindow()] };
+        }
         if (window.Title == "image-fixture")
             return new WindowBorder { Children = [
                 new AppIcon { Id = "app", Style = new() { Width = 16, Height = 16 } },

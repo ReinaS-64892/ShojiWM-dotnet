@@ -36,6 +36,7 @@ public sealed class WaylandWindow(WaylandWindowSnapshot snapshot, Action<Runtime
     public string Title => Snapshot.Title;
     public string? AppId => Snapshot.AppId;
     public WindowIconSnapshot? Icon => Snapshot.Icon;
+    public DecorationInteractionSnapshot Interaction => Snapshot.Interaction;
     public bool IsFocused => Snapshot.IsFocused;
     public bool IsFloating => Snapshot.IsFloating;
     public bool IsMaximized => Snapshot.IsMaximized;

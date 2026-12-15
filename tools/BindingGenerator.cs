@@ -187,8 +187,9 @@ internal static class BindingGenerator
             }
             else
             {
-                // These immutable leaf models are compared when devices change.
-                string declaration = name is "RuntimeInputDeviceSnapshot" or "RuntimeInputDeviceKindSnapshot"
+                // WireProps is copied when attaching interaction handlers.
+                // Immutable device and layer snapshots use value equality.
+                string declaration = name is "WireProps" or "RuntimeInputDeviceSnapshot" or "RuntimeInputDeviceKindSnapshot"
                     or "LayerAnchorSnapshot" or "LayerPositionSnapshot" or "LayerMarginSnapshot"
                     or "LayerDesiredSizeSnapshot" or "WaylandLayerSnapshot"
                     or "OutputModeSnapshot" or "OutputPositionSnapshot"

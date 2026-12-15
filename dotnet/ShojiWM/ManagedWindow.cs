@@ -41,5 +41,4 @@ public sealed class ManagedWindow : CompositionNode
 
     protected override string Kind => throw new InvalidOperationException("ManagedWindow must be the root");
     internal CompositionNode Content => Children.Count == 1 ? Children[0] : new Fragment { Children = Children };
-    private sealed class Fragment : CompositionNode { protected override string Kind => "Fragment"; }
 }

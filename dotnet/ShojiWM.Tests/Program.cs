@@ -184,6 +184,22 @@ Test("composition, styles and untagged unions roundtrip", () =>
     Check(Nodes(tree).Single(node => node.Kind == "Label").Props.Text!.Contains(snapshot.Title));
 });
 
+Test("keyed decoration paths reject duplicates and distinguish interaction callbacks", () =>
+{
+    var duplicate = new Box { Children = [new ClientWindow { Key = "a" }, new ClientWindow { Key = "a" }] };
+    Check(Failure(() => duplicate.ToWire((id, _) => id)).Contains("duplicate"));
+    var calls = new List<bool>();
+    var handlers = new Dictionary<string, Action>();
+    var tree = new Box {
+        Id = "outer", OnHoverChange = calls.Add,
+        Children = [new Label { Text = "abc", OnActiveChange = calls.Add }],
+    }.ToWire((id, handler) => { handlers.Add(id, handler); return id; });
+    Check(tree.Children[0].NodeId == "root.Label[0]" && handlers.Count == 4);
+    handlers[tree.Props.OnHoverChange!.TrueId]();
+    handlers[tree.Children[0].Props.OnActiveChange!.FalseId]();
+    Check(calls.SequenceEqual([true, false]));
+});
+
 Test("callback IDs stable across render and isolated from preview/window close", () =>
 {
     using var session = new RuntimeSession(new ExampleConfig());

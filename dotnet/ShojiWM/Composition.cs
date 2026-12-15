@@ -8,25 +8,53 @@ public sealed class Style : WireStyle;
 public abstract class CompositionNode
 {
     public string? Id { get; init; }
+    public string? Key { get; init; }
+    public Action<bool>? OnHoverChange { get; init; }
+    public Action<bool>? OnActiveChange { get; init; }
     public Style? Style { get; init; }
     public IReadOnlyList<CompositionNode> Children { get; init; } = [];
     protected abstract string Kind { get; }
     protected virtual WireProps Props(Func<string, Action, string> register, string path) => new() { Id = Id, Style = Style ?? new() };
 
     public WireDecorationNode ToWire(Func<string, Action, string> register, string path = "root") =>
-        (this is ManagedWindow root ? root.Content : this).ToWireCore(register, path, 0);
+        (this is ManagedWindow root ? root.Content : this).ToWireCore(register, path, 0, new(StringComparer.Ordinal));
 
-    private WireDecorationNode ToWireCore(Func<string, Action, string> register, string path, int depth)
+    private string ChildPath(string parent, int index) =>
+        Key is null ? $"{parent}.{Kind}[{index}]" : $"{parent}.{Kind}#{Key}";
+
+    private WireStateChangeHandler? StateHandler(Func<string, Action, string> register, string path,
+        string name, Action<bool>? handler)
     {
-        if (depth > 30) throw new InvalidOperationException("decoration tree maximum depth exceeded");
-        return new()
-    {
-        Kind = Kind,
-        NodeId = path,
-        Props = Props(register, path),
-        Children = Children.Select((child, index) => child.ToWireCore(register, $"{path}.{index}", depth + 1)).ToList(),
+        if (handler is null) return null;
+        var key = Id is null ? $"{path}.{name}" : $"{path}#{Id}.{name}";
+        return new() {
+            Kind = "runtime-state-handler",
+            TrueId = register(key + ".true", () => handler(true)),
+            FalseId = register(key + ".false", () => handler(false)),
         };
     }
+
+    private WireDecorationNode ToWireCore(Func<string, Action, string> register, string path, int depth, HashSet<string> paths)
+    {
+        if (depth > 30) throw new InvalidOperationException("decoration tree maximum depth exceeded");
+        if (!paths.Add(path)) throw new InvalidOperationException($"duplicate decoration node path: {path}");
+        var props = Props(register, path);
+        if (OnHoverChange is not null || OnActiveChange is not null)
+            props = props with {
+                OnHoverChange = StateHandler(register, path, "onHoverChange", OnHoverChange),
+                OnActiveChange = StateHandler(register, path, "onActiveChange", OnActiveChange),
+            };
+        return new() {
+            Kind = Kind, NodeId = path, Props = props,
+            Children = Children.Select((child, index) =>
+                child.ToWireCore(register, child.ChildPath(path, index), depth + 1, paths)).ToList(),
+        };
+    }
+}
+
+public sealed class Fragment : CompositionNode
+{
+    protected override string Kind => "Fragment";
 }
 
 public sealed class WindowBorder : CompositionNode
@@ -70,7 +98,7 @@ public sealed class Button : CompositionNode
         return new()
         {
             Id = Id, Style = Style ?? new(),
-            OnClick = OnClick is not null ? new(register(path + ".onClick", OnClick)) :
+            OnClick = OnClick is not null ? new(register(Id is null ? path + ".onClick" : $"{path}#{Id}", OnClick)) :
                 WindowAction is WireWindowAction action ? new(action) : null,
         };
     }
