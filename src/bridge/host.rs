@@ -4,7 +4,6 @@ use super::{
     native::*,
 };
 use netcorehost::{hostfxr::Hostfxr, pdcstr, pdcstring::PdCString};
-use shojiwm_lib::runtime_api::RuntimeConfigDelta;
 use std::{
     marker::PhantomData,
     path::{Path, PathBuf},
@@ -12,7 +11,7 @@ use std::{
     sync::{OnceLock, mpsc},
     thread::{self, JoinHandle},
 };
-const ABI_VERSION: u32 = 8;
+const ABI_VERSION: u32 = 9;
 type Initialize = extern "system" fn(ArenaString) -> SwmStatusResult;
 type Shutdown = extern "system" fn() -> SwmStatusResult;
 #[derive(Clone, Copy)]
@@ -112,7 +111,7 @@ fn find_hostfxr() -> Result<PathBuf, String> {
 
 fn bootstrap(path: &Path) -> Result<DotNetExports, String> {
     if std::mem::size_of::<usize>() != 8 {
-        return Err("native ABI v8 requires 64-bit pointers".into());
+        return Err("native ABI v9 requires 64-bit pointers".into());
     }
     let path = component_path(path)?;
     let loaded = BOOTSTRAP.get_or_init(|| {
@@ -225,7 +224,7 @@ impl ManagedHost {
         let (_input_owner, input) = request.borrowed()?;
         (self.api.invoke_handler)(input).decode(self.api.arena_free)
     }
-    fn read_configuration(&self) -> Result<RuntimeConfigDelta, BridgeError> {
+    fn read_configuration(&self) -> Result<Box<ConfigUpdates>, BridgeError> {
         (self.api.read_configuration)().decode(self.api.arena_free)
     }
     fn invoke_key_binding(&self, id: String) -> Result<KeyResponse, BridgeError> {
@@ -389,7 +388,7 @@ impl InProcessDotNetHost {
     ) -> Result<HandlerResponse, BridgeError> {
         self.on_runtime_thread(move |host| host.invoke_handler(request))
     }
-    pub fn read_configuration(&mut self) -> Result<RuntimeConfigDelta, BridgeError> {
+    pub fn read_configuration(&mut self) -> Result<Box<ConfigUpdates>, BridgeError> {
         self.on_runtime_thread(|host| host.read_configuration())
     }
     pub fn invoke_key_binding(&mut self, id: String) -> Result<KeyResponse, BridgeError> {

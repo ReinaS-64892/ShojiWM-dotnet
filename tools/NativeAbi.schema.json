@@ -1006,6 +1006,54 @@
           "type": "ReloadPolicy"
         }
       ]
+    },
+    {
+      "name": "RuntimeEnvOperation",
+      "semantic": "shojiwm_lib::activation_environment::RuntimeEnvOperation",
+      "fields": [
+        {
+          "name": "Key",
+          "rust": "key",
+          "type": "string"
+        },
+        {
+          "name": "Value",
+          "rust": "value",
+          "type": "string?"
+        }
+      ]
+    },
+    {
+      "name": "RuntimeEnvUpdates",
+      "semantic": "shojiwm_lib::activation_environment::RuntimeEnvUpdates",
+      "fields": [
+        {
+          "name": "Operations",
+          "rust": "operations",
+          "type": "List<RuntimeEnvOperation>"
+        },
+        {
+          "name": "Publish",
+          "rust": "publish",
+          "type": "List<string>"
+        }
+      ]
+    },
+    {
+      "name": "WireUpdates",
+      "semantic": "super::native::WireUpdates",
+      "fields": [
+        {
+          "name": "Processes",
+          "rust": "processes",
+          "type": "List<WireProcessLaunch>"
+        },
+        {
+          "name": "Env",
+          "rust": "env",
+          "type": "RuntimeEnvUpdates?"
+        }
+      ]
     }
   ],
   "enums": [

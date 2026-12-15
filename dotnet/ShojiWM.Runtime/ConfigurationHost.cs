@@ -53,6 +53,7 @@ public sealed class ConfigurationHost : IDisposable
         try {
             ReleaseCandidate();
             candidate = ConfigurationGeneration.Load(request.ConfigPath, retired);
+            candidate.Session.InheritEnvironment(CurrentSession);
             var enabled = candidate.Session.LifecycleEnable(new("reload"));
             if (enabled.Actions.Count != 0) throw new ConfigurationException("initialization", "OnEnable returned unsupported window actions");
             candidateDebugConfig = enabled.DebugConfig;

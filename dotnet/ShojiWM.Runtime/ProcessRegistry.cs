@@ -47,13 +47,11 @@ internal sealed class WireProcessEntry
     public ReloadPolicy Reload { get; init; }
 }
 
-internal sealed class ProcessRegistry : IProcesses
+internal sealed class ProcessRegistry(RuntimeUpdates updates) : IProcesses
 {
     private readonly SortedDictionary<string, WireProcessEntry> entries = new(StringComparer.Ordinal);
     private readonly int thread = Environment.CurrentManagedThreadId;
     private bool registering = true;
-    private bool active;
-    private List<WireProcessLaunch>? pending;
     internal IReadOnlyList<WireProcessEntry> Entries => entries.Values.ToArray();
     internal void Finish() => registering = false;
 
@@ -72,24 +70,5 @@ internal sealed class ProcessRegistry : IProcesses
         entries[entry.Id] = entry;
     }
 
-    public void Spawn(ProcessSpec spec)
-    {
-        if (Environment.CurrentManagedThreadId != thread || !active)
-            throw new InvalidOperationException("Spawn requires an active configuration callback");
-        (pending ??= []).Add(WireProcessLaunch.From(spec));
-    }
-
-    // Each call owns its actions. Exceptions and preview renders discard them.
-    internal Scope Begin() => new(this);
-    internal readonly struct Scope : IDisposable
-    {
-        private readonly ProcessRegistry owner;
-        internal Scope(ProcessRegistry owner)
-        {
-            this.owner = owner;
-            owner.active = true;
-        }
-        internal IReadOnlyList<WireProcessLaunch> Actions => owner.pending is { } list ? list : [];
-        public void Dispose() { owner.active = false; owner.pending = null; }
-    }
+    public void Spawn(ProcessSpec spec) => updates.Spawn(spec);
 }

@@ -48,17 +48,23 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
     public void Configure(IConfigBuilder config)
     {
         processes = config.Process;
+        if (text == "rejected") config.Env.Set("SHOJI_TEST_SHARED", "rejected");
         if (text == "rejected") config.Process.Spawn(ProcessSpec.Exec("must-not-escape"));
         if (failure == "key") config.Key.Bind("invalid", "Super", () => { });
         if (text == "initial") {
+            config.Env.Set("SHOJI_TEST_SHARED", "設定");
+            config.Env.Unset("SHOJI_TEST_REMOVED");
+            config.Env.Publish();
             config.Key.Bind("操作", "Alt+F1", () => throw new Exception("replaced binding"));
             config.Key.Bind("操作", " Super + F2 ", () => {
                 Trace("key");
                 lastWindow?.Focus();
             });
             config.Key.Bind("tap", "Super", () => { }, KeyPhase.Release);
-            config.Key.Bind("wheel", "Super+WheelScrollUp", () =>
-                config.Process.Spawn(ProcessSpec.Exec("terminal", "two words") with { WorkingDirectory = "work" }));
+            config.Key.Bind("wheel", "Super+WheelScrollUp", () => {
+                config.Env.Set("SHOJI_TEST_SHARED", "wheel");
+                config.Process.Spawn(ProcessSpec.Exec("terminal", "two words") with { WorkingDirectory = "work" });
+            });
             config.Process.Once("session", ProcessSpec.Exec("old"));
             config.Process.Once("session", ProcessSpec.Exec("once", "日本語") with {
                 WorkingDirectory = "subdir",

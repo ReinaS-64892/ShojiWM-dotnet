@@ -18,17 +18,17 @@ internal static class NativeOperationGenerator
     ]);
     private static Input StringInput(string name) => new(name, "ArenaString", [new("ArenaString", "", "ReadString(input)")]);
 
-    private static readonly Field Processes = new("WireProcessLaunchSlice", "Processes", "WriteWireProcessLaunchSlice(v.Processes, w, 0)");
+    private static readonly Field Updates = new("AbiWireUpdates*", "Updates", "v.Updates is {} updates ? w.Put(WriteWireUpdates(updates, w, 0)) : null");
     private static readonly Result Evaluation = new("Evaluate", "EvaluateResult", "EvaluationResult", [
         new("AbiWireDecorationNode*", "Node", "w.Put(WriteWireDecorationNode(v.Node, w, 0))"),
         new("RuntimeWindowActionSlice", "Actions", "WriteRuntimeWindowActionSlice(v.Actions, w, 0)"),
-        Processes,
+        Updates,
     ]);
     private static readonly Result Handler = new("InvokeHandler", "InvokeHandlerResult", "HandlerInvocationResult", [
         new("AbiWireDecorationNode*", "Node", "v.Node is {} node ? w.Put(WriteWireDecorationNode(node, w, 0)) : null"),
         new("RuntimeWindowActionSlice", "Actions", "WriteRuntimeWindowActionSlice(v.Actions, w, 0)"),
         new("byte", "Invoked", "(byte)(v.Invoked ? 1 : 0)"),
-        Processes,
+        Updates,
     ]);
     private static readonly Result Enable = new("LifecycleEnable", "EnableResult", "LifecycleEnableResult", [
         new("RuntimeWindowActionSlice", "Actions", "WriteRuntimeWindowActionSlice(v.Actions, w, 0)"),
@@ -53,13 +53,13 @@ internal static class NativeOperationGenerator
         ]), Handler),
         new("ReadConfiguration", null, new("ReadConfiguration", "ConfigurationResult", "ConfigurationSnapshot", [
             new("WireProcessEntrySlice", "Entries", "WriteWireProcessEntrySlice(v.Entries, w, 0)"),
-            Processes,
+            Updates,
             new("AbiRuntimeKeyBindingConfigUpdate", "KeyBindings", "WriteRuntimeKeyBindingConfigUpdate(v.KeyBindings, w, 0)"),
         ])),
         new("InvokeKeyBinding", StringInput("InvokeKeyBinding"), new("InvokeKeyBinding", "KeyInvocationResult", "KeyBindingResult", [
             new("RuntimeWindowActionSlice", "Actions", "WriteRuntimeWindowActionSlice(v.Actions, w, 0)"),
             new("byte", "Invoked", "(byte)(v.Invoked ? 1 : 0)"),
-            Processes,
+            Updates,
         ])),
         new("WindowClosed", StringInput("WindowClosed"), null),
         new("PrepareAssembly", StringInput("PrepareAssembly"), null),
@@ -124,9 +124,13 @@ internal static class NativeOperationGenerator
                 entry.AppendLine($"            failureStatus = NativeFailureStatus.InvalidArgument;\n            var request = AbiConvert.Read{request.Name}(input);");
             entry.AppendLine("            failureStatus = NativeFailureStatus.SemanticError;");
             string call = $"current.{operation.Name}({(operation.Input is null ? "" : "request")})";
-            if (operation.Name is "Evaluate" or "EvaluateCached" or "InvokeHandler")
+            if (operation.Name is "Evaluate" or "EvaluateCached" or "InvokeHandler" or "InvokeKeyBinding")
             {
-                string id = operation.Name == "Evaluate" ? "request.Snapshot.Id" : "request.WindowId";
+                string id = operation.Name switch {
+                    "Evaluate" => "request.Snapshot.Id",
+                    "InvokeKeyBinding" => "null",
+                    _ => "request.WindowId",
+                };
                 entry.AppendLine($"            return current.CurrentSession.Publish({id}, request, static (session, input) => AbiConvert.Write{operation.Result!.Name}(session.{operation.Name}(input)));");
             }
             else if (operation.Result is {} value) entry.AppendLine($"            return AbiConvert.Write{value.Name}({call});");

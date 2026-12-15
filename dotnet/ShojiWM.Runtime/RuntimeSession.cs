@@ -15,19 +15,24 @@ public sealed class RuntimeSession : IDisposable
     private readonly string generationId = Guid.NewGuid().ToString("N");
     private bool enabled;
     private ConfigurationBuilder registrations = new();
-    private IReadOnlyList<WireProcessLaunch> startup = [];
+    private WireUpdates? startup;
+    internal void InheritEnvironment(RuntimeSession previous) => registrations.Updates.Inherit(previous.registrations.Updates);
 
     private IWindowConfig RequireConfig() => config ?? throw new ObjectDisposedException(nameof(RuntimeSession));
 
     // A live render replaces one immutable window entry. The host serializes
     // calls, so restoring that entry also restores the previously visible
     // callbacks if result construction or native encoding fails.
-    internal TResult Publish<TRequest, TResult>(string windowId, TRequest request,
+    internal TResult Publish<TRequest, TResult>(string? windowId, TRequest request,
         Func<RuntimeSession, TRequest, TResult> renderAndEncode)
     {
-        windows.TryGetValue(windowId, out var previous);
+        WindowEntry? previous = null;
+        if (windowId is not null) windows.TryGetValue(windowId, out previous);
+        var values = registrations.Updates.Values;
         try { return renderAndEncode(this, request); }
         catch {
+            registrations.Updates.Values = values;
+            if (windowId is null) throw;
             if (previous is null) windows.Remove(windowId);
             else windows[windowId] = previous;
             throw;
@@ -36,39 +41,39 @@ public sealed class RuntimeSession : IDisposable
 
     public EvaluationResult Evaluate(EvaluateRequest request)
     {
-        using var processes = registrations.Registry.Begin();
+        using var changes = registrations.Updates.Begin();
         actions.Clear();
-        try { return new(Render(ValidateSnapshot(request.Snapshot, request.WindowId), request.Context, false), [.. actions]) { Processes = processes.Actions }; }
+        try { return new(Render(ValidateSnapshot(request.Snapshot, request.WindowId), request.Context, false), [.. actions]) { Updates = changes.Complete() }; }
         finally { actions.Clear(); }
     }
     public EvaluationResult EvaluatePreview(EvaluatePreviewRequest request)
     {
-        using var processes = registrations.Registry.Begin();
+        using var changes = registrations.Updates.Begin();
         actions.Clear();
         try { return new(Render(ValidateSnapshot(request.Snapshot, request.WindowId), request.Context, true), [.. actions]); }
         finally { actions.Clear(); }
     }
     public EvaluationResult EvaluateCandidatePreview(EvaluateCandidatePreviewRequest request)
     {
-        using var processes = registrations.Registry.Begin();
+        using var changes = registrations.Updates.Begin();
         actions.Clear();
         try { return new(Render(ValidateSnapshot(request.Snapshot, request.WindowId), request.Context, true), [.. actions]); }
         finally { actions.Clear(); }
     }
     public EvaluationResult EvaluateCached(EvaluateCachedRequest request)
     {
-        using var processes = registrations.Registry.Begin();
+        using var changes = registrations.Updates.Begin();
         actions.Clear();
         try {
             var snapshot = request.Snapshot ??
                 (windows.TryGetValue(request.WindowId, out var cached) ? cached.Snapshot : null)
                 ?? throw new InvalidOperationException("evaluate requires a snapshot or a known windowId");
-            return new(Render(ValidateSnapshot(snapshot, request.WindowId), request.Context, false), [.. actions]) { Processes = processes.Actions };
+            return new(Render(ValidateSnapshot(snapshot, request.WindowId), request.Context, false), [.. actions]) { Updates = changes.Complete() };
         } finally { actions.Clear(); }
     }
     public HandlerInvocationResult InvokeHandler(InvokeHandlerRequest request)
     {
-        using var processes = registrations.Registry.Begin();
+        using var changes = registrations.Updates.Begin();
         actions.Clear();
         try {
             RequireConfig();
@@ -76,7 +81,7 @@ public sealed class RuntimeSession : IDisposable
                 var handler = entry.Handlers.Values.FirstOrDefault(handler => handler.Id == request.HandlerId);
                 if (handler.Callback is not null) {
                     handler.Callback();
-                    return new(true, Render(entry.Snapshot, request.Context, false), [.. actions]) { Processes = processes.Actions };
+                    return new(true, Render(entry.Snapshot, request.Context, false), [.. actions]) { Updates = changes.Complete() };
                 }
             }
             return new(false, null, []);
@@ -86,11 +91,11 @@ public sealed class RuntimeSession : IDisposable
     internal KeyBindingResult InvokeKeyBinding(InvokeKeyBindingRequest request)
     {
         RequireConfig();
-        using var processes = registrations.Registry.Begin();
+        using var changes = registrations.Updates.Begin();
         actions.Clear();
         try {
             var invoked = enabled && registrations.Invoke(request.BindingId);
-            return new(invoked, [.. actions]) { Processes = processes.Actions };
+            return new(invoked, [.. actions]) { Updates = changes.Complete() };
         } finally { actions.Clear(); }
     }
 
@@ -107,13 +112,14 @@ public sealed class RuntimeSession : IDisposable
             var current = RequireConfig();
             if (!enabled) {
                 var builder = new ConfigurationBuilder();
-                using var processes = builder.Registry.Begin();
+                builder.Updates.Inherit(registrations.Updates);
+                using var changes = builder.Updates.Begin();
                 try { current.Configure(builder); }
                 finally { builder.Finish(); }
                 registrations = builder;
                 enabled = true;
                 current.OnEnable(request.Reason);
-                startup = processes.Actions;
+                startup = changes.Complete();
             }
             return new([.. actions], current.DebugConfig);
         } finally { actions.Clear(); }
@@ -151,7 +157,7 @@ public sealed class RuntimeSession : IDisposable
     private void Disable(string reason)
     {
         try { if (enabled) config?.OnDisable(reason); }
-        finally { enabled = false; startup = []; registrations.Clear(); windows.Clear(); actions.Clear(); }
+        finally { enabled = false; startup = null; registrations.Clear(); windows.Clear(); actions.Clear(); }
     }
     public void Dispose()
     {

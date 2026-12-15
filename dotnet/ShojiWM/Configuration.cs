@@ -5,6 +5,7 @@ public interface IConfigBuilder
 {
     IKeyBindings Key { get; }
     IProcesses Process { get; }
+    IRuntimeEnvironment Env { get; }
 }
 
 public enum KeyPhase { Press, Release }
@@ -13,4 +14,14 @@ public interface IKeyBindings
 {
     /// Register a shortcut, replacing any previous registration with the same ID.
     void Bind(string id, string shortcut, Action handler, KeyPhase on = KeyPhase.Press);
+}
+
+public interface IRuntimeEnvironment
+{
+    string? Get(string key);
+    void Set(string key, string value);
+    void Unset(string key);
+    void Apply(IEnumerable<KeyValuePair<string, string?>> values);
+    /// Publish explicit names or all variables set by the current configuration.
+    void Publish(IEnumerable<string>? keys = null);
 }

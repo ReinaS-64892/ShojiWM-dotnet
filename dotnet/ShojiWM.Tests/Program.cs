@@ -142,6 +142,33 @@ Test("handler IDs cannot invoke another window's delegate", () =>
     Check(response.Invoked == false && response.Actions.Count == 0);
 });
 
+Test("environment edits are local, ordered and discarded on abort", () =>
+{
+    var env = new RuntimeUpdates();
+    var key = "SHOJI_TEST_" + Guid.NewGuid().ToString("N");
+    using (var call = env.Begin()) {
+        env.Apply(new Dictionary<string, string?> { [key] = "one", ["B"] = null });
+        Check(env.Get(key) == "one" && env.Get("B") is null);
+        Check(Environment.GetEnvironmentVariable(key) is null);
+        Check(Failure(() => env.Set("A=B", "x")).Contains("Invalid environment"));
+        Check(Failure(() => env.Set("X", "bad\0value")).Contains("Invalid environment"));
+        env.Publish([key, "B", key]);
+        var result = call.Complete()!.Env!;
+        Check(result.Operations.Count == 2 && result.Publish.SequenceEqual(["B", key]));
+    }
+    using (env.Begin()) { env.Set(key, "discarded"); }
+    var candidate = new RuntimeUpdates();
+    candidate.Inherit(env);
+    using (var call = candidate.Begin()) {
+        Check(candidate.Get(key) == "one");
+        candidate.Unset(key);
+        Check(candidate.Get(key) is null);
+        call.Complete();
+    }
+    using (env.Begin()) Check(env.Get(key) == "one");
+    Check(Failure(() => env.Set(key, "late")).Contains("active configuration"));
+});
+
 Test("native arena ABI, ownership, size guards and exception containment", () => NativeAbiTests.Run(typeof(ExampleConfig).Assembly.Location, Evaluate(snapshot)));
 Test("arena layout, Unicode, alignment and allocation failure", ArenaTests.Basics);
 Test("payload-free success allocates no managed or native memory", ArenaTests.AllocationFreeAck);

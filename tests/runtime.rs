@@ -157,6 +157,15 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
     assert!(host.pop().is_none());
     runtime.enable().unwrap();
     runtime.enable().unwrap();
+    let Some(HostMessage::Env(env)) = host.pop() else {
+        panic!("missing initial environment")
+    };
+    assert_eq!(env.publish, ["SHOJI_TEST_SHARED"]);
+    assert_eq!(env.operations.len(), 2);
+    assert_eq!(env.operations[0].key, "SHOJI_TEST_SHARED");
+    assert_eq!(env.operations[0].value.as_deref(), Some("設定"));
+    assert_eq!(env.operations[1].key, "SHOJI_TEST_REMOVED");
+    assert!(env.operations[1].value.is_none());
     let Some(HostMessage::KeyBindings(keys)) = host.pop() else {
         panic!("missing initial bindings")
     };
@@ -282,6 +291,9 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
 
     assert!(matches!(runtime.request(0.0, key("wheel")).unwrap(),
         RuntimeReply::KeyBinding(reply) if reply.invoked));
+    assert!(
+        matches!(host.pop(), Some(HostMessage::Env(env)) if env.operations.len() == 1 && env.operations[0].value.as_deref() == Some("wheel"))
+    );
     let Some(HostMessage::ProcessActions(actions)) = host.pop() else {
         panic!("missing spawn")
     };

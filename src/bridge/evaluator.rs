@@ -10,14 +10,14 @@ use std::{
 use super::{
     host::InProcessDotNetHost,
     native::{
-        BridgeError, EvaluateCachedRequest, EvaluateCandidatePreviewRequest,
+        BridgeError, ConfigUpdates, EvaluateCachedRequest, EvaluateCandidatePreviewRequest,
         EvaluatePreviewRequest, EvaluateRequest, EvaluationContext, EvaluationResponse,
         InvokeHandlerRequest,
     },
 };
-use shojiwm_lib::runtime_api::{RuntimeConfigDelta, RuntimeHost};
+use shojiwm_lib::runtime_api::{HostMessage, RuntimeHost};
 use shojiwm_lib::runtime_input::RuntimeInputDeviceSnapshot;
-use shojiwm_lib::runtime_process::{RuntimeProcessAction, RuntimeProcessEntry};
+use shojiwm_lib::runtime_process::RuntimeProcessEntry;
 use shojiwm_lib::ssd::{
     DecorationCachedEvaluationResult, DecorationEvaluationError, DecorationEvaluationResult,
     DecorationEvaluator, DecorationHandlerInvocation, DecorationTree, ManagedWindowState,
@@ -157,10 +157,10 @@ impl DotNetDecorationEvaluator {
                 return Ok(());
             }
             let mut state = self.lock()?;
-            let mut delta = self.read_configuration(&mut state)?;
+            let mut updates = self.read_configuration(&mut state)?;
             let committed = self.use_host(&mut state, |host| host.commit_assembly())?;
-            delta.debug_config = committed.debug_config;
-            delta.publish(&self.runtime_host);
+            updates.delta.debug_config = committed.debug_config;
+            self.publish(*updates);
             state.windows.clear();
             pending.completed.store(true, Ordering::Release);
         }
@@ -257,8 +257,9 @@ impl DotNetDecorationEvaluator {
     fn read_configuration(
         &self,
         state: &mut RuntimeState,
-    ) -> Result<RuntimeConfigDelta, DecorationEvaluationError> {
-        let mut delta = self.use_host(state, |host| host.read_configuration())?;
+    ) -> Result<Box<ConfigUpdates>, DecorationEvaluationError> {
+        let mut updates = self.use_host(state, |host| host.read_configuration())?;
+        let delta = &mut updates.delta;
         if let Some(config) = &mut delta.process_config {
             for entry in &mut config.entries {
                 let (RuntimeProcessEntry::Once { cwd, .. }
@@ -279,7 +280,7 @@ impl DotNetDecorationEvaluator {
                 })?;
             }
         }
-        Ok(delta)
+        Ok(updates)
     }
 
     fn resolve_cwd(&self, cwd: &mut Option<String>) -> Result<(), DecorationEvaluationError> {
@@ -296,18 +297,23 @@ impl DotNetDecorationEvaluator {
         Ok(())
     }
 
-    fn publish_processes(
-        &self,
-        mut actions: Vec<RuntimeProcessAction>,
-    ) -> Result<(), DecorationEvaluationError> {
-        for action in &mut actions {
-            self.resolve_cwd(&mut action.cwd)?;
+    fn publish(&self, updates: ConfigUpdates) {
+        // The environment must be applied before any services or spawn actions.
+        if let Some(env) = updates.env {
+            self.runtime_host.send(HostMessage::Env(env));
         }
-        if !actions.is_empty() {
-            self.runtime_host
-                .send(shojiwm_lib::runtime_api::HostMessage::ProcessActions(
-                    actions,
-                ));
+        updates.delta.publish(&self.runtime_host);
+    }
+
+    fn publish_callback(
+        &self,
+        updates: Option<Box<ConfigUpdates>>,
+    ) -> Result<(), DecorationEvaluationError> {
+        if let Some(mut updates) = updates {
+            for action in &mut updates.delta.process_actions {
+                self.resolve_cwd(&mut action.cwd)?;
+            }
+            self.publish(*updates);
         }
         Ok(())
     }
@@ -318,7 +324,7 @@ impl DotNetDecorationEvaluator {
     ) -> Result<shojiwm_lib::ssd::DecorationKeyBindingInvocation, DecorationEvaluationError> {
         let mut state = self.lock()?;
         let response = self.use_host(&mut state, |host| host.invoke_key_binding(id.to_owned()))?;
-        self.publish_processes(response.processes)?;
+        self.publish_callback(response.updates)?;
         Ok(response.invocation)
     }
     pub fn preload(&self) -> Result<(), DecorationEvaluationError> {
@@ -332,9 +338,9 @@ impl DotNetDecorationEvaluator {
         let mut state = self.lock()?;
         let response =
             self.use_host(&mut state, |host| host.lifecycle_enable(reason.to_owned()))?;
-        let mut delta = self.read_configuration(&mut state)?;
-        delta.debug_config = response.debug_config;
-        delta.publish(&self.runtime_host);
+        let mut updates = self.read_configuration(&mut state)?;
+        updates.delta.debug_config = response.debug_config;
+        self.publish(*updates);
         Ok(DecorationHandlerInvocation {
             actions: response.actions,
             ..Default::default()
@@ -349,7 +355,7 @@ impl DotNetDecorationEvaluator {
             DecorationEvaluationError::RuntimeProtocol("missing composition tree".into())
         })?;
         if live {
-            self.publish_processes(response.processes)?;
+            self.publish_callback(response.updates)?;
         }
         Ok(DecorationEvaluationResult {
             node,
@@ -519,7 +525,7 @@ impl DecorationEvaluator for DotNetDecorationEvaluator {
         };
         let response = self.use_host(&mut state, |host| host.invoke_handler(request))?;
         let node = Self::decode_response_tree(response.node, false)?;
-        self.publish_processes(response.processes)?;
+        self.publish_callback(response.updates)?;
         if let Some(node) = &node {
             if let Some((_, cached)) = state.windows.get_mut(window_id) {
                 cached.node = node.clone();

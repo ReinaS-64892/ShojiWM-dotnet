@@ -7,7 +7,10 @@ internal sealed class ConfigurationBuilder : IConfigBuilder, IKeyBindings
     private readonly SortedDictionary<string, (RuntimeKeyBindingEntry Entry, Action Handler)> bindings = new(StringComparer.Ordinal);
     private bool registering = true;
     public IKeyBindings Key => this;
-    internal ProcessRegistry Registry { get; } = new();
+    internal RuntimeUpdates Updates { get; } = new();
+    internal ProcessRegistry Registry { get; }
+    internal ConfigurationBuilder() => Registry = new(Updates);
+    public IRuntimeEnvironment Env => Updates;
     public IProcesses Process => Registry;
 
     public void Bind(string id, string shortcut, Action handler, KeyPhase on = KeyPhase.Press)

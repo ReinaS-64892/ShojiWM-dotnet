@@ -1,5 +1,4 @@
 //! Decode the explicit process ABI into upstream's tagged launch types.
-use super::{AbiWireProcessLaunch, Reader, Slice, decode_WireProcessLaunch};
 use shojiwm_lib::runtime_process::{
     RuntimeProcessAction, RuntimeProcessEntry, RuntimeProcessLaunch, RuntimeProcessReloadPolicy,
     RuntimeProcessRestartPolicy, RuntimeProcessRunPolicy,
@@ -25,7 +24,7 @@ pub struct WireProcessEntry {
 }
 
 impl WireProcessLaunch {
-    fn action(self) -> Result<RuntimeProcessAction, String> {
+    pub fn action(self) -> Result<RuntimeProcessAction, String> {
         let launch = match (self.shell, self.arguments.is_empty()) {
             (Some(command), true) => RuntimeProcessLaunch::Shell { command },
             (None, false) => RuntimeProcessLaunch::Command {
@@ -70,15 +69,4 @@ impl WireProcessEntry {
             }
         })
     }
-}
-
-pub fn actions(
-    reader: &mut Reader,
-    slice: Slice<AbiWireProcessLaunch>,
-) -> Result<Vec<RuntimeProcessAction>, String> {
-    reader.array(
-        slice,
-        |value, r, depth| decode_WireProcessLaunch(value, r, depth)?.action(),
-        0,
-    )
 }
