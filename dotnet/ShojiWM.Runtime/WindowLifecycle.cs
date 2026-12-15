@@ -15,7 +15,7 @@ public sealed partial class RuntimeSession
         new(snapshot, actions.Add, duration => {
             if (windows.TryGetValue(snapshot.Id, out var entry))
                 windows[snapshot.Id] = entry with { DurationMs = duration };
-        });
+        }) { Signals = registrations.Updates.ObserveSignals(snapshot) };
 
     // State requests and initial size probes can arrive before a real buffer.
     // Only a live evaluation consumes FirstCommit.

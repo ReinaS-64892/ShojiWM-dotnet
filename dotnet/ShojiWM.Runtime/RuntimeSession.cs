@@ -59,7 +59,10 @@ public sealed partial class RuntimeSession : IDisposable
         actions.Clear();
         try {
             var snapshot = ValidateSnapshot(request.Snapshot, request.WindowId);
-            ObserveWindow(snapshot, initial: true);
+            // A sizing probe must not overwrite the snapshot or signal values
+            // of an already committed window.
+            if (!windows.TryGetValue(snapshot.Id, out var live) || !live.Committed)
+                ObserveWindow(snapshot, initial: true);
             var tree = Render(snapshot, request.Context, true);
             return tree with { Actions = tree.Actions.Where(a => a.WindowId == snapshot.Id).ToArray(), Updates = changes.Complete() };
         } finally { actions.Clear(); }

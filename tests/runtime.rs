@@ -421,7 +421,21 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
     }
     let mut opacity_window = window.clone();
     opacity_window.id = "6".into();
-    evaluate(runtime.as_mut(), &opacity_window);
+    assert_eq!(
+        label(&evaluate(runtime.as_mut(), &opacity_window)),
+        Some(opacity_window.title.as_str())
+    );
+    opacity_window.title = "new title".into();
+    opacity_window.is_focused = false;
+    let title_update = RuntimeRequest::Decoration(DecorationRequest::EvaluateCached {
+        window_id: "6",
+        window: Some(&opacity_window),
+        force_full: false,
+    });
+    assert!(matches!(runtime.request(2000., title_update).unwrap(),
+        RuntimeReply::CachedEvaluation(reply) if !reply.managed_window.interactive
+            && reply.node_patches.len() == 1
+            && label(reply.node_patches[0].replacement_node().unwrap()) == Some("new title")));
     let cached_opacity = RuntimeRequest::Decoration(DecorationRequest::EvaluateCached {
         window_id: "6",
         window: None,

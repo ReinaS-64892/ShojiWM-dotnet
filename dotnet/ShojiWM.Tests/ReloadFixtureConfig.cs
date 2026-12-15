@@ -314,7 +314,7 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
     }
 
     public object? WindowRenderInputs(WaylandWindow window, RenderContext context) =>
-        window.Id is "5" or "6" ? window.Title : null;
+        window.Id switch { "5" => window.Title, "6" => true, _ => null };
 
     public CompositionNode RenderWindow(WaylandWindow window, RenderContext context)
     {
@@ -380,8 +380,8 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
         if (window.Id == "6") {
             Trace("opacity-root");
             return new ManagedWindow {
-                Signals = new() { Opacity = counterOpacity },
-                Children = [new ClientWindow()],
+                Signals = new() { Opacity = counterOpacity, Interactive = window.Signals.IsFocused },
+                Children = [new WindowBorder { Children = [new Label(window.Signals.Title), new ClientWindow()] }],
             };
         }
         if (!context.IsPreview) lastWindow = window;

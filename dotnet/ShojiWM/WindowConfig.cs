@@ -30,11 +30,11 @@ public sealed record RenderContext(
     IReadOnlyDictionary<string, WaylandOutputSnapshot> Displays,
     IReadOnlyDictionary<string, RuntimeInputDeviceSnapshot> Inputs);
 
-/// A value snapshot and commands for this runtime turn. Reactive state can be
-/// added above this API later, without changing the serialized tree contract.
+/// A snapshot and commands for this turn, with live properties under Signals.
 public sealed class WaylandWindow(WaylandWindowSnapshot snapshot, Action<RuntimeWindowAction> emit, Action<ulong>? setCloseDuration = null)
 {
     public WaylandWindowSnapshot Snapshot { get; } = snapshot;
+    public WindowSignals Signals { get => field ??= new(Snapshot); internal init; }
     public string Id => Snapshot.Id;
     public string Title => Snapshot.Title;
     public string? AppId => Snapshot.AppId;

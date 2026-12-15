@@ -347,6 +347,71 @@ Test("layer and window signals use independent IDs and roll back failed renders"
     }
 });
 
+Test("live window signals survive equivalent snapshots, previews and failed publication", () =>
+{
+    var config = new LiveWindowConfig();
+    using var session = new RuntimeSession(config);
+    session.LifecycleEnable(new("initial"));
+    var first = session.Evaluate(Evaluate());
+    var signals = config.Live!;
+    Check(signals.Title is not ISignal<string>);
+    var cached = Cached() with { TreeId = first.TreeId };
+    Check(session.EvaluateCached(cached with { Snapshot = Parse<WaylandWindowSnapshot>(Json(snapshot)) }).ReuseTree);
+    var changed = Parse<WaylandWindowSnapshot>(Json(snapshot).Replace("Kitty", "Next"));
+    Check(session.EvaluatePreview(Preview(changed)).Node.Props.Text == changed.Title);
+    Check(signals.Title.Value == snapshot.Title);
+    Check(Failure(() => session.Publish<EvaluateCachedRequest, int>(snapshot.Id,
+        cached with { Snapshot = changed }, static (s, r) => {
+            s.EvaluateCached(r);
+            throw new InvalidOperationException("rejected");
+        })) == "rejected");
+    Check(signals.Title.Peek() == snapshot.Title && session.EvaluateCached(cached).ReuseTree);
+    var result = session.EvaluateCached(cached with { Snapshot = changed });
+    Check(!result.ReuseTree && result.Node.Props.Text == changed.Title && config.Roots == 1);
+    Check(signals.Title.Peek() == changed.Title && result.Updates?.DirtyWindowIds.Count is null or 0);
+    session.WindowClosed(new(snapshot.Id));
+    session.Evaluate(Evaluate());
+    Check(config.Roots == 2 && !ReferenceEquals(config.Live, signals));
+});
+
+Test("window signal effects ignore equal icon and interaction contents and detach on close", () =>
+{
+    var updates = new RuntimeUpdates();
+    using var call = updates.Begin();
+    var json = System.Text.Json.Nodes.JsonNode.Parse(fixture)!;
+    json["icon"] = System.Text.Json.Nodes.JsonNode.Parse("{\"name\":\"app\",\"bytes\":[1,2]}");
+    WaylandWindowSnapshot Read() => Parse<WaylandWindowSnapshot>(json.ToJsonString());
+    var live = updates.ObserveSignals(Read());
+    var xChanges = 0;
+    updates.Effect(() => { _ = live.PositionX.Value; xChanges++; });
+    var runs = 0;
+    updates.Effect(() => {
+        _ = live.Interaction.Value;
+        _ = live.Icon.Value;
+        _ = live.SizeConstraints.Value;
+        _ = live.Decoration.Value;
+        _ = live.Position.Value;
+        runs++;
+    });
+    updates.ObserveSignals(Read());
+    Check(runs == 1);
+    json["icon"]!["bytes"]![1] = 3;
+    updates.ObserveSignals(Read());
+    json["interaction"]!["hoveredIds"]!.AsArray().Add("close");
+    updates.ObserveSignals(Read());
+    Check(runs == 3);
+    json["position"]!["width"] = 1600;
+    updates.ObserveSignals(Read());
+    Check(runs == 4 && xChanges == 1 && live.PositionWidth.Value == 1600);
+    json["position"]!["x"] = 42;
+    updates.ObserveSignals(Read());
+    Check(runs == 5 && xChanges == 2 && live.PositionX.Value == 42);
+    updates.ForgetWindow(snapshot.Id);
+    call.Complete();
+    var graph = updates.Committed.Signals;
+    Check(graph.Windows.IsEmpty && graph.Effects.IsEmpty && graph.Values.IsEmpty && graph.Listeners.IsEmpty);
+});
+
 Test("managed window signals track placement and preserve output and visibility semantics", () =>
 {
     var updates = new RuntimeUpdates();
@@ -869,6 +934,21 @@ sealed class WindowStateConfig : IWindowConfig
     public void OnWindowClosed(string windowId)
     {
         if (Fail) throw new InvalidOperationException("listener failure");
+    }
+}
+
+sealed class LiveWindowConfig : IWindowConfig
+{
+    public int Roots;
+    public WindowSignals? Live;
+    public object WindowRenderInputs(WaylandWindow window, RenderContext context) => true;
+    public CompositionNode RenderWindow(WaylandWindow window, RenderContext context)
+    {
+        if (!context.IsPreview) {
+            Live = window.Signals;
+            Roots++;
+        }
+        return new Label(window.Signals.Title);
     }
 }
 

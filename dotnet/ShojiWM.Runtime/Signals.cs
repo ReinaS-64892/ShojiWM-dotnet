@@ -20,6 +20,7 @@ internal sealed partial class RuntimeUpdates : ISignals
         internal ImmutableDictionary<object, Action> Listeners { get; init; } = ImmutableDictionary<object, Action>.Empty;
         internal ImmutableDictionary<SignalTarget, ImmutableHashSet<object>> Reads { get; init; } = ImmutableDictionary<SignalTarget, ImmutableHashSet<object>>.Empty;
         internal ImmutableDictionary<object, ImmutableHashSet<SignalTarget>> Readers { get; init; } = ImmutableDictionary<object, ImmutableHashSet<SignalTarget>>.Empty;
+        internal ImmutableDictionary<string, WindowSignals> Windows { get; init; } = ImmutableDictionary<string, WindowSignals>.Empty;
         internal ImmutableDictionary<(string Window, string Key), object> Local { get; init; } = ImmutableDictionary<(string, string), object>.Empty;
 
         internal SignalGraph WithReads(SignalTarget id, ImmutableHashSet<object> next)
@@ -44,7 +45,7 @@ internal sealed partial class RuntimeUpdates : ISignals
         internal SignalGraph WithoutWindow(string id)
         {
             var keys = Local.Keys.Where(k => k.Window == id).ToArray();
-            var sources = keys.Select(k => Local[k]).ToArray();
+            var sources = keys.Select(k => Local[k]).Concat(Windows.GetValueOrDefault(id)?.Sources ?? []).ToArray();
             var effects = Effects;
             if (sources.Length > 0) {
                 foreach (var (run, inputs) in Effects) {
@@ -54,6 +55,7 @@ internal sealed partial class RuntimeUpdates : ISignals
             }
             return WithReads(new(id), ImmutableHashSet<object>.Empty) with {
                 Effects = effects,
+                Windows = Windows.Remove(id),
                 Local = Local.RemoveRange(keys),
                 Values = Values.RemoveRange(sources),
                 Listeners = Listeners.RemoveRange(sources)
@@ -255,6 +257,17 @@ internal sealed partial class RuntimeUpdates : ISignals
         var result = Create(initialize());
         Graph = Graph with { Local = Graph.Local.Add(id, result) };
         return result;
+    }
+
+    internal WindowSignals ObserveSignals(Wire.WaylandWindowSnapshot snapshot)
+    {
+        if (Graph.Windows.TryGetValue(snapshot.Id, out var signals)) {
+            signals.Update(snapshot);
+            return signals;
+        }
+        signals = new(snapshot, this);
+        Graph = Graph with { Windows = Graph.Windows.Add(snapshot.Id, signals) };
+        return signals;
     }
 
     internal void ClearSignals() => Committed = Committed with { Signals = new() };

@@ -122,9 +122,9 @@ native response allocation が一回であることは回帰テストでも検�
 | input | 対応（共通・機器別設定、追加・変更・削除通知、配列変更） | 実機での入力確認 |
 | output | 対応（拡張・ミラー・無効化、設定と変更通知） | 実機でのモード変更確認 |
 | cursor / pointer | 一部（テーマ、サイズ、再読込、修飾キー、移動・スワイプの同期・非同期購読、解除） | 変更ノード・次回実行時刻の通知、実機検証 |
-| window.composition | 一部（ManagedWindow、ShaderEffect、WindowBorder、Box、Label、Button、AppIcon、Image、ClientWindow、FontWeight、Fragment、キー付き子要素、ReactiveChildren、文字列・画像・スタイル・配置のシグナル） | ウィンドウ情報のシグナル化、実画面での確認 |
+| window.composition | 一部（ManagedWindow、ShaderEffect、WindowBorder、Box、Label、Button、AppIcon、Image、ClientWindow、FontWeight、Fragment、キー付き子要素、ReactiveChildren、文字列・画像・スタイル・配置のシグナル） | 実画面での確認 |
 | window.decoration / event | 一部（装飾方針、評価、プレビュー、クリック、ホバー、押下状態、open、initial configure、first commit、focus、start close、close） | アニメーション描画、実セッションでの装飾切り替え |
-| window の操作と要求 | 一部（移動・リサイズ通知、最大化・最小化・全画面・activate 要求への応答、close、focus などの発行） | リアクティブ更新 |
+| window の操作と要求 | 一部（移動・リサイズ通知、最大化・最小化・全画面・activate 要求への応答、close、focus などの発行、スナップショットのシグナル） | アニメーション中の変形値の追跡 |
 | signals / scheduler / runtime | 一部（ウィンドウ単位の依存追跡・状態、派生値のキャッシュ、同期 effect、ルート・子要素の依存追跡、差分ノードの送信、SchedulerTick、次回実行時刻） | 部分変更時の C ABI 差分転送 |
 | animation / effect | 一部（配置・変形、矩形・オフセット・透明度のアニメーション予約と取消、装飾シェーダー、背景・ウィンドウ効果） | 実画面での補間・描画確認 |
 | layer / popup | 一部（出力別の効果、ポップアップの不透明領域方針、レイヤー通知、作業領域、レイヤー効果のシグナル依存） | レイヤーのアニメーション、実画面での確認 |
@@ -424,6 +424,30 @@ public void Configure(IConfigBuilder config)
 `config.Signals.WindowState(window, "count", () => 0)` は同じウィンドウとキーに対し
 同じシグナルを返し、Close で破棄します。設定世代全体で使うシグナルは Configure 中に作成し、
 書き込みや購読変更はランタイムのコールバック内で行ってください。
+
+### ウィンドウ情報を購読する
+
+`window.Title` はその呼び出しの値です。`window.Signals.Title` は同じウィンドウの
+次のスナップショットでも更新される読み取り専用シグナルです。
+例えば次の設定では、タイトル変更時にラベルだけを更新します。
+
+```csharp
+public object WindowRenderInputs(WaylandWindow window, RenderContext context) => true;
+
+public CompositionNode RenderWindow(WaylandWindow window, RenderContext context) =>
+    new WindowBorder {
+        Children = [new Label(window.Signals.Title), new ClientWindow()],
+    };
+```
+
+`window.Signals` はアプリ ID、位置・矩形、フォーカス、最大化、全画面、親 ID、
+サイズ制約、装飾、アイコン、ホバー・押下状態なども公開します。
+`Position` と `Rect` はそれぞれ矩形単位で追跡します。位置やサイズの一部だけを使う場合は
+`PositionX`、`PositionY`、`PositionWidth`、`PositionHeight` を個別に購読できます。
+アイコンのバイト列や操作対象の一覧が同じ内容なら、別インスタンスでも変更通知を抑えます。
+
+プレビューの `RenderWindow` にはプレビュー時点の固定値を渡します。
+ウィンドウを閉じると購読は解除され、同じ ID で開き直したウィンドウには別のシグナルを割り当てます。
 
 ### 文字列・画像・スタイルにシグナルを指定する
 
