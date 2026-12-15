@@ -11,7 +11,7 @@ use std::{
     sync::{OnceLock, mpsc},
     thread::{self, JoinHandle},
 };
-const ABI_VERSION: u32 = 9;
+const ABI_VERSION: u32 = 10;
 type Initialize = extern "system" fn(ArenaString) -> SwmStatusResult;
 type Shutdown = extern "system" fn() -> SwmStatusResult;
 #[derive(Clone, Copy)]
@@ -25,6 +25,7 @@ struct DotNetExports {
         extern "system" fn(SwmEvaluateCandidatePreviewInput) -> SwmEvaluateResult,
     evaluate_cached: extern "system" fn(SwmEvaluateCachedInput) -> SwmEvaluateResult,
     invoke_handler: extern "system" fn(SwmInvokeHandlerInput) -> SwmInvokeHandlerResult,
+    workspace_activate: extern "system" fn(SwmWorkspaceActivateInput) -> SwmInvokeHandlerResult,
     read_configuration: extern "system" fn() -> SwmReadConfigurationResult,
     invoke_key_binding: extern "system" fn(ArenaString) -> SwmInvokeKeyBindingResult,
     window_closed: extern "system" fn(ArenaString) -> SwmStatusResult,
@@ -111,7 +112,7 @@ fn find_hostfxr() -> Result<PathBuf, String> {
 
 fn bootstrap(path: &Path) -> Result<DotNetExports, String> {
     if std::mem::size_of::<usize>() != 8 {
-        return Err("native ABI v9 requires 64-bit pointers".into());
+        return Err("native ABI v10 requires 64-bit pointers".into());
     }
     let path = component_path(path)?;
     let loaded = BOOTSTRAP.get_or_init(|| {
@@ -152,6 +153,7 @@ fn bootstrap(path: &Path) -> Result<DotNetExports, String> {
         let evaluate_candidate_preview = *loader.get_function_with_unmanaged_callers_only::<fn(SwmEvaluateCandidatePreviewInput) -> SwmEvaluateResult>(name, pdcstr!("SWMEvaluateCandidatePreview")).map_err(|e| e.to_string())?;
         let evaluate_cached = *loader.get_function_with_unmanaged_callers_only::<fn(SwmEvaluateCachedInput) -> SwmEvaluateResult>(name, pdcstr!("SWMEvaluateCached")).map_err(|e| e.to_string())?;
         let invoke_handler = *loader.get_function_with_unmanaged_callers_only::<fn(SwmInvokeHandlerInput) -> SwmInvokeHandlerResult>(name, pdcstr!("SWMInvokeHandler")).map_err(|e| e.to_string())?;
+        let workspace_activate = *loader.get_function_with_unmanaged_callers_only::<fn(SwmWorkspaceActivateInput) -> SwmInvokeHandlerResult>(name, pdcstr!("SWMWorkspaceActivate")).map_err(|e| e.to_string())?;
         let read_configuration = *loader.get_function_with_unmanaged_callers_only::<fn() -> SwmReadConfigurationResult>(name, pdcstr!("SWMReadConfiguration")).map_err(|e| e.to_string())?;
         let invoke_key_binding = *loader.get_function_with_unmanaged_callers_only::<fn(ArenaString) -> SwmInvokeKeyBindingResult>(name, pdcstr!("SWMInvokeKeyBinding")).map_err(|e| e.to_string())?;
         let window_closed = *loader.get_function_with_unmanaged_callers_only::<fn(ArenaString) -> SwmStatusResult>(name, pdcstr!("SWMWindowClosed")).map_err(|e| e.to_string())?;
@@ -162,7 +164,7 @@ fn bootstrap(path: &Path) -> Result<DotNetExports, String> {
         let abort_assembly = *loader.get_function_with_unmanaged_callers_only::<fn() -> SwmStatusResult>(name, pdcstr!("SWMAbortAssembly")).map_err(|e| e.to_string())?;
         let drain_preload = *loader.get_function_with_unmanaged_callers_only::<fn() -> SwmStatusResult>(name, pdcstr!("SWMDrainPreload")).map_err(|e| e.to_string())?;
         let shutdown_assemblies = *loader.get_function_with_unmanaged_callers_only::<fn() -> SwmStatusResult>(name, pdcstr!("SWMShutdownAssemblies")).map_err(|e| e.to_string())?;
-        Ok((path.clone(), DotNetExports { initialize, shutdown, arena_free, evaluate, evaluate_preview, evaluate_candidate_preview, evaluate_cached, invoke_handler, read_configuration, invoke_key_binding, window_closed, prepare_assembly, lifecycle_enable, lifecycle_disable, commit_assembly, abort_assembly, drain_preload, shutdown_assemblies }))
+        Ok((path.clone(), DotNetExports { initialize, shutdown, arena_free, evaluate, evaluate_preview, evaluate_candidate_preview, evaluate_cached, invoke_handler, workspace_activate, read_configuration, invoke_key_binding, window_closed, prepare_assembly, lifecycle_enable, lifecycle_disable, commit_assembly, abort_assembly, drain_preload, shutdown_assemblies }))
     });
     match loaded {
         Ok((active, api)) if active == &path => Ok(*api),
@@ -223,6 +225,13 @@ impl ManagedHost {
     ) -> Result<HandlerResponse, BridgeError> {
         let (_input_owner, input) = request.borrowed()?;
         (self.api.invoke_handler)(input).decode(self.api.arena_free)
+    }
+    fn workspace_activate(
+        &self,
+        request: WorkspaceActivateRequest,
+    ) -> Result<HandlerResponse, BridgeError> {
+        let (_input_owner, input) = request.borrowed()?;
+        (self.api.workspace_activate)(input).decode(self.api.arena_free)
     }
     fn read_configuration(&self) -> Result<Box<ConfigUpdates>, BridgeError> {
         (self.api.read_configuration)().decode(self.api.arena_free)
@@ -387,6 +396,12 @@ impl InProcessDotNetHost {
         request: InvokeHandlerRequest,
     ) -> Result<HandlerResponse, BridgeError> {
         self.on_runtime_thread(move |host| host.invoke_handler(request))
+    }
+    pub fn workspace_activate(
+        &mut self,
+        request: WorkspaceActivateRequest,
+    ) -> Result<HandlerResponse, BridgeError> {
+        self.on_runtime_thread(move |host| host.workspace_activate(request))
     }
     pub fn read_configuration(&mut self) -> Result<Box<ConfigUpdates>, BridgeError> {
         self.on_runtime_thread(|host| host.read_configuration())

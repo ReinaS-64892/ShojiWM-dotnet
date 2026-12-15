@@ -1052,6 +1052,95 @@
           "name": "Env",
           "rust": "env",
           "type": "RuntimeEnvUpdates?"
+        },
+        {
+          "name": "Workspace",
+          "rust": "workspace",
+          "type": "RuntimeWorkspaceConfigUpdate?"
+        }
+      ]
+    },
+    {
+      "name": "RuntimeWorkspaceConfigUpdate",
+      "semantic": "shojiwm_lib::runtime_workspace::RuntimeWorkspaceConfigUpdate",
+      "fields": [
+        {
+          "name": "Groups",
+          "rust": "groups",
+          "type": "List<RuntimeWorkspaceGroupConfig>"
+        }
+      ]
+    },
+    {
+      "name": "RuntimeWorkspaceGroupConfig",
+      "semantic": "shojiwm_lib::runtime_workspace::RuntimeWorkspaceGroupConfig",
+      "fields": [
+        {
+          "name": "Id",
+          "rust": "id",
+          "type": "string"
+        },
+        {
+          "name": "Outputs",
+          "rust": "outputs",
+          "type": "List<string>"
+        },
+        {
+          "name": "Workspaces",
+          "rust": "workspaces",
+          "type": "List<RuntimeWorkspaceEntry>"
+        }
+      ]
+    },
+    {
+      "name": "RuntimeWorkspaceEntry",
+      "semantic": "shojiwm_lib::runtime_workspace::RuntimeWorkspaceEntry",
+      "fields": [
+        {
+          "name": "Id",
+          "rust": "id",
+          "type": "string"
+        },
+        {
+          "name": "Name",
+          "rust": "name",
+          "type": "string"
+        },
+        {
+          "name": "Coordinates",
+          "rust": "coordinates",
+          "type": "List<uint>"
+        },
+        {
+          "name": "Active",
+          "rust": "active",
+          "type": "bool"
+        },
+        {
+          "name": "Urgent",
+          "rust": "urgent",
+          "type": "bool"
+        },
+        {
+          "name": "Hidden",
+          "rust": "hidden",
+          "type": "bool"
+        }
+      ]
+    },
+    {
+      "name": "RuntimeWorkspaceActivateRequestSnapshot",
+      "semantic": "shojiwm_lib::runtime_workspace::RuntimeWorkspaceActivateRequestSnapshot",
+      "fields": [
+        {
+          "name": "WorkspaceId",
+          "rust": "workspace_id",
+          "type": "string"
+        },
+        {
+          "name": "GroupId",
+          "rust": "group_id",
+          "type": "string?"
         }
       ]
     }

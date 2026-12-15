@@ -6,6 +6,7 @@ namespace ShojiWM.Runtime;
 internal sealed class WireUpdates
 {
     public List<WireProcessLaunch> Processes { get; init; } = [];
+    public RuntimeWorkspaceConfigUpdate? Workspace { get; set; }
     public RuntimeEnvUpdates? Env { get; set; }
 }
 
@@ -66,6 +67,12 @@ internal sealed class RuntimeUpdates : IRuntimeEnvironment
         foreach (var name in keys.Select(Key))
             if (!names.Contains(name, StringComparer.Ordinal)) names.Add(name);
         names.Sort(StringComparer.Ordinal);
+    }
+
+    internal void SetWorkspace(RuntimeWorkspaceConfigUpdate workspace)
+    {
+        CheckActive();
+        (pending ??= new()).Workspace = workspace;
     }
 
     internal void Spawn(ProcessSpec spec)

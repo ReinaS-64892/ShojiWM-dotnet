@@ -61,6 +61,11 @@ pub struct SwmEvaluateCachedInput {
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct SwmWorkspaceActivateInput {
+    pub event: AbiRuntimeWorkspaceActivateRequestSnapshot,
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct SwmInvokeHandlerInput {
     pub window_id: ArenaString,
     pub handler_id: ArenaString,
@@ -211,6 +216,7 @@ fn failure(status: i32, message: String) -> Result<Reader, BridgeError> {
     }
 }
 pub struct WireUpdates {
+    pub workspace: Option<shojiwm_lib::runtime_workspace::RuntimeWorkspaceConfigUpdate>,
     pub processes: Vec<processes::WireProcessLaunch>,
     pub env: Option<RuntimeEnvUpdates>,
 }
@@ -229,6 +235,7 @@ impl ConfigUpdates {
         Ok(Some(Box::new(Self {
             env: updates.env,
             delta: RuntimeConfigDelta {
+                workspace_config: updates.workspace,
                 process_actions: updates
                     .processes
                     .into_iter()
@@ -461,6 +468,19 @@ impl EvaluateCachedRequest {
         })
     }
 }
+pub struct WorkspaceActivateRequest(
+    pub shojiwm_lib::runtime_workspace::RuntimeWorkspaceActivateRequestSnapshot,
+);
+impl WorkspaceActivateRequest {
+    pub fn borrowed(&self) -> Result<(Writer, SwmWorkspaceActivateInput), String> {
+        borrowed(|w| {
+            Ok(SwmWorkspaceActivateInput {
+                event: encode_RuntimeWorkspaceActivateRequestSnapshot(&self.0, w)?,
+            })
+        })
+    }
+}
+
 #[derive(Debug)]
 pub struct InvokeHandlerRequest {
     pub window_id: String,
@@ -568,6 +588,8 @@ mod tests {
         assert_eq!(size_of::<SwmEvaluateCandidatePreviewInput>(), 56);
         assert_eq!(size_of::<SwmEvaluateCachedInput>(), 64);
         assert_eq!(offset_of!(SwmEvaluateCachedInput, context), 24);
+        assert_eq!(size_of::<SwmWorkspaceActivateInput>(), 24);
+        assert_eq!(align_of::<SwmWorkspaceActivateInput>(), 8);
         assert_eq!(size_of::<SwmInvokeHandlerInput>(), 72);
         assert_eq!(offset_of!(SwmInvokeHandlerInput, handler_id), 16);
         assert_eq!(offset_of!(SwmInvokeHandlerInput, context), 32);

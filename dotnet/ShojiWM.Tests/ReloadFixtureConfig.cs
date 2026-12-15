@@ -51,6 +51,22 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
         if (text == "rejected") config.Env.Set("SHOJI_TEST_SHARED", "rejected");
         if (text == "rejected") config.Process.Spawn(ProcessSpec.Exec("must-not-escape"));
         if (failure == "key") config.Key.Bind("invalid", "Super", () => { });
+        if (text is "initial" or "rejected") {
+            var active = "main";
+            config.Workspace.Configure(() => [
+                new WorkspaceGroup("desk", ["DP-1", "DP-2"], [
+                    new Workspace("main", "Main") { Coordinates = [0, 0], Active = active == "main" },
+                    new Workspace("作業", "Work") { Coordinates = [1, 0], Active = active == "作業", Urgent = true, Hidden = true }
+                ])
+            ]);
+            config.Workspace.Activated += activation => {
+                Trace("workspace");
+                if (activation.GroupId is not null and not "desk") return;
+                active = activation.WorkspaceId;
+                config.Workspace.Reconfigure();
+                lastWindow?.Focus();
+            };
+        }
         if (text == "initial") {
             config.Env.Set("SHOJI_TEST_SHARED", "設定");
             config.Env.Unset("SHOJI_TEST_REMOVED");

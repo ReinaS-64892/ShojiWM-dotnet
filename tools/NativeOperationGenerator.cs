@@ -51,6 +51,9 @@ internal static class NativeOperationGenerator
             new("ArenaString", "HandlerId", "ReadString(input.HandlerId)"),
             new("SwmEvaluationContext", "Context", "ReadContext(input.Context)"),
         ]), Handler),
+        new("WorkspaceActivate", new("WorkspaceActivate", "SwmWorkspaceActivateInput", [
+            new("AbiRuntimeWorkspaceActivateRequestSnapshot", "Event", "ReadRuntimeWorkspaceActivateRequestSnapshot(input.Event, 0)"),
+        ]), Handler),
         new("ReadConfiguration", null, new("ReadConfiguration", "ConfigurationResult", "ConfigurationSnapshot", [
             new("WireProcessEntrySlice", "Entries", "WriteWireProcessEntrySlice(v.Entries, w, 0)"),
             Updates,
@@ -124,11 +127,11 @@ internal static class NativeOperationGenerator
                 entry.AppendLine($"            failureStatus = NativeFailureStatus.InvalidArgument;\n            var request = AbiConvert.Read{request.Name}(input);");
             entry.AppendLine("            failureStatus = NativeFailureStatus.SemanticError;");
             string call = $"current.{operation.Name}({(operation.Input is null ? "" : "request")})";
-            if (operation.Name is "Evaluate" or "EvaluateCached" or "InvokeHandler" or "InvokeKeyBinding")
+            if (operation.Name is "Evaluate" or "EvaluateCached" or "InvokeHandler" or "InvokeKeyBinding" or "WorkspaceActivate")
             {
                 string id = operation.Name switch {
                     "Evaluate" => "request.Snapshot.Id",
-                    "InvokeKeyBinding" => "null",
+                    "InvokeKeyBinding" or "WorkspaceActivate" => "null",
                     _ => "request.WindowId",
                 };
                 entry.AppendLine($"            return current.CurrentSession.Publish({id}, request, static (session, input) => AbiConvert.Write{operation.Result!.Name}(session.{operation.Name}(input)));");

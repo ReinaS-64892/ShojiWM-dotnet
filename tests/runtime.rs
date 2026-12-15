@@ -166,6 +166,19 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
     assert_eq!(env.operations[0].value.as_deref(), Some("設定"));
     assert_eq!(env.operations[1].key, "SHOJI_TEST_REMOVED");
     assert!(env.operations[1].value.is_none());
+    let Some(HostMessage::Workspace(config)) = host.pop() else {
+        panic!("missing workspace config")
+    };
+    assert_eq!(config.groups.len(), 1);
+    let group = &config.groups[0];
+    assert_eq!(group.id, "desk");
+    assert_eq!(group.outputs, ["DP-1", "DP-2"]);
+    assert_eq!(group.workspaces.len(), 2);
+    assert!(group.workspaces[0].active);
+    let work = &group.workspaces[1];
+    assert_eq!((&*work.id, &*work.name), ("作業", "Work"));
+    assert_eq!(work.coordinates, [1, 0]);
+    assert!(work.urgent && work.hidden && !work.active);
     let Some(HostMessage::KeyBindings(keys)) = host.pop() else {
         panic!("missing initial bindings")
     };
@@ -322,8 +335,44 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
             matches!(runtime.request(0.0, request_handler(&old_handler)).unwrap(), RuntimeReply::Handler(reply) if reply.invoked)
         );
     }
+    use shojiwm_lib::runtime_api::WorkspaceRequest;
+    use shojiwm_lib::runtime_workspace::RuntimeWorkspaceActivateRequestSnapshot;
+    let activate = |runtime: &mut dyn ConfigRuntime, id: &str, group: Option<&str>| {
+        let event = RuntimeWorkspaceActivateRequestSnapshot {
+            workspace_id: id.into(),
+            group_id: group.map(str::to_owned),
+        };
+        let reply = runtime
+            .request(
+                0.0,
+                RuntimeRequest::Workspace(WorkspaceRequest::Activate(&event)),
+            )
+            .unwrap();
+        let RuntimeReply::Handler(reply) = reply else {
+            panic!("unexpected workspace reply")
+        };
+        reply
+    };
+    // Failed reloads must preserve the previous generation's listeners.
+    for (id, group) in [("作業", Some("desk")), ("main", None)] {
+        let reply = activate(runtime.as_mut(), id, group);
+        assert!(
+            reply.invoked
+                && reply.actions.len() == 1
+                && reply.actions[0].action == WaylandWindowAction::Focus
+        );
+        let Some(HostMessage::Workspace(update)) = host.pop() else {
+            panic!("missing workspace change")
+        };
+        for workspace in update.groups[0].workspaces.iter() {
+            assert_eq!(workspace.active, workspace.id == id);
+        }
+        assert!(host.pop().is_none());
+    }
     settings("after", "");
     reload(runtime.as_mut(), &host).unwrap();
+    assert!(matches!(host.pop(), Some(HostMessage::Workspace(config)) if config.groups.is_empty()));
+    assert!(!activate(runtime.as_mut(), "main", None).invoked);
     assert!(
         matches!(host.pop(), Some(HostMessage::KeyBindings(update)) if update.entries.len() == 1 && update.entries[0].id == "new")
     );
@@ -432,6 +481,7 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
         "render",
         "handler",
         "key",
+        "workspace",
         "disable",
         "dispose",
     ] {

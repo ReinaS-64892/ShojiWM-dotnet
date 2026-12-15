@@ -88,6 +88,17 @@ public sealed class RuntimeSession : IDisposable
         } finally { actions.Clear(); }
     }
     internal ConfigurationSnapshot ReadConfiguration() => new(registrations.Snapshot(), registrations.Registry.Entries, startup);
+    internal HandlerInvocationResult WorkspaceActivate(WorkspaceActivateRequest request)
+    {
+        RequireConfig();
+        using var changes = registrations.Updates.Begin();
+        actions.Clear();
+        try {
+            var invoked = enabled && registrations.Workspaces.Activate(request.Event);
+            return new(invoked, null, [.. actions]) { Updates = changes.Complete() };
+        } finally { actions.Clear(); }
+    }
+
     internal KeyBindingResult InvokeKeyBinding(InvokeKeyBindingRequest request)
     {
         RequireConfig();
@@ -119,6 +130,7 @@ public sealed class RuntimeSession : IDisposable
                 registrations = builder;
                 enabled = true;
                 current.OnEnable(request.Reason);
+                builder.Workspaces.Reconfigure();
                 startup = changes.Complete();
             }
             return new([.. actions], current.DebugConfig);

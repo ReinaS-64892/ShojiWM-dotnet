@@ -9,7 +9,13 @@ internal sealed class ConfigurationBuilder : IConfigBuilder, IKeyBindings
     public IKeyBindings Key => this;
     internal RuntimeUpdates Updates { get; } = new();
     internal ProcessRegistry Registry { get; }
-    internal ConfigurationBuilder() => Registry = new(Updates);
+    internal WorkspaceRegistry Workspaces { get; }
+    public IWorkspaces Workspace => Workspaces;
+    internal ConfigurationBuilder()
+    {
+        Registry = new(Updates);
+        Workspaces = new(Updates);
+    }
     public IRuntimeEnvironment Env => Updates;
     public IProcesses Process => Registry;
 
@@ -29,7 +35,7 @@ internal sealed class ConfigurationBuilder : IConfigBuilder, IKeyBindings
         bindings[id] = (new() { Id = id, Shortcut = normalized, On = phase }, handler);
     }
 
-    public void Finish() { registering = false; Registry.Finish(); }
+    public void Finish() { registering = false; Registry.Finish(); Workspaces.Finish(); }
     public RuntimeKeyBindingConfigUpdate Snapshot() => new() { Entries = bindings.Values.Select(b => b.Entry).ToList() };
 
     public bool Invoke(string id)
@@ -39,5 +45,5 @@ internal sealed class ConfigurationBuilder : IConfigBuilder, IKeyBindings
         return true;
     }
 
-    public void Clear() => bindings.Clear();
+    public void Clear() { bindings.Clear(); Workspaces.Clear(); }
 }

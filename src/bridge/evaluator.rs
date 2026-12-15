@@ -12,7 +12,7 @@ use super::{
     native::{
         BridgeError, ConfigUpdates, EvaluateCachedRequest, EvaluateCandidatePreviewRequest,
         EvaluatePreviewRequest, EvaluateRequest, EvaluationContext, EvaluationResponse,
-        InvokeHandlerRequest,
+        InvokeHandlerRequest, WorkspaceActivateRequest,
     },
 };
 use shojiwm_lib::runtime_api::{HostMessage, RuntimeHost};
@@ -69,6 +69,7 @@ impl Drop for PendingAssembly {
 
 #[derive(Debug, Default)]
 struct RuntimeState {
+    has_workspace_config: bool,
     host: Option<InProcessDotNetHost>,
     failure: Option<String>,
     displays: BTreeMap<String, WaylandOutputSnapshot>,
@@ -160,6 +161,12 @@ impl DotNetDecorationEvaluator {
             let mut updates = self.read_configuration(&mut state)?;
             let committed = self.use_host(&mut state, |host| host.commit_assembly())?;
             updates.delta.debug_config = committed.debug_config;
+            // Clear the outgoing generation's groups when its successor has no factory.
+            let has_workspace_config = updates.delta.workspace_config.is_some();
+            if state.has_workspace_config && !has_workspace_config {
+                updates.delta.workspace_config = Some(Default::default());
+            }
+            state.has_workspace_config = has_workspace_config;
             self.publish(*updates);
             state.windows.clear();
             pending.completed.store(true, Ordering::Release);
@@ -318,6 +325,21 @@ impl DotNetDecorationEvaluator {
         Ok(())
     }
 
+    pub(crate) fn workspace_activate(
+        &self,
+        event: &shojiwm_lib::runtime_workspace::RuntimeWorkspaceActivateRequestSnapshot,
+    ) -> Result<DecorationHandlerInvocation, DecorationEvaluationError> {
+        let mut state = self.lock()?;
+        let request = WorkspaceActivateRequest(event.clone());
+        let response = self.use_host(&mut state, |host| host.workspace_activate(request))?;
+        self.publish_callback(response.updates)?;
+        Ok(DecorationHandlerInvocation {
+            invoked: response.invoked,
+            actions: response.actions,
+            ..Default::default()
+        })
+    }
+
     pub(crate) fn invoke_key_binding(
         &self,
         id: &str,
@@ -340,6 +362,7 @@ impl DotNetDecorationEvaluator {
             self.use_host(&mut state, |host| host.lifecycle_enable(reason.to_owned()))?;
         let mut updates = self.read_configuration(&mut state)?;
         updates.delta.debug_config = response.debug_config;
+        state.has_workspace_config = updates.delta.workspace_config.is_some();
         self.publish(*updates);
         Ok(DecorationHandlerInvocation {
             actions: response.actions,

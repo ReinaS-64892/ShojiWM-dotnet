@@ -14,7 +14,7 @@
 初回起動の `preload()` は同期処理です。managed configuration の初期化・検証・切り替えも
 反映時点の同期処理ですが、reload の C# コンパイルは compositor thread で実行しません。
 
-## Native transport ABI v9
+## Native transport ABI v10
 
 Rust ↔ .NET の実行時通信は、操作別 `SWM*` unmanaged export に移行しました。
 JSON invoke、requestId、ExternalRuntimeRequest/Response は廃止しています。
@@ -112,7 +112,7 @@ native response allocation が一回であることは回帰テストでも検�
 | 起動・終了・reload | 一部（enable、disable、失敗時の旧世代維持、開発時監視） | 既定設定の探索、世代間の persist / restore |
 | key | 一部（世代単位の登録・置換・削除、press / release、ホイール、呼び出し） | 実行中の再登録とリアクティブ更新 |
 | process / env | 一部（once、service、spawn、共通・個別の環境変数） | 実セッションでの再起動ポリシー検証 |
-| workspace | 未対応 | グループと初期設定、Activate 要求とウィンドウ操作 |
+| workspace | 対応（グループ設定、Activate 通知、再設定、ウィンドウ操作） | 実セッションでの切り替え確認 |
 | output / input | 一部（RenderContext のスナップショット） | 設定反映、追加・削除・変更通知、キーボード配列変更 |
 | cursor / pointer | 未対応 | 設定、移動・スワイプの同期処理と非同期応答、購読解除 |
 | window.composition | 一部（WindowBorder、Box、Label、Button、Image、ClientWindow） | AppIcon、ManagedWindow、ShaderEffect、FontWeight、動的な子要素 |
@@ -179,3 +179,28 @@ ABI v9 ではプロセス起動と環境変数の変更を同じ応答に格納�
 `Get` は処理中の値も参照しますが、実際の変更は成功時に `RuntimeHost` を通じて
 プロセス設定より先に適用します。プレビューや破棄された候補からは公開しません。
 reload 後も以前の世代が設定した値は明示的に変更・削除するまで引き継ぎます。
+
+## Workspace
+
+`Configure` でグループと切り替え要求のハンドラーを登録します。例では
+現在の ID を保持し、要求を受けると `Reconfigure` で最新の設定を通知します。
+
+```csharp
+var active = "main";
+config.Workspace.Configure(() => [
+    new WorkspaceGroup("desk", ["DP-1"], [
+        new Workspace("main", "Main") { Active = active == "main" },
+        new Workspace("work", "Work") { Active = active == "work" }
+    ])
+]);
+config.Workspace.Activated += request => {
+    if (request.GroupId is not null and not "desk") return;
+    if (request.WorkspaceId is not ("main" or "work")) return;
+    active = request.WorkspaceId;
+    config.Workspace.Reconfigure();
+};
+```
+
+ABI v10 の `SWMWorkspaceActivate` はリスナーの有無とウィンドウ操作を返します。
+グループの変更は `RuntimeHost` に送ります。reload 後に登録がなくなると
+空のグループ一覧を送り、旧世代のリスナーを解放します。

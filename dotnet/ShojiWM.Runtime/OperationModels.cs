@@ -16,6 +16,7 @@ public sealed record EvaluatePreviewRequest(WaylandWindowSnapshot Snapshot, stri
 public sealed record EvaluateCandidatePreviewRequest(WaylandWindowSnapshot Snapshot, string? WindowId, EvaluationContext Context);
 public sealed record EvaluateCachedRequest(WaylandWindowSnapshot? Snapshot, string WindowId, EvaluationContext Context);
 public sealed record InvokeHandlerRequest(string WindowId, string HandlerId, EvaluationContext Context);
+public sealed record WorkspaceActivateRequest(RuntimeWorkspaceActivateRequestSnapshot Event);
 public sealed record InvokeKeyBindingRequest(string BindingId);
 public sealed record KeyBindingResult(bool Invoked, IReadOnlyList<RuntimeWindowAction> Actions)
 {
