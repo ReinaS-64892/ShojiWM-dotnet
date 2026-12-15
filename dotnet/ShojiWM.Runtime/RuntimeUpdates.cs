@@ -5,6 +5,7 @@ namespace ShojiWM.Runtime;
 
 internal sealed class WireUpdates
 {
+    public RuntimeDebugConfigUpdate? Debug { get; set; }
     public RuntimeKeyBindingConfigUpdate? KeyBindings { get; set; }
     public List<string> DirtyLayerIds { get; set; } = [];
     public List<string> DirtyWindowIds { get; set; } = [];
@@ -31,6 +32,7 @@ internal sealed partial class RuntimeUpdates : IRuntimeEnvironment, ICursor, IPo
         RuntimeCursorConfigUpdate? Cursor, RuntimePointerConfigUpdate? Pointer, Listeners Events,
         ImmutableDictionary<ulong, Registration> Polls, SignalGraph Signals)
     {
+        internal RuntimeDebugConfigUpdate? Debug { get; init; }
         internal ImmutableSortedDictionary<string, KeyRegistration> Bindings { get; init; } =
             ImmutableSortedDictionary.Create<string, KeyRegistration>(StringComparer.Ordinal);
         internal IReadOnlyDictionary<string, WaylandLayerSnapshot> Layers { get; init; } =
@@ -189,15 +191,21 @@ internal sealed partial class RuntimeUpdates : IRuntimeEnvironment, ICursor, IPo
                 foreach (var target in targets.OrderBy(t => t.Id, StringComparer.Ordinal))
                     (target.IsLayer ? pending.DirtyLayerIds : pending.DirtyWindowIds).Add(target.Id);
             }
+            var debug = owner.ResolveDebug(owner.Committed.Debug);
+            if (debug != owner.Committed.Debug)
+                (owner.pending ??= new()).Debug = debug;
             owner.Committed = new(owner.edits ?? owner.Values,
                 owner.pending?.Cursor ?? owner.Committed.Cursor,
-                owner.pending?.Pointer ?? owner.Committed.Pointer, owner.Events, owner.Polls, owner.Graph) { Layers = owner.Layers, Bindings = owner.Bindings };
+                owner.pending?.Pointer ?? owner.Committed.Pointer, owner.Events, owner.Polls, owner.Graph) {
+                    Layers = owner.Layers, Bindings = owner.Bindings, Debug = debug
+                };
             return owner.pending;
         }
         public void Dispose()
         {
             owner.active = false;
             owner.layers = null;
+            owner.fpsCounter = owner.profile = null;
             owner.bindings = null;
             owner.graph = null;
             owner.reads = null;

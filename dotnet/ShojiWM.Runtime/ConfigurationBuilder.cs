@@ -2,6 +2,7 @@ namespace ShojiWM.Runtime;
 
 internal sealed class ConfigurationBuilder : IConfigBuilder
 {
+    public IDebugController Debug => Updates;
     public ISignals Signals => Updates;
     public IScheduler Scheduler => Updates;
     public IKeyBindings Key => Updates;

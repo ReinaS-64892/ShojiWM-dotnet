@@ -3,6 +3,7 @@ namespace ShojiWM;
 /// Registrations are scoped to one configuration generation.
 public interface IConfigBuilder
 {
+    IDebugController Debug { get; }
     ISignals Signals { get; }
     IScheduler Scheduler { get; }
     IKeyBindings Key { get; }
@@ -15,6 +16,12 @@ public interface IConfigBuilder
     ICompositorEvents Events { get; }
     IPointer Pointer { get; }
     IRuntimeEnvironment Env { get; }
+}
+
+public interface IDebugController
+{
+    bool FpsCounter { get; set; }
+    bool Profile { get; set; }
 }
 
 public enum KeyPhase { Press, Release }

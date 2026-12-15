@@ -1102,6 +1102,11 @@
           "name": "KeyBindings",
           "rust": "key_bindings",
           "type": "RuntimeKeyBindingConfigUpdate?"
+        },
+        {
+          "name": "Debug",
+          "rust": "debug",
+          "type": "RuntimeDebugConfigUpdate?"
         }
       ]
     },

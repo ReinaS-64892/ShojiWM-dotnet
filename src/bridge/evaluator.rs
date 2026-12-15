@@ -701,7 +701,7 @@ impl DotNetDecorationEvaluator {
             self.use_host(&mut state, |host| host.lifecycle_enable(reason.to_owned()))?;
         let (mut updates, background) = self.read_configuration(&mut state)?;
         state.background = background;
-        updates.delta.debug_config = response.debug_config;
+        updates.delta.debug_config = updates.delta.debug_config.or(response.debug_config);
         state.has_workspace_config = updates.delta.workspace_config.is_some();
         state.has_input_config = updates.delta.input_config.is_some();
         self.publish(&mut state, *updates);

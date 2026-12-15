@@ -635,6 +635,9 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
     assert_eq!(update.entries[1].id, "new");
     assert_eq!(update.entries[1].shortcut, "Super+WheelScrollDown");
     assert!(
+        matches!(host.pop(), Some(HostMessage::Debug(debug)) if debug.fps_counter && debug.profile)
+    );
+    assert!(
         matches!(runtime.request(0., key("bad")), Err(error) if error.to_string().contains("Super"))
     );
     assert!(host.pop().is_none());
@@ -642,6 +645,9 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
         RuntimeReply::KeyBinding(reply) if reply.invoked && reply.actions[0].action == WaylandWindowAction::Focus));
     assert!(
         matches!(host.pop(), Some(HostMessage::KeyBindings(update)) if update.entries.is_empty())
+    );
+    assert!(
+        matches!(host.pop(), Some(HostMessage::Debug(debug)) if !debug.fps_counter && debug.profile)
     );
     assert!(matches!(runtime.request(0., key("new")).unwrap(),
         RuntimeReply::KeyBinding(reply) if !reply.invoked));
@@ -788,7 +794,9 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
         matches!(host.pop(), Some(HostMessage::EventFilter(filter)) if !filter.pointer_move && !filter.pointer_move_async && !filter.gesture_swipe && !filter.gesture_swipe_async)
     );
     assert!(matches!(host.pop(), Some(HostMessage::Process(update)) if update.entries.is_empty()));
-    assert!(matches!(host.pop(), Some(HostMessage::Debug(_))));
+    assert!(
+        matches!(host.pop(), Some(HostMessage::Debug(debug)) if !debug.fps_counter && !debug.profile)
+    );
     assert!(matches!(runtime.request(0.0, key("new")).unwrap(),
         RuntimeReply::KeyBinding(reply) if !reply.invoked));
     assert_eq!(

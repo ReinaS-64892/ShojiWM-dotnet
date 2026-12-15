@@ -78,7 +78,10 @@ internal partial class ConfigJson : JsonSerializerContext;
 復元には `state.Restore("layout", ConfigJson.Default.LayoutState)` を使います。
 設定の型を変更する場合は、保存キーにバージョンを含めると異なる形式を区別できます。
 
-## Native transport ABI v28
+## Native transport ABI v29
+
+v29 では `WireUpdates` に省略可能なデバッグ設定を追加しました。
+Rust と .NET の両方を再ビルドしてください。
 
 v28 では `WireUpdates` にキーバインド一覧を追加し、`SWMInitialize` で Rust の検証関数を渡します。
 関数はホストのスレッドで shutdown まで使用し、UTF-8 の入力は呼び出し中だけ借用します。
@@ -196,7 +199,7 @@ native response allocation が一回であることは回帰テストでも検�
 | signals / scheduler / runtime | 一部（ウィンドウ単位の依存追跡・状態、派生値のキャッシュ、同期 effect、ルート・子要素の依存追跡、差分ノードの送信、SchedulerTick、次回実行時刻） | 部分変更時の C ABI 差分転送 |
 | animation / effect | 一部（配置・変形、矩形・オフセット・透明度のアニメーション予約と取消、装飾シェーダー、背景・ウィンドウ効果） | 実画面での補間・描画確認 |
 | layer / popup | 一部（出力別の効果、ポップアップの不透明領域方針、レイヤー通知、作業領域、レイヤー効果のシグナル依存） | レイヤーのアニメーション、実画面での確認 |
-| debug | 一部（DebugConfig の enable / commit 時反映） | 動的変更、設定解除 |
+| debug | 対応（FPS 表示・プロファイルの変更、reload 時の解除） | 実画面での表示確認 |
 | IPC | 未対応 | Unix ソケットの要求・応答、通知、reload と終了時の接続管理 |
 
 ### 機能追加時の確認項目
@@ -242,6 +245,20 @@ config.Key.Bind("switch", "Super+F2", () => shortcut.Value = "Super+Return");
 ABI v7 で `SWMReadConfiguration` と `SWMInvokeKeyBinding` を追加しました。
 Rust は候補のショートカットを upstream のパーサーで検証し、commit 後に全登録を
 `RuntimeHost` へ通知します。空の一覧は旧登録を削除します。失敗した候補の登録は公開しません。
+
+## デバッグ設定
+
+`Configure` で初期値と切り替え操作を登録できます。
+
+```csharp
+config.Debug.FpsCounter = true;
+config.Key.Bind("fps", "Super+F10", () => config.Debug.FpsCounter = !config.Debug.FpsCounter);
+config.Key.Bind("profile", "Super+F11", () => config.Debug.Profile = !config.Debug.Profile);
+```
+
+既定値はどちらも `false` です。従来の `IWindowConfig.DebugConfig` は `OnEnable` の後に読み、
+`config.Debug` で明示した項目を優先します。実行中はコールバックの終了時に変更があれば
+両方の値をまとめて通知します。reload が成功すると、新設定で省略した項目はオフに戻ります。
 
 ## プロセス管理
 

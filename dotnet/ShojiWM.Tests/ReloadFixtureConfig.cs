@@ -11,7 +11,7 @@ internal partial class ReloadJsonContext : JsonSerializerContext;
 // never run there). Its resources deliberately root it until DisposeAsync.
 public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
 {
-    public ShojiWM.Wire.RuntimeDebugConfigUpdate? DebugConfig => new()
+    public ShojiWM.Wire.RuntimeDebugConfigUpdate? DebugConfig => text == "environment" ? null : new()
     {
         FpsCounter = text == "after", Profile = false,
     };
@@ -234,14 +234,18 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
             config.Process.Spawn(ProcessSpec.Exec("startup"));
         }
         if (text == "after") config.Key.Bind("new", "Super+F3", () => {
+            config.Debug.Profile = true;
             lastWindow?.Close();
             config.Key.Bind("new", " Super + WheelScrollDown ", () => {
                 config.Key.Unbind("new");
                 config.Key.Unbind("bad");
+                config.Debug.FpsCounter = false;
+                if (!config.Debug.Profile) throw new Exception("profile was not restored");
                 lastWindow?.Focus();
             });
             config.Key.Bind("bad", "Alt+F4", () => {
                 config.Key.Unbind("new");
+                config.Debug.Profile = false;
                 config.Key.Bind("invalid", "Super", () => { });
             });
         });

@@ -309,6 +309,27 @@ Test("closed window state is released even if the listener or native result fail
     Check(config.Created == 3);
 });
 
+Test("debug controller merges enable defaults and skips unchanged snapshots", () =>
+{
+    var updates = new RuntimeUpdates();
+    Check(Failure(() => updates.Profile = true).Contains("active"));
+    using (var call = updates.Begin()) {
+        updates.Profile = true;
+        updates.FinishDebugSetup(new() { FpsCounter = true });
+        Check(call.Complete() is null);
+    }
+    using (var call = updates.Begin()) {
+        Check(updates.FpsCounter && updates.Profile);
+        updates.Profile = false;
+        updates.Profile = true;
+        Check(call.Complete() is null);
+    }
+    using (var call = updates.Begin()) {
+        updates.FpsCounter = false;
+        Check(call.Complete()?.Debug is { FpsCounter: false, Profile: true });
+    }
+});
+
 Test("reactive key bindings publish sorted snapshots and roll back discarded edits", () =>
 {
     var updates = new RuntimeUpdates();

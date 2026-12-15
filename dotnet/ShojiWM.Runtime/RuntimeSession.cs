@@ -21,6 +21,7 @@ public sealed partial class RuntimeSession : IDisposable
     private bool enabled;
     private ConfigurationBuilder registrations = new();
     private WireUpdates? startup;
+    internal RuntimeDebugConfigUpdate? DebugConfig => registrations.Updates.Committed.Debug;
     internal void InheritEnvironment(RuntimeSession previous) => registrations.Updates.Inherit(previous.registrations.Updates);
 
     private IWindowConfig RequireConfig() => config ?? throw new ObjectDisposedException(nameof(RuntimeSession));
@@ -204,9 +205,10 @@ public sealed partial class RuntimeSession : IDisposable
                 enabled = true;
                 current.OnEnable(new RuntimeEnableEvent(request.Reason, state));
                 builder.Workspaces.Reconfigure();
+                builder.Updates.FinishDebugSetup(current.DebugConfig);
                 startup = changes.Complete(includeKeyBindings: false);
             }
-            return new([.. actions], current.DebugConfig);
+            return new([.. actions], DebugConfig);
         } finally { actions.Clear(); }
     }
     public void LifecycleDisable(LifecycleDisableRequest request)

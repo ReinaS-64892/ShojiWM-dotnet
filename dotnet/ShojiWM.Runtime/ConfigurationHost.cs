@@ -9,7 +9,6 @@ public sealed class ConfigurationHost : IDisposable
 {
     private ConfigurationGeneration? current;
     private ConfigurationGeneration? candidate;
-    private RuntimeDebugConfigUpdate? candidateDebugConfig;
     private readonly List<WeakReference> retired = [];
     public int PendingUnloadCount => retired.Count;
     public int UnloadedCount { get; private set; }
@@ -57,7 +56,6 @@ public sealed class ConfigurationHost : IDisposable
             candidate.Session.InheritEnvironment(CurrentSession);
             var enabled = candidate.Session.LifecycleEnable(new("reload"), CurrentSession.CaptureReloadState());
             if (enabled.Actions.Count != 0) throw new ConfigurationException("initialization", "OnEnable returned unsupported window actions");
-            candidateDebugConfig = enabled.DebugConfig;
             return null;
         } catch (Exception error) {
             var message = error.ToString();
@@ -68,7 +66,9 @@ public sealed class ConfigurationHost : IDisposable
     public AssemblyCommitResult CommitAssembly()
     {
         _ = CurrentSession;
-        var debug = candidateDebugConfig;
+        var debug = CandidateSession.DebugConfig;
+        if (debug is null && CurrentSession.DebugConfig is { FpsCounter: true } or { Profile: true })
+            debug = new();
         SwitchGeneration();
         VerifyUnloads();
         return new(debug);
@@ -91,7 +91,6 @@ public sealed class ConfigurationHost : IDisposable
     {
         var next = candidate ?? throw new ConfigurationException("reload", "no prepared assembly");
         candidate = null;
-        candidateDebugConfig = null;
         var previous = current;
         current = next;
         if (previous is not null) retired.Add(previous.Release("reload"));
@@ -100,7 +99,6 @@ public sealed class ConfigurationHost : IDisposable
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void ReleaseCandidate()
     {
-        candidateDebugConfig = null;
         var previous = candidate;
         candidate = null;
         if (previous is not null) retired.Add(previous.Release("reload-rejected"));
