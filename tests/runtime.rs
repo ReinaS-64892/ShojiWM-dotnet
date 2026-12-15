@@ -1091,14 +1091,49 @@ fn exercise_window_lifecycle(
                 }),
             )
             .unwrap();
-        assert!(matches!(result, RuntimeReply::Evaluation(_)));
+        let RuntimeReply::Evaluation(result) = result else {
+            panic!("missing preview")
+        };
+        let managed = result.managed_window;
+        assert!(managed.managed && managed.idle && managed.visible && managed.interactive);
+        assert_eq!(managed.workspace.unwrap(), "work");
+        assert_eq!(managed.visible_outputs.unwrap(), ["A", "B"]);
+        assert_eq!(managed.rect.unwrap().x, -10.5);
+        assert_eq!(managed.transform, result.transform);
+        assert_eq!(managed.transform.opacity, 0.);
+        assert_eq!(managed.transform.origin.x, 0.5);
+        assert_eq!(managed.transform.scale_x, 2.);
+        assert_eq!(managed.transform.scale_y, 1.5);
+        assert_eq!(managed.transform.translate_x, 12.);
+        assert_eq!(managed.allow_tearing, Some(false));
+        assert_eq!(managed.z_index, Some(-1));
+        assert_eq!(
+            managed.surface_policy.unwrap().opaque_region,
+            shojiwm_lib::ssd::OpaqueRegionPolicy::Ignore
+        );
         assert!(
             matches!(host.pop(), Some(HostMessage::ProcessActions(actions)) if actions.len() == 1)
         );
     }
     window.is_focused = true;
     evaluate(runtime, &window);
-    evaluate(runtime, &window);
+    let reply = runtime
+        .request(
+            1234.,
+            RuntimeRequest::Decoration(DecorationRequest::EvaluateCached {
+                window_id: "2",
+                window: Some(&window),
+                force_full: false,
+            }),
+        )
+        .unwrap();
+    let RuntimeReply::CachedEvaluation(result) = reply else {
+        panic!("missing cached result")
+    };
+    assert!(result.managed_window_only && result.node.is_none());
+    assert_eq!(result.managed_window.workspace.unwrap(), 3);
+    assert!(result.managed_window.visible_outputs.unwrap().is_empty());
+    assert_eq!(result.managed_window.transform.opacity, 0.75);
     let start = |window_id| RuntimeRequest::Decoration(DecorationRequest::StartClose { window_id });
     assert!(
         matches!(runtime.request(100., start("2")).unwrap(), RuntimeReply::Handler(result)

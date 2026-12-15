@@ -1,0 +1,45 @@
+using ShojiWM.Wire;
+
+namespace ShojiWM;
+
+public sealed class WorkspaceId
+{
+    private WorkspaceId(string? name, double? number) => (Name, Number) = (name, number);
+    public string? Name { get; }
+    public double? Number { get; }
+    public static implicit operator WorkspaceId(string name) => new(name, null);
+    public static implicit operator WorkspaceId(double number) => new(null, number);
+}
+
+public enum OpaqueRegionPolicy { Trust, Ignore }
+
+public sealed class ManagedWindowTransform
+{
+    public TransformOrigin Origin { get; init; } = new() { X = .5, Y = .5 };
+    public double TranslateX { get; init; }
+    public double TranslateY { get; init; }
+    public double Scale { get; init; } = 1;
+    public double? ScaleX { get; init; }
+    public double? ScaleY { get; init; }
+}
+
+public sealed class ManagedWindow : CompositionNode
+{
+    public ManagedWindowRectSnapshot? Rect { get; init; }
+    public WorkspaceId? Workspace { get; init; }
+    public IReadOnlyList<string>? VisibleOutputs { get; init; }
+    public bool Visible { get; init; } = true;
+    public bool Idle { get; init; }
+    public bool Interactive { get; init; } = true;
+    public bool ForceRectSize { get; init; }
+    public bool Tiled { get; init; }
+    public bool? AllowTearing { get; init; }
+    public int? ZIndex { get; init; }
+    public float Opacity { get; init; } = 1;
+    public ManagedWindowTransform Transform { get; init; } = new();
+    public OpaqueRegionPolicy? OpaqueRegion { get; init; }
+
+    protected override string Kind => throw new InvalidOperationException("ManagedWindow must be the root");
+    internal CompositionNode Content => Children.Count == 1 ? Children[0] : new Fragment { Children = Children };
+    private sealed class Fragment : CompositionNode { protected override string Kind => "Fragment"; }
+}

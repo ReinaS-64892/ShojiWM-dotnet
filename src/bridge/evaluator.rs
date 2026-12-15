@@ -22,8 +22,8 @@ use shojiwm_lib::runtime_process::RuntimeProcessEntry;
 use shojiwm_lib::ssd::DecorationPointerMoveAsyncInvocation;
 use shojiwm_lib::ssd::{
     DecorationCachedEvaluationResult, DecorationEvaluationError, DecorationEvaluationResult,
-    DecorationEvaluator, DecorationHandlerInvocation, DecorationTree, ManagedWindowState,
-    WaylandOutputSnapshot, WaylandWindowSnapshot, WindowTransform,
+    DecorationEvaluator, DecorationHandlerInvocation, DecorationTree, WaylandOutputSnapshot,
+    WaylandWindowSnapshot,
 };
 
 /// Managed bridge reusing upstream's public snapshot, tree and reply types.
@@ -666,10 +666,11 @@ impl DotNetDecorationEvaluator {
         if live {
             self.publish_callback(state, response.updates)?;
         }
+        let managed_window = response.managed_window.unwrap_or_default();
         Ok(DecorationEvaluationResult {
             node,
-            transform: WindowTransform::default(),
-            managed_window: ManagedWindowState::default(),
+            transform: managed_window.transform,
+            managed_window,
             window_effects: None,
             dirty_node_ids: Vec::new(),
             next_poll_in_ms: None,
@@ -854,14 +855,21 @@ impl DecorationEvaluator for DotNetDecorationEvaluator {
         let response = self.use_host(&mut state, |host| host.invoke_handler(request))?;
         let node = Self::decode_response_tree(response.node, false)?;
         self.publish_callback(&mut state, response.updates)?;
-        if let Some(node) = &node {
+        let managed_window = node
+            .as_ref()
+            .map(|_| response.managed_window.unwrap_or_default());
+        if let (Some(node), Some(managed)) = (&node, &managed_window) {
             state.refreshed(window_id);
             if let Some((_, cached)) = state.windows.get_mut(window_id) {
                 cached.node = node.clone();
+                cached.transform = managed.transform;
+                cached.managed_window = managed.clone();
             }
         }
         Ok(DecorationHandlerInvocation {
             invoked: response.invoked,
+            transform: managed_window.as_ref().map(|m| m.transform),
+            managed_window,
             node,
             actions: response.actions,
             ..Default::default()

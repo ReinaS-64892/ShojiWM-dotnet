@@ -13,7 +13,8 @@ public abstract class CompositionNode
     protected abstract string Kind { get; }
     protected virtual WireProps Props(Func<string, Action, string> register, string path) => new() { Id = Id, Style = Style ?? new() };
 
-    public WireDecorationNode ToWire(Func<string, Action, string> register, string path = "root") => ToWireCore(register, path, 0);
+    public WireDecorationNode ToWire(Func<string, Action, string> register, string path = "root") =>
+        (this is ManagedWindow root ? root.Content : this).ToWireCore(register, path, 0);
 
     private WireDecorationNode ToWireCore(Func<string, Action, string> register, string path, int depth)
     {

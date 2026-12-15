@@ -42,12 +42,54 @@ public sealed record LifecycleDisableRequest(string Reason);
 
 public sealed record EvaluationResult(WireDecorationNode Node, IReadOnlyList<RuntimeWindowAction> Actions)
 {
+    internal WireManagedWindow? ManagedWindow { get; init; }
     internal WireUpdates? Updates { get; init; }
 }
 public sealed record HandlerInvocationResult(bool Invoked, WireDecorationNode? Node, IReadOnlyList<RuntimeWindowAction> Actions)
 {
     internal WireUpdates? Updates { get; init; }
+    internal WireManagedWindow? ManagedWindow { get; init; }
     internal ulong CloseDurationMs { get; init; }
 }
 public sealed record LifecycleEnableResult(IReadOnlyList<RuntimeWindowAction> Actions, RuntimeDebugConfigUpdate? DebugConfig);
 public sealed record AssemblyCommitResult(RuntimeDebugConfigUpdate? DebugConfig);
+
+internal sealed class WireManagedWindow
+{
+    public WireManagedWindow() { }
+    public WireManagedWindow(ManagedWindow root)
+    {
+        Rect = root.Rect;
+        WorkspaceName = root.Workspace?.Name;
+        WorkspaceNumber = root.Workspace?.Number;
+        VisibleOutputs = root.VisibleOutputs?.Distinct(StringComparer.Ordinal).ToList();
+        Visible = root.Visible;
+        Idle = root.Idle;
+        Interactive = root.Interactive;
+        ForceRectSize = root.ForceRectSize;
+        Tiled = root.Tiled;
+        AllowTearing = root.AllowTearing;
+        ZIndex = root.ZIndex;
+        Transform = new() {
+            Origin = root.Transform.Origin,
+            TranslateX = root.Transform.TranslateX, TranslateY = root.Transform.TranslateY,
+            ScaleX = root.Transform.ScaleX ?? root.Transform.Scale,
+            ScaleY = root.Transform.ScaleY ?? root.Transform.Scale,
+            Opacity = root.Visible && !root.Idle ? root.Opacity : 0,
+        };
+        OpaqueRegion = root.OpaqueRegion;
+    }
+    public ManagedWindowRectSnapshot? Rect { get; init; }
+    public string? WorkspaceName { get; init; }
+    public double? WorkspaceNumber { get; init; }
+    public List<string>? VisibleOutputs { get; init; }
+    public bool Visible { get; init; }
+    public bool Idle { get; init; }
+    public bool Interactive { get; init; }
+    public bool ForceRectSize { get; init; }
+    public bool Tiled { get; init; }
+    public bool? AllowTearing { get; init; }
+    public int? ZIndex { get; init; }
+    public WindowTransform Transform { get; init; } = null!;
+    public OpaqueRegionPolicy? OpaqueRegion { get; init; }
+}

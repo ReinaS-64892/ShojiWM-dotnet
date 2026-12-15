@@ -1991,6 +1991,155 @@
           "type": "List<ulong>"
         }
       ]
+    },
+    {
+      "name": "ManagedWindowRectSnapshot",
+      "semantic": "shojiwm_lib::ssd::ManagedWindowRectSnapshot",
+      "fields": [
+        {
+          "name": "X",
+          "rust": "x",
+          "type": "double"
+        },
+        {
+          "name": "Y",
+          "rust": "y",
+          "type": "double"
+        },
+        {
+          "name": "Width",
+          "rust": "width",
+          "type": "double"
+        },
+        {
+          "name": "Height",
+          "rust": "height",
+          "type": "double"
+        }
+      ]
+    },
+    {
+      "name": "TransformOrigin",
+      "semantic": "shojiwm_lib::ssd::TransformOrigin",
+      "fields": [
+        {
+          "name": "X",
+          "rust": "x",
+          "type": "double"
+        },
+        {
+          "name": "Y",
+          "rust": "y",
+          "type": "double"
+        }
+      ]
+    },
+    {
+      "name": "WindowTransform",
+      "semantic": "shojiwm_lib::ssd::WindowTransform",
+      "fields": [
+        {
+          "name": "Origin",
+          "rust": "origin",
+          "type": "TransformOrigin"
+        },
+        {
+          "name": "TranslateX",
+          "rust": "translate_x",
+          "type": "double"
+        },
+        {
+          "name": "TranslateY",
+          "rust": "translate_y",
+          "type": "double"
+        },
+        {
+          "name": "ScaleX",
+          "rust": "scale_x",
+          "type": "double"
+        },
+        {
+          "name": "ScaleY",
+          "rust": "scale_y",
+          "type": "double"
+        },
+        {
+          "name": "Opacity",
+          "rust": "opacity",
+          "type": "float"
+        }
+      ]
+    },
+    {
+      "name": "WireManagedWindow",
+      "semantic": "super::native::WireManagedWindow",
+      "fields": [
+        {
+          "name": "Rect",
+          "rust": "rect",
+          "type": "ManagedWindowRectSnapshot?"
+        },
+        {
+          "name": "WorkspaceName",
+          "rust": "workspace_name",
+          "type": "string?"
+        },
+        {
+          "name": "WorkspaceNumber",
+          "rust": "workspace_number",
+          "type": "double?"
+        },
+        {
+          "name": "VisibleOutputs",
+          "rust": "visible_outputs",
+          "type": "List<string>?"
+        },
+        {
+          "name": "Visible",
+          "rust": "visible",
+          "type": "bool"
+        },
+        {
+          "name": "Idle",
+          "rust": "idle",
+          "type": "bool"
+        },
+        {
+          "name": "Interactive",
+          "rust": "interactive",
+          "type": "bool"
+        },
+        {
+          "name": "ForceRectSize",
+          "rust": "force_rect_size",
+          "type": "bool"
+        },
+        {
+          "name": "Tiled",
+          "rust": "tiled",
+          "type": "bool"
+        },
+        {
+          "name": "AllowTearing",
+          "rust": "allow_tearing",
+          "type": "bool?"
+        },
+        {
+          "name": "ZIndex",
+          "rust": "z_index",
+          "type": "int?"
+        },
+        {
+          "name": "Transform",
+          "rust": "transform",
+          "type": "WindowTransform"
+        },
+        {
+          "name": "OpaqueRegion",
+          "rust": "opaque_region",
+          "type": "OpaqueRegionPolicy?"
+        }
+      ]
     }
   ],
   "enums": [
@@ -2254,6 +2403,14 @@
         "ClientUnset",
         "MetadataChanged",
         "Reload"
+      ]
+    },
+    {
+      "name": "OpaqueRegionPolicy",
+      "semantic": "shojiwm_lib::ssd::OpaqueRegionPolicy",
+      "values": [
+        "Trust",
+        "Ignore"
       ]
     }
   ]

@@ -14,7 +14,7 @@
 初回起動の `preload()` は同期処理です。managed configuration の初期化・検証・切り替えも
 反映時点の同期処理ですが、reload の C# コンパイルは compositor thread で実行しません。
 
-## Native transport ABI v19
+## Native transport ABI v20
 
 Rust ↔ .NET の実行時通信は、操作別 `SWM*` unmanaged export に移行しました。
 JSON invoke、requestId、ExternalRuntimeRequest/Response は廃止しています。
@@ -116,9 +116,9 @@ native response allocation が一回であることは回帰テストでも検�
 | input | 対応（共通・機器別設定、追加・変更・削除通知、配列変更） | 実機での入力確認 |
 | output | 対応（拡張・ミラー・無効化、設定と変更通知） | 実機でのモード変更確認 |
 | cursor / pointer | 一部（テーマ、サイズ、再読込、修飾キー、移動・スワイプの同期・非同期購読、解除） | 変更ノード・次回実行時刻の通知、実機検証 |
-| window.composition | 一部（WindowBorder、Box、Label、Button、Image、ClientWindow） | AppIcon、ManagedWindow、ShaderEffect、FontWeight、動的な子要素 |
+| window.composition | 一部（ManagedWindow、WindowBorder、Box、Label、Button、Image、ClientWindow） | AppIcon、ShaderEffect、FontWeight、動的な子要素 |
 | window.decoration / event | 一部（装飾方針、評価、プレビュー、クリック、open、initial configure、first commit、focus、start close、close） | アニメーション描画、実セッションでの装飾切り替え |
-| window の操作と要求 | 一部（移動・リサイズ通知、最大化・最小化・全画面・activate 要求への応答、close、focus などの発行） | 重なり順、リアクティブ更新 |
+| window の操作と要求 | 一部（移動・リサイズ通知、最大化・最小化・全画面・activate 要求への応答、close、focus などの発行） | リアクティブ更新 |
 | signals / scheduler / runtime | 一部（ウィンドウ単位の依存追跡・状態、差分ノードの送信、SchedulerTick、次回実行時刻） | ノード単位の依存追跡、派生値のキャッシュ、effect、再評価の抑制 |
 | animation / effect | 未対応 | 座標・サイズ・変形、補間、シェーダー、背景・ウィンドウ効果 |
 | layer / popup | 未対応 | レイヤーの生成・変更・破棄と作成済み効果の評価、ポップアップ効果 |
@@ -410,3 +410,21 @@ public void Configure(IConfigBuilder config)
 `config.Signals.WindowState(window, "count", () => 0)` は同じウィンドウとキーに対し
 同じシグナルを返し、Close で破棄します。設定世代全体で使うシグナルは Configure 中に作成し、
 書き込みや購読変更はランタイムのコールバック内で行ってください。
+
+## ManagedWindow による配置
+
+ABI v20 から `RenderWindow` の最上位に `ManagedWindow` を置けます。
+
+```csharp
+return new ManagedWindow {
+    Rect = new() { X = 80, Y = 40, Width = 960, Height = 640 },
+    Workspace = "work", VisibleOutputs = ["DP-1"], ZIndex = 2,
+    Transform = new() { Scale = .95, TranslateY = 8 },
+    Opacity = .9f, Children = [new ClientWindow()],
+};
+```
+
+`Workspace` は数値も指定できます。`VisibleOutputs` は未指定と空配列を区別し、重複を除きます。
+`Visible = false` または `Idle = true` の間は透明度が 0 になります。
+`AllowTearing` と `OpaqueRegion` の未指定時は compositor の判断に従います。
+通常の装飾だけを返す設定は従来どおり unmanaged として扱います。

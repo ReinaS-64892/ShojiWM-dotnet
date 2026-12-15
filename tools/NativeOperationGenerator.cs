@@ -18,11 +18,12 @@ internal static class NativeOperationGenerator
     ]);
     private static Input StringInput(string name) => new(name, "ArenaString", [new("ArenaString", "", "ReadString(input)")]);
 
+    private static readonly Field ManagedWindow = new("AbiWireManagedWindow*", "ManagedWindow", "v.ManagedWindow is {} managed ? w.Put(WriteWireManagedWindow(managed, w, 0)) : null");
     private static readonly Field Updates = new("AbiWireUpdates*", "Updates", "v.Updates is {} updates ? w.Put(WriteWireUpdates(updates, w, 0)) : null");
     private static readonly Result Evaluation = new("Evaluate", "EvaluateResult", "EvaluationResult", [
         new("AbiWireDecorationNode*", "Node", "w.Put(WriteWireDecorationNode(v.Node, w, 0))"),
         new("RuntimeWindowActionSlice", "Actions", "WriteRuntimeWindowActionSlice(v.Actions, w, 0)"),
-        Updates,
+        Updates, ManagedWindow,
     ]);
     private static readonly Result Handler = new("InvokeHandler", "InvokeHandlerResult", "HandlerInvocationResult", [
         new("AbiWireDecorationNode*", "Node", "v.Node is {} node ? w.Put(WriteWireDecorationNode(node, w, 0)) : null"),
@@ -30,6 +31,7 @@ internal static class NativeOperationGenerator
         new("byte", "Invoked", "(byte)(v.Invoked ? 1 : 0)"),
         Updates,
         new("ulong", "CloseDurationMs", "v.CloseDurationMs"),
+        ManagedWindow,
     ]);
     private static readonly Result Enable = new("LifecycleEnable", "EnableResult", "LifecycleEnableResult", [
         new("RuntimeWindowActionSlice", "Actions", "WriteRuntimeWindowActionSlice(v.Actions, w, 0)"),

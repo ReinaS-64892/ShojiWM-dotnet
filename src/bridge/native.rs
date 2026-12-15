@@ -97,6 +97,7 @@ pub struct EvaluateResult {
     pub node: *const AbiWireDecorationNode,
     pub actions: Slice<AbiRuntimeWindowAction>,
     pub updates: *const AbiWireUpdates,
+    pub managed_window: *const AbiWireManagedWindow,
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -106,6 +107,7 @@ pub struct InvokeHandlerResult {
     pub invoked: u8,
     pub updates: *const AbiWireUpdates,
     pub close_duration_ms: u64,
+    pub managed_window: *const AbiWireManagedWindow,
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -192,6 +194,7 @@ impl std::fmt::Display for BridgeError {
 pub struct EvaluationResponse {
     pub node: WireDecorationNode,
     pub actions: Vec<RuntimeWindowAction>,
+    pub managed_window: Option<shojiwm_lib::ssd::ManagedWindowState>,
     pub updates: Option<Box<ConfigUpdates>>,
 }
 #[derive(Debug)]
@@ -200,6 +203,7 @@ pub struct HandlerResponse {
     pub node: Option<WireDecorationNode>,
     pub actions: Vec<RuntimeWindowAction>,
     pub invoked: bool,
+    pub managed_window: Option<shojiwm_lib::ssd::ManagedWindowState>,
     pub updates: Option<Box<ConfigUpdates>>,
 }
 #[derive(Debug)]
@@ -338,6 +342,52 @@ pub trait DecodePayload: Copy {
     type Owned;
     fn decode(self, r: &mut Reader) -> Result<Self::Owned, String>;
 }
+pub struct WireManagedWindow {
+    pub rect: Option<shojiwm_lib::ssd::ManagedWindowRectSnapshot>,
+    pub workspace_name: Option<String>,
+    pub workspace_number: Option<f64>,
+    pub visible_outputs: Option<Vec<String>>,
+    pub visible: bool,
+    pub idle: bool,
+    pub interactive: bool,
+    pub force_rect_size: bool,
+    pub tiled: bool,
+    pub allow_tearing: Option<bool>,
+    pub z_index: Option<i32>,
+    pub transform: shojiwm_lib::ssd::WindowTransform,
+    pub opaque_region: Option<shojiwm_lib::ssd::OpaqueRegionPolicy>,
+}
+
+impl From<WireManagedWindow> for shojiwm_lib::ssd::ManagedWindowState {
+    fn from(v: WireManagedWindow) -> Self {
+        Self {
+            managed: true,
+            rect: v.rect,
+            workspace: v.workspace_name.map(Into::into).or_else(|| {
+                v.workspace_number.map(|n| {
+                    if n.fract() == 0.0 && n.abs() < (1u64 << 53) as f64 {
+                        (n as i64).into()
+                    } else {
+                        n.into()
+                    }
+                })
+            }),
+            visible_outputs: v.visible_outputs,
+            visible: v.visible,
+            idle: v.idle,
+            interactive: v.interactive,
+            force_rect_size: v.force_rect_size,
+            tiled: v.tiled,
+            allow_tearing: v.allow_tearing,
+            z_index: v.z_index,
+            transform: v.transform,
+            surface_policy: v
+                .opaque_region
+                .map(|opaque_region| shojiwm_lib::ssd::SurfacePolicy { opaque_region }),
+        }
+    }
+}
+
 impl DecodePayload for EvaluateResult {
     type Owned = EvaluationResponse;
     fn decode(self, r: &mut Reader) -> Result<Self::Owned, String> {
@@ -345,6 +395,9 @@ impl DecodePayload for EvaluateResult {
         Ok(EvaluationResponse {
             node: decode_WireDecorationNode(node, r, 0)?,
             actions: r.array(self.actions, decode_RuntimeWindowAction, 0)?,
+            managed_window: r
+                .optional(self.managed_window, decode_WireManagedWindow, 0)?
+                .map(Into::into),
             updates: ConfigUpdates::read(r, self.updates)?,
         })
     }
@@ -356,6 +409,9 @@ impl DecodePayload for InvokeHandlerResult {
             close_duration_ms: self.close_duration_ms,
             node: r.optional(self.node, decode_WireDecorationNode, 0)?,
             actions: r.array(self.actions, decode_RuntimeWindowAction, 0)?,
+            managed_window: r
+                .optional(self.managed_window, decode_WireManagedWindow, 0)?
+                .map(Into::into),
             updates: ConfigUpdates::read(r, self.updates)?,
             invoked: decode_bool(self.invoked)?,
         })
@@ -868,10 +924,12 @@ mod tests {
         assert_eq!(size_of::<SwmCommitAssemblyResult>(), 40);
         assert_eq!(size_of::<SwmStatusResult>(), 32);
         assert_eq!(offset_of!(SwmStatusResult, error), 24);
-        assert_eq!(size_of::<EvaluateResult>(), 32);
+        assert_eq!(size_of::<EvaluateResult>(), 40);
+        assert_eq!(offset_of!(EvaluateResult, managed_window), 32);
         assert_eq!(offset_of!(EvaluateResult, updates), 24);
         assert_eq!(offset_of!(EvaluateResult, actions), 8);
-        assert_eq!(size_of::<InvokeHandlerResult>(), 48);
+        assert_eq!(size_of::<InvokeHandlerResult>(), 56);
+        assert_eq!(offset_of!(InvokeHandlerResult, managed_window), 48);
         assert_eq!(offset_of!(InvokeHandlerResult, updates), 32);
         assert_eq!(offset_of!(InvokeHandlerResult, invoked), 24);
         assert_eq!(size_of::<SwmReadConfigurationResult>(), 40);
@@ -957,6 +1015,7 @@ mod tests {
                 length: 6,
             };
             root.write(EvaluateResult {
+                managed_window: std::ptr::null(),
                 updates: std::ptr::null(),
                 node,
                 actions: Slice {
@@ -979,6 +1038,7 @@ mod tests {
         unsafe {
             root.write(InvokeHandlerResult {
                 close_duration_ms: 0,
+                managed_window: std::ptr::null(),
                 updates: std::ptr::null(),
                 node: std::ptr::null(),
                 actions: Slice {

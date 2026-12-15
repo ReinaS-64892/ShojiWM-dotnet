@@ -46,7 +46,7 @@ public sealed partial class RuntimeSession : IDisposable
     {
         using var changes = registrations.Updates.Begin();
         actions.Clear();
-        try { return new(Render(ValidateSnapshot(request.Snapshot, request.WindowId), request.Context, false), [.. actions]) { Updates = changes.Complete() }; }
+        try { return Render(ValidateSnapshot(request.Snapshot, request.WindowId), request.Context, false) with { Updates = changes.Complete() }; }
         finally { actions.Clear(); }
     }
     public EvaluationResult EvaluatePreview(EvaluatePreviewRequest request)
@@ -57,14 +57,14 @@ public sealed partial class RuntimeSession : IDisposable
             var snapshot = ValidateSnapshot(request.Snapshot, request.WindowId);
             ObserveWindow(snapshot, initial: true);
             var tree = Render(snapshot, request.Context, true);
-            return new(tree, actions.Where(a => a.WindowId == snapshot.Id).ToArray()) { Updates = changes.Complete() };
+            return tree with { Actions = tree.Actions.Where(a => a.WindowId == snapshot.Id).ToArray(), Updates = changes.Complete() };
         } finally { actions.Clear(); }
     }
     public EvaluationResult EvaluateCandidatePreview(EvaluateCandidatePreviewRequest request)
     {
         using var changes = registrations.Updates.Begin();
         actions.Clear();
-        try { return new(Render(ValidateSnapshot(request.Snapshot, request.WindowId), request.Context, true), [.. actions]); }
+        try { return Render(ValidateSnapshot(request.Snapshot, request.WindowId), request.Context, true); }
         finally { actions.Clear(); }
     }
     public EvaluationResult EvaluateCached(EvaluateCachedRequest request)
@@ -75,7 +75,7 @@ public sealed partial class RuntimeSession : IDisposable
             var snapshot = request.Snapshot ??
                 (windows.TryGetValue(request.WindowId, out var cached) ? cached.Snapshot : null)
                 ?? throw new InvalidOperationException("evaluate requires a snapshot or a known windowId");
-            return new(Render(ValidateSnapshot(snapshot, request.WindowId), request.Context, false), [.. actions]) { Updates = changes.Complete() };
+            return Render(ValidateSnapshot(snapshot, request.WindowId), request.Context, false) with { Updates = changes.Complete() };
         } finally { actions.Clear(); }
     }
     public HandlerInvocationResult InvokeHandler(InvokeHandlerRequest request)
@@ -88,7 +88,8 @@ public sealed partial class RuntimeSession : IDisposable
                 var handler = entry.Handlers.Values.FirstOrDefault(handler => handler.Id == request.HandlerId);
                 if (handler.Callback is not null) {
                     handler.Callback();
-                    return new(true, Render(entry.Snapshot, request.Context, false), [.. actions]) { Updates = changes.Complete() };
+                    var result = Render(entry.Snapshot, request.Context, false);
+                    return new(true, result.Node, result.Actions) { ManagedWindow = result.ManagedWindow, Updates = changes.Complete() };
                 }
             }
             return new(false, null, []);
@@ -189,7 +190,7 @@ public sealed partial class RuntimeSession : IDisposable
             throw new InvalidOperationException("snapshot id must match windowId");
         return snapshot;
     }
-    private WireDecorationNode Render(WaylandWindowSnapshot snapshot, EvaluationContext request, bool preview)
+    private EvaluationResult Render(WaylandWindowSnapshot snapshot, EvaluationContext request, bool preview)
     {
         var current = RequireConfig();
         var context = new RenderContext(request.NowMs, preview, request.Displays, request.Inputs);
@@ -208,7 +209,7 @@ public sealed partial class RuntimeSession : IDisposable
             registrations.Updates.EndRender(snapshot.Id);
             windows[snapshot.Id] = windows[snapshot.Id] with { Handlers = handlers };
         }
-        return tree;
+        return new(tree, [.. actions]) { ManagedWindow = composition is ManagedWindow root ? new(root) : null };
     }
     private void Disable(string reason)
     {

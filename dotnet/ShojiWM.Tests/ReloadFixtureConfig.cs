@@ -264,7 +264,7 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
             else _ = counterLabel.Peek();
         }
         if (window.Title == "patch-label") label = "差分";
-        return new WindowBorder { Children = [new Label { Text = label }, new ClientWindow(), new Button { OnClick = () => {
+        var decoration = new WindowBorder { Children = [new Label { Text = label }, new ClientWindow(), new Button { OnClick = () => {
             Trace("handler");
             if (text == "after") processes?.Spawn(ProcessSpec.Shell("button"));
             if (AppDomain.CurrentDomain.GetData("ShojiWM.TestCleanup") is Action cleanup) {
@@ -273,6 +273,17 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
             }
             window.Close();
         } }] };
+        if (window.Id != "2") return decoration;
+        return new ManagedWindow {
+            Rect = new() { X = -10.5, Y = 40, Width = 720, Height = 480 },
+            Workspace = context.IsPreview ? "work" : 3,
+            VisibleOutputs = context.IsPreview ? ["A", "B", "A"] : [],
+            Idle = !window.IsFocused, Opacity = .75f,
+            AllowTearing = false, ZIndex = -1, Tiled = true,
+            OpaqueRegion = OpaqueRegionPolicy.Ignore,
+            Transform = new() { Scale = 2, ScaleY = 1.5, TranslateX = 12 },
+            Children = [decoration],
+        };
     }
 
     public async ValueTask DisposeAsync()
