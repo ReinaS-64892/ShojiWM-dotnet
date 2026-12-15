@@ -476,3 +476,8 @@ var title = new ShaderEffect {
 `RenderTo` の第 3 引数に依存元を指定すると、その入力が変化したときだけ
 `StateTexture` を更新します。効果の構成は上流の変換処理で検証されます。
 GPU でのコンパイルと実画面の描画は統合テストの対象外です。
+
+キャッシュ評価で入力シェーダーや最上位ステージの uniform 値だけが変わると、
+Rust 側は `CompositionPatch::ShaderUniform` 相当の差分を compositor に渡します。
+型や配列長の変更、入れ子の効果の変更ではノードを置換します。
+C# から Rust への受け渡しでは引き続き装飾ツリー全体を評価します。

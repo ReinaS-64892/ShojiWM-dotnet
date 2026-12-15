@@ -277,7 +277,8 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
                             Path = "glass.glsl",
                             Uniforms = [
                                 ShaderUniform.Value("tint", intensity, .1f, .2f, 1),
-                                ShaderUniform.Array("points", 2, 1, 2, 3, 4),
+                                window.Title == "shader-resized" ? ShaderUniform.Array("points", 2, 1, 2)
+                                    : ShaderUniform.Array("points", 2, 1, 2, 3, 4),
                             ],
                             Textures = [new() { Name = "previous", Input = EffectInput.FromState(state) }],
                         }),

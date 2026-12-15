@@ -1,7 +1,85 @@
 use shojiwm_lib::{
-    runtime_api::CompositionPatch,
-    ssd::{DecorationCachedEvaluationResult, DecorationEvaluationResult, DecorationNode},
+    runtime_api::{CompositionPatch, SHADER_INPUT_STAGE_INDEX},
+    ssd::{
+        DecorationCachedEvaluationResult, DecorationEvaluationResult, DecorationNode,
+        DecorationNodeKind, EffectInput, EffectStage, ShaderStage,
+    },
 };
+
+// The compositor can address a shader input and top-level shader stages.
+// Changes to nested effects, bindings or array lengths require a replacement.
+fn stage_changes(
+    node_id: &str,
+    stage_index: usize,
+    old: &ShaderStage,
+    new: &ShaderStage,
+    patches: &mut Vec<CompositionPatch>,
+) -> bool {
+    if old.shader != new.shader
+        || old.textures != new.textures
+        || old.uniforms.len() != new.uniforms.len()
+    {
+        return false;
+    }
+    for (name, value) in &new.uniforms {
+        let Some(prior) = old.uniforms.get(name) else {
+            return false;
+        };
+        if prior == value {
+            continue;
+        }
+        if !prior.shape_matches(value) {
+            return false;
+        }
+        patches.push(CompositionPatch::ShaderUniform {
+            node_id: node_id.to_owned(),
+            stage_index,
+            name: name.clone(),
+            value: value.clone(),
+        });
+    }
+    true
+}
+
+fn uniform_changes(
+    node_id: &str,
+    old: &DecorationNodeKind,
+    new: &DecorationNodeKind,
+    patches: &mut Vec<CompositionPatch>,
+) -> bool {
+    let (DecorationNodeKind::ShaderEffect(a), DecorationNodeKind::ShaderEffect(b)) = (old, new)
+    else {
+        return false;
+    };
+    let (left, right) = (&a.shader, &b.shader);
+    if a.direction != b.direction
+        || left.capture_padding != right.capture_padding
+        || left.invalidate != right.invalidate
+        || left.alpha != right.alpha
+        || left.pipeline.len() != right.pipeline.len()
+    {
+        return false;
+    }
+    match (&left.input, &right.input) {
+        (EffectInput::Shader(x), EffectInput::Shader(y)) => {
+            if !stage_changes(node_id, SHADER_INPUT_STAGE_INDEX, x, y, patches) {
+                return false;
+            }
+        }
+        (x, y) if x != y => return false,
+        _ => {}
+    }
+    left.pipeline
+        .iter()
+        .zip(&right.pipeline)
+        .enumerate()
+        .all(|(index, (x, y))| match (x, y) {
+            (EffectStage::Shader(x), EffectStage::Shader(y)) => {
+                stage_changes(node_id, index, x, y, patches)
+            }
+            _ => x == y,
+        })
+}
 
 // Both trees are validated. A replacement owns its whole subtree, so never
 // emit a descendant patch for the same change. Missing or mismatched paths
@@ -14,15 +92,22 @@ fn changes(
     if old.stable_id != new.stable_id {
         return false;
     }
-    if old.kind != new.kind
-        || old.style != new.style
+    let checkpoint = patches.len();
+    if old.style != new.style
         || old.interaction != new.interaction
         || old.window_border_interaction != new.window_border_interaction
         || old.children.len() != new.children.len()
+        || (old.kind != new.kind
+            && !old
+                .stable_id
+                .as_deref()
+                .is_some_and(|id| uniform_changes(id, &old.kind, &new.kind, patches)))
     {
         let Some(node_id) = &old.stable_id else {
             return false;
         };
+        // A later incompatible stage invalidates earlier patches for this node.
+        patches.truncate(checkpoint);
         patches.push(CompositionPatch::ReplaceNode {
             node_id: node_id.clone(),
             node: new.clone(),
@@ -48,13 +133,15 @@ pub(super) fn cached_update(
     }
     let mut cached: DecorationCachedEvaluationResult = result.into();
     cached.node = None;
-    // The compositor requires a full tree or at least one replacement unless
+    // The compositor requires a full tree or at least one patch unless
     // this is a managed-only update.
     cached.managed_window_only = patches.is_empty();
     cached.dirty_node_ids = patches
         .iter()
         .map(|patch| patch.node_id().to_owned())
         .collect();
+    // All patches for a given node are emitted together.
+    cached.dirty_node_ids.dedup();
     cached.node_patches = patches;
     cached
 }
@@ -62,7 +149,6 @@ pub(super) fn cached_update(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use shojiwm_lib::ssd::DecorationNodeKind;
 
     #[test]
     fn structure_replaces_the_parent_and_missing_ids_force_a_full_tree() {

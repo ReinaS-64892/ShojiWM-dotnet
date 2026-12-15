@@ -1125,6 +1125,39 @@ fn exercise_shaders(runtime: &mut dyn ConfigRuntime, window: &WaylandWindowSnaps
         Uniform::Vec2Array(vec![[1., 2.], [3., 4.]])
     );
     assert_eq!(stage.uniforms["tint"], Uniform::Vec4([0.4, 0.1, 0.2, 1.]));
+
+    use shojiwm_lib::runtime_api::{CompositionPatch, SHADER_INPUT_STAGE_INDEX};
+    let mut cached = |title: &str| {
+        changed.title = title.into();
+        let RuntimeReply::CachedEvaluation(result) = runtime
+            .request(
+                1234.,
+                RuntimeRequest::Decoration(DecorationRequest::EvaluateCached {
+                    window_id: &changed.id,
+                    window: Some(&changed),
+                    force_full: false,
+                }),
+            )
+            .unwrap()
+        else {
+            panic!("expected cached shader")
+        };
+        result
+    };
+    let updated = cached("shader-bright");
+    assert!(updated.node.is_none() && !updated.managed_window_only);
+    assert_eq!(updated.dirty_node_ids, ["root"]);
+    assert!(matches!(updated.node_patches.as_slice(), [
+        CompositionPatch::ShaderUniform { stage_index: SHADER_INPUT_STAGE_INDEX, name: level, value: Uniform::Float(0.8), .. },
+        CompositionPatch::ShaderUniform { stage_index: 3, name: tint, value: Uniform::Vec4([0.8, 0.1, 0.2, 1.]), .. }
+    ] if level == "level" && tint == "tint"));
+    assert!(cached("shader-bright").node_patches.is_empty());
+    // An array length change requires replacing the shader. The earlier
+    // input uniform change must not remain as a second, redundant patch.
+    let resized = cached("shader-resized");
+    assert!(
+        matches!(resized.node_patches.as_slice(), [CompositionPatch::ReplaceNode { node_id, .. }] if node_id == "root")
+    );
 }
 
 fn exercise_window_lifecycle(
