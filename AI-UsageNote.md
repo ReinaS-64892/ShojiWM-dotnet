@@ -97,3 +97,41 @@ native response allocation が一回であることは回帰テストでも検�
 準備を始めます。コンパイル中や反映待ちの追加保存は次回の走査で検出します。
 コンパイル失敗後は修正を保存すると再試行します。手動 reload と同じく
 `ReloadReady` で compositor に通知し、反映時にだけ世代を切り替えます。
+
+## TS runtime との機能対応表
+
+比較基準は upstream `76c8cf2` の [TS 公開 API](ShojiWM/packages/shoji_wm/src/index.ts)、
+[イベント](ShojiWM/packages/shoji_wm/src/events.ts)、
+[TS 実行処理](ShojiWM/tools/decoration-runtime.ts)、
+[compositor アダプター](ShojiWM/src/shojiwm/src/lib.rs) です。
+公開 API は C# の記法に合わせ、同じ入力で compositor に届く設定・応答・副作用を比較します。
+以下の「一部」は利用できる範囲を括弧内に記載しています。
+
+| 機能 | C# の対応 | 残る実装・検証 |
+|---|---|---|
+| 起動・終了・reload | 一部（enable、disable、失敗時の旧世代維持、開発時監視） | 既定設定の探索、世代間の persist / restore |
+| key | 未対応 | ID ごとの登録・置換・削除、press / release、ホイール、ハンドラーの呼び出し |
+| process / env | 未対応 | once、service、spawn、環境変数の変更、再読み込み時の重複防止 |
+| workspace | 未対応 | グループと初期設定、Activate 要求とウィンドウ操作 |
+| output / input | 一部（RenderContext のスナップショット） | 設定反映、追加・削除・変更通知、キーボード配列変更 |
+| cursor / pointer | 未対応 | 設定、移動・スワイプの同期処理と非同期応答、購読解除 |
+| window.composition | 一部（WindowBorder、Box、Label、Button、Image、ClientWindow） | AppIcon、ManagedWindow、ShaderEffect、FontWeight、動的な子要素 |
+| window.decoration / event | 一部（評価、プレビュー、クリック、終了通知） | 装飾方針、open、initial configure、first commit、focus、start close |
+| window の操作と要求 | 一部（close、focus、最大化・最小化・全画面などの発行） | move、resize、最大化・最小化・全画面・activate 要求への応答、重なり順 |
+| signals / scheduler / runtime | 一部（ウィンドウ単位のキャッシュ） | 依存関係、差分更新、再描画抑制、SchedulerTick と次回実行時刻 |
+| animation / effect | 未対応 | 座標・サイズ・変形、補間、シェーダー、背景・ウィンドウ効果 |
+| layer / popup | 未対応 | レイヤーの生成・変更・破棄と作成済み効果の評価、ポップアップ効果 |
+| debug | 一部（DebugConfig の enable / commit 時反映） | 動的変更、設定解除 |
+| IPC | 未対応 | Unix ソケットの要求・応答、通知、reload と終了時の接続管理 |
+
+### 機能追加時の確認項目
+
+- [公開メッセージ](ShojiWM/src/shojiwm_lib/src/runtime_api/message.rs) の request / reply、
+  event と [RuntimeHost](ShojiWM/src/shojiwm_lib/src/runtime_api/host.rs) の通知を対応付けます。
+  `Unhandled` による既定動作は C# で設定可能になるまでは未対応として扱います。
+- TS と C# に同じ設定・イベント列を与え、返信、通知順、対象 ID、再描画範囲を比較します。
+  reload の成功・中止・再試行、解除された delegate と旧世代の解放も検証します。
+- 設定の宣言は候補の検証中に公開せず、commit 後に反映します。空の設定で旧登録が消えることも確認します。
+  TS の persist 相当は旧世代を先に破棄せず、候補に渡すデータだけをコピーする設計が必要です。
+- 最後に実 compositor でキー入力、画面・ワークスペース切替、描画、終了を確認します。
+  現在の `validate` は実セッションを起動しません。
