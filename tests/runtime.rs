@@ -1288,6 +1288,12 @@ fn exercise_images(runtime: &mut dyn ConfigRuntime, window: &WaylandWindowSnapsh
         assert_eq!((image.src.as_str(), image.fit), (path, fit));
     }
     assert_eq!(label(&tree.children[4]), Some("端末"));
+    assert_eq!(
+        tree.children[4].style.font_weight.as_ref().unwrap(),
+        "semibold"
+    );
+    assert_eq!(tree.children[5].style.font_weight.as_ref().unwrap(), 550);
+    assert!(tree.children[0].style.font_weight.is_none());
 }
 
 fn exercise_shaders(runtime: &mut dyn ConfigRuntime, window: &WaylandWindowSnapshot) {

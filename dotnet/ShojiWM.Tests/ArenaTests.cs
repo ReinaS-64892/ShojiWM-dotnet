@@ -126,7 +126,7 @@ internal static unsafe class ArenaTests
         new() { Kind = "WindowBorder", Children = Enumerable.Range(0, count).Select(i => new WireDecorationNode {
             Kind = "Label", NodeId = i.ToString(), Props = new() {
                 Text = "日本語🙂" + new string('x', 128), Id = "label-" + i,
-                Style = new() { Width = "auto", Height = 42, Visible = true, Opacity = 0.75f, FontFamily = new(["sans", "日本語"]), Border = new() { Px = 1, Color = "#fff" } },
+                Style = new() { FontWeight = i % 2 == 0 ? (FontWeight)600 : "bold", Width = "auto", Height = 42, Visible = true, Opacity = 0.75f, FontFamily = new(["sans", "日本語"]), Border = new() { Px = 1, Color = "#fff" } },
                 Interaction = new() { ResizeHitArea = new(4, 8) },
             },
         }).ToList() },

@@ -50,7 +50,7 @@ internal static class GeneratorTests
         Test("production numeric/optional/wire mappings", () =>
         {
             string output = BindingGenerator.Generate(root);
-            foreach (string expected in new[] { "uint? Vendor", "string? AppId", "List<byte>? Bytes",
+            foreach (string expected in new[] { "uint? Vendor", "string? AppId", "List<byte>? Bytes", "FontWeight? FontWeight",
                 "JsonStringEnumMemberName(\"xdg-decoration-v1\")", "JsonPropertyName(\"switch\")" })
                 Contains(output, expected);
         });

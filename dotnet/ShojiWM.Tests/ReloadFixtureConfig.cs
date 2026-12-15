@@ -321,7 +321,8 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
                 new Image { Src = "画像.png" },
                 new Image { Src = "cover.png", Fit = ImageFit.Cover },
                 new Image { Src = "fill.png", Fit = ImageFit.Fill },
-                new Label { Text = window.Icon?.Name ?? "missing" },
+                new Label { Text = window.Icon?.Name ?? "missing", Style = new() { FontWeight = "semibold" } },
+                new Label { Text = window.Title, Style = new() { FontWeight = 550 } },
                 new ClientWindow(),
             ] };
         if (window.Title.StartsWith("shader-", StringComparison.Ordinal)) {
@@ -356,7 +357,7 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
         }
         if (window.Title == "reject-native-render")
             return new WindowBorder { Children = [
-                new Label { Text = "rejected", Style = new() { FontWeight = System.Text.Json.JsonSerializer.SerializeToElement(700) } },
+                new Label { Text = "rejected", Style = new() { FontWeight = "invalid" } },
                 new ClientWindow(), new Button { OnClick = window.Focus }
             ] };
         if (!context.IsPreview) lastWindow = window;

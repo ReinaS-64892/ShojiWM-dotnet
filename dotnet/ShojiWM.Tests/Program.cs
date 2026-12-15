@@ -157,6 +157,18 @@ Test("optional and null properties; Rust icon bytes remain number arrays", () =>
     Check(Json(icon) == "{\"bytes\":[0,128,255]}");
 });
 
+Test("font weights preserve numeric and named values", () =>
+{
+    foreach (var name in new[] { "normal", "medium", "semibold", "bold" }) {
+        var style = Parse<WireStyle>(Json(new Style { FontWeight = name }));
+        Check(style.FontWeight?.Keyword == name);
+    }
+    Check(Parse<WireStyle>(Json(new Style { FontWeight = 550 })).FontWeight?.Number == 550);
+    Check(Parse<WireStyle>("{}").FontWeight is null);
+    foreach (var invalid in new[] { "-1", "65536", "1.5", "\"heavy\"", "{}", "true" })
+        Throws(() => Parse<FontWeight>(invalid));
+});
+
 Test("composition, styles and untagged unions roundtrip", () =>
 {
     var style = Parse<WireStyle>(Json(new Style { Width = 28, FontFamily = "sans", Border = new() { Px = 1, Color = "#fff" } }));
@@ -615,7 +627,7 @@ sealed class RejectedRenderConfig : IWindowConfig
         {
             Children = [new Button {
                 OnClick = () => Clicks.Add(rejected),
-                Style = new() { FontWeight = rejected ? JsonSerializer.SerializeToElement(700) : null }
+                Style = new() { FontWeight = rejected ? (FontWeight)"invalid" : null }
             }, new ClientWindow()],
         };
     }

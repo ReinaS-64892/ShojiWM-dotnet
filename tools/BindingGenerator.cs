@@ -204,6 +204,8 @@ internal static class BindingGenerator
                     var fieldAttributes = Attributes(item);
                     string wire = fieldAttributes.GetValueOrDefault("rename") ?? Rename(fieldName, attributes.GetValueOrDefault("rename_all"));
                     string mapped = CsType(field.Groups[2].Value);
+                    if (name == "WireStyle" && fieldName == "font_weight" && mapped == "JsonElement?")
+                        mapped = "FontWeight?";
                     bool useDefault = attributes.ContainsKey("default") || fieldAttributes.ContainsKey("default");
                     bool required = !mapped.EndsWith('?') && !useDefault;
                     string init = "";

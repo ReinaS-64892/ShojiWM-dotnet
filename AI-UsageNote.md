@@ -14,7 +14,7 @@
 初回起動の `preload()` は同期処理です。managed configuration の初期化・検証・切り替えも
 反映時点の同期処理ですが、reload の C# コンパイルは compositor thread で実行しません。
 
-## Native transport ABI v25
+## Native transport ABI v26
 
 Rust ↔ .NET の実行時通信は、操作別 `SWM*` unmanaged export に移行しました。
 JSON invoke、requestId、ExternalRuntimeRequest/Response は廃止しています。
@@ -64,7 +64,7 @@ semantic failure は host を停止せず、host/ABI failure は従来どおり 
 入力・結果 arena は最大 8 MiB、浮動小数点の NaN/Infinity は拒否します。native graph は最大 depth 64、managed composition は
 最大 depth 30 です。構築途中の失敗でも builder が未公開 allocation を解放します。
 
-未実装の `WireProps.Icon`、`WireStyle.FontWeight` は値が指定された場合に明示的 unsupported error とします。
+`WireProps.Icon` に値を渡すと未対応のエラーになります。ウィンドウのアイコンには `AppIcon` を使います。
 ABI に JSON blob を埋め込む経路はありません。対応拡張時は native representation と
 manifest を更新し、互換性のない layout 変更時は双方の ABI version を更新してください。
 reload の candidate/commit/abort、delegate ID の generation 分離、collectible ALC unload の
@@ -115,7 +115,7 @@ native response allocation が一回であることは回帰テストでも検�
 | input | 対応（共通・機器別設定、追加・変更・削除通知、配列変更） | 実機での入力確認 |
 | output | 対応（拡張・ミラー・無効化、設定と変更通知） | 実機でのモード変更確認 |
 | cursor / pointer | 一部（テーマ、サイズ、再読込、修飾キー、移動・スワイプの同期・非同期購読、解除） | 変更ノード・次回実行時刻の通知、実機検証 |
-| window.composition | 一部（ManagedWindow、ShaderEffect、WindowBorder、Box、Label、Button、AppIcon、Image、ClientWindow） | FontWeight、動的な子要素 |
+| window.composition | 一部（ManagedWindow、ShaderEffect、WindowBorder、Box、Label、Button、AppIcon、Image、ClientWindow、FontWeight） | 動的な子要素 |
 | window.decoration / event | 一部（装飾方針、評価、プレビュー、クリック、open、initial configure、first commit、focus、start close、close） | アニメーション描画、実セッションでの装飾切り替え |
 | window の操作と要求 | 一部（移動・リサイズ通知、最大化・最小化・全画面・activate 要求への応答、close、focus などの発行） | リアクティブ更新 |
 | signals / scheduler / runtime | 一部（ウィンドウ単位の依存追跡・状態、差分ノードの送信、SchedulerTick、次回実行時刻） | ノード単位の依存追跡、派生値のキャッシュ、effect、再評価の抑制 |
@@ -561,3 +561,10 @@ ABI v25 から `EvaluateLayerEffects` で読み取ったシグナルをレイヤ
 compositor はウィンドウのアイコンとアプリ ID を使います。個別ノードでのアイコン差し替えには対応していません。
 画像ファイルを指定する場合は `new Image { Src = "logo.png", Fit = ImageFit.Cover }` を使います。
 `Fit` は `Contain`（既定）、`Cover`、`Fill` のいずれかです。
+
+## 文字の太さ
+
+ABI v26 から `Style.FontWeight` に `"normal"`、`"medium"`、`"semibold"`、`"bold"`、
+または `550` などの整数を指定できます。既定値を使う場合は省略します。
+上流の描画処理が使う符号なし 16 ビットの範囲に合わせ、0〜65535 の整数を受け付けます。
+ABI では数値と名前を区別し、Rust 側で上流の `WireStyle` 用の値に変換します。

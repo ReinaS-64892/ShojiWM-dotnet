@@ -350,6 +350,29 @@ pub trait DecodePayload: Copy {
     type Owned;
     fn decode(self, r: &mut Reader) -> Result<Self::Owned, String>;
 }
+// WireStyle uses a JSON scalar upstream. Keep the ABI typed and only
+// construct that scalar after validating the two possible representations.
+pub struct FontWeight {
+    pub number: Option<i32>,
+    pub keyword: Option<String>,
+}
+
+impl TryFrom<FontWeight> for serde_json::Value {
+    type Error = String;
+
+    fn try_from(value: FontWeight) -> Result<Self, String> {
+        match (value.number, value.keyword) {
+            (Some(number), None) if u16::try_from(number).is_ok() => Ok(number.into()),
+            (None, Some(name))
+                if matches!(name.as_str(), "normal" | "medium" | "semibold" | "bold") =>
+            {
+                Ok(name.into())
+            }
+            _ => Err("invalid FontWeight".into()),
+        }
+    }
+}
+
 pub struct AnimationEasing {
     pub is_bezier: bool,
     pub x1: f64,

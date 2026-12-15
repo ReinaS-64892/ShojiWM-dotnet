@@ -867,7 +867,7 @@
         {
           "name": "FontWeight",
           "rust": "font_weight",
-          "type": "JsonElement?"
+          "type": "FontWeight?"
         },
         {
           "name": "FontFamily",
@@ -2864,6 +2864,24 @@
           "type": "OpaqueRegionPolicy?"
         }
       ]
+    },
+    {
+      "name": "FontWeight",
+      "semantic": "serde_json::Value",
+      "fields": [
+        {
+          "name": "Number",
+          "rust": "number",
+          "type": "int?"
+        },
+        {
+          "name": "Keyword",
+          "rust": "keyword",
+          "type": "string?"
+        }
+      ],
+      "decodeVia": "super::native::FontWeight",
+      "validate": true
     }
   ],
   "enums": [
