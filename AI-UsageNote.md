@@ -115,7 +115,7 @@ native response allocation が一回であることは回帰テストでも検�
 | input | 対応（共通・機器別設定、追加・変更・削除通知、配列変更） | 実機での入力確認 |
 | output | 対応（拡張・ミラー・無効化、設定と変更通知） | 実機でのモード変更確認 |
 | cursor / pointer | 一部（テーマ、サイズ、再読込、修飾キー、移動・スワイプの同期・非同期購読、解除） | 変更ノード・次回実行時刻の通知、実機検証 |
-| window.composition | 一部（ManagedWindow、ShaderEffect、WindowBorder、Box、Label、Button、Image、ClientWindow） | AppIcon、FontWeight、動的な子要素 |
+| window.composition | 一部（ManagedWindow、ShaderEffect、WindowBorder、Box、Label、Button、AppIcon、Image、ClientWindow） | FontWeight、動的な子要素 |
 | window.decoration / event | 一部（装飾方針、評価、プレビュー、クリック、open、initial configure、first commit、focus、start close、close） | アニメーション描画、実セッションでの装飾切り替え |
 | window の操作と要求 | 一部（移動・リサイズ通知、最大化・最小化・全画面・activate 要求への応答、close、focus などの発行） | リアクティブ更新 |
 | signals / scheduler / runtime | 一部（ウィンドウ単位の依存追跡・状態、差分ノードの送信、SchedulerTick、次回実行時刻） | ノード単位の依存追跡、派生値のキャッシュ、effect、再評価の抑制 |
@@ -551,3 +551,13 @@ ABI v25 から `EvaluateLayerEffects` で読み取ったシグナルをレイヤ
 上流の compositor はこの通知でレイヤー効果のキャッシュを更新します。
 レイヤーの破棄時には依存と未送信の通知を削除します。
 ポップアップの効果は上流と同様に、評価時の値を読み取り、購読は行いません。
+
+## アプリアイコンと画像
+
+`new AppIcon { Style = new() { Width = 16, Height = 16 } }` で現在のウィンドウのアイコンを表示します。
+`window.Icon` から通知されたアイコン名とバイト列を参照できます。
+
+上流 API の制約として、`DecorationNodeKind::AppIcon` は画像データを保持せず、
+compositor はウィンドウのアイコンとアプリ ID を使います。個別ノードでのアイコン差し替えには対応していません。
+画像ファイルを指定する場合は `new Image { Src = "logo.png", Fit = ImageFit.Cover }` を使います。
+`Fit` は `Contain`（既定）、`Cover`、`Fill` のいずれかです。

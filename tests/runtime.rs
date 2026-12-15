@@ -1267,6 +1267,29 @@ fn exercise_surface_effects(runtime: &mut dyn ConfigRuntime) {
     );
 }
 
+fn exercise_images(runtime: &mut dyn ConfigRuntime, window: &WaylandWindowSnapshot) {
+    use shojiwm_lib::ssd::{ImageFit, WindowIconSnapshot};
+    let mut changed = window.clone();
+    changed.title = "image-fixture".into();
+    changed.icon = Some(WindowIconSnapshot {
+        name: Some("端末".into()),
+        bytes: None,
+    });
+    let tree = evaluate(runtime, &changed);
+    assert!(matches!(tree.children[0].kind, DecorationNodeKind::AppIcon));
+    for (child, (path, fit)) in tree.children[1..4].iter().zip([
+        ("画像.png", ImageFit::Contain),
+        ("cover.png", ImageFit::Cover),
+        ("fill.png", ImageFit::Fill),
+    ]) {
+        let DecorationNodeKind::Image(image) = &child.kind else {
+            panic!("expected image")
+        };
+        assert_eq!((image.src.as_str(), image.fit), (path, fit));
+    }
+    assert_eq!(label(&tree.children[4]), Some("端末"));
+}
+
 fn exercise_shaders(runtime: &mut dyn ConfigRuntime, window: &WaylandWindowSnapshot) {
     let mut changed = window.clone();
     changed.title = "shader-dim".into();
@@ -1417,6 +1440,7 @@ fn exercise_window_lifecycle(
     assert_eq!(result.managed_window.workspace.unwrap(), 3);
     assert!(result.managed_window.visible_outputs.unwrap().is_empty());
     assert_eq!(result.managed_window.transform.opacity, 0.75);
+    exercise_images(runtime, &window);
     exercise_shaders(runtime, &window);
     let start = |window_id| RuntimeRequest::Decoration(DecorationRequest::StartClose { window_id });
     use shojiwm_lib::ssd::{

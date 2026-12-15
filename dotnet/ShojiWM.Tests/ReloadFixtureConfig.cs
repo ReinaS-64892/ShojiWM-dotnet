@@ -315,6 +315,15 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
         if (context.IsPreview) processes?.Spawn(ProcessSpec.Exec("preview"));
         if (failure == "tree") return new WindowBorder();
         if (failure == "render") throw new InvalidOperationException("fixture render failure");
+        if (window.Title == "image-fixture")
+            return new WindowBorder { Children = [
+                new AppIcon { Id = "app", Style = new() { Width = 16, Height = 16 } },
+                new Image { Src = "画像.png" },
+                new Image { Src = "cover.png", Fit = ImageFit.Cover },
+                new Image { Src = "fill.png", Fit = ImageFit.Fill },
+                new Label { Text = window.Icon?.Name ?? "missing" },
+                new ClientWindow(),
+            ] };
         if (window.Title.StartsWith("shader-", StringComparison.Ordinal)) {
             var state = new StateTexture { Name = "history", Format = "rgba16f", Scale = .5f };
             var intensity = window.Title == "shader-bright" ? .8f : .4f;

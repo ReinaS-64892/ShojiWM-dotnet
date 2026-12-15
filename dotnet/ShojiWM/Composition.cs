@@ -82,9 +82,27 @@ public sealed class ClientWindow : CompositionNode
     protected override string Kind => "Window";
 }
 
+/// The compositor resolves this icon from the current window and its app ID.
+public sealed class AppIcon : CompositionNode
+{
+    protected override string Kind => "AppIcon";
+}
+
+public enum ImageFit { Contain, Cover, Fill }
+
 public sealed class Image : CompositionNode
 {
     public required string Src { get; init; }
+    public ImageFit Fit { get; init; } = ImageFit.Contain;
     protected override string Kind => "Image";
-    protected override WireProps Props(Func<string, Action, string> register, string path) => new() { Id = Id, Style = Style ?? new(), Src = Src };
+    protected override WireProps Props(Func<string, Action, string> register, string path) => new()
+    {
+        Id = Id, Style = Style ?? new(), Src = Src,
+        Fit = Fit switch {
+            ImageFit.Contain => "contain",
+            ImageFit.Cover => "cover",
+            ImageFit.Fill => "fill",
+            _ => throw new ArgumentOutOfRangeException(nameof(Fit)),
+        },
+    };
 }
