@@ -74,6 +74,7 @@ struct RuntimeState {
     // Notification and cache invalidation have different lifetimes. Sending a
     // dirty ID does not mean the compositor has re-evaluated that window yet.
     notify: BTreeSet<String>,
+    dirty_layers: BTreeSet<String>,
     stale: BTreeSet<String>,
     scheduler: super::scheduler::Scheduler,
     background: Option<shojiwm_lib::ssd::BackgroundEffectConfig>,
@@ -190,6 +191,7 @@ impl DotNetDecorationEvaluator {
             state.has_input_config = has_input_config;
             state.scheduler = Default::default();
             state.notify.clear();
+            state.dirty_layers.clear();
             state.stale.clear();
             self.publish(&mut state, *updates);
             state.windows.clear();
@@ -257,6 +259,14 @@ impl DotNetDecorationEvaluator {
     ) -> Result<(), DecorationEvaluationError> {
         use shojiwm_lib::runtime_api::RuntimeReply;
         let mut state = self.lock()?;
+        // Only a scheduler tick can carry whole-layer invalidations.
+        if let RuntimeReply::SchedulerTick(tick) = reply {
+            if !state.dirty_layers.is_empty() {
+                tick.dirty = true;
+                tick.dirty_layer_ids
+                    .extend(std::mem::take(&mut state.dirty_layers));
+            }
+        }
         let (ids, dirty, delay) = match reply {
             RuntimeReply::LayerEffects(r) => (None, None, &mut r.next_poll_in_ms),
             RuntimeReply::PopupEffects(r) => (None, None, &mut r.next_poll_in_ms),
@@ -307,10 +317,10 @@ impl DotNetDecorationEvaluator {
                 }
             }
         }
-        *delay = if state.notify.is_empty() {
+        *delay = if state.notify.is_empty() && state.dirty_layers.is_empty() {
             state.scheduler.delay().into_iter().chain(next_close).min()
         } else {
-            // Evaluation results cannot carry invalidations for other windows.
+            // Ask for a tick to deliver invalidations absent from this reply.
             Some(0)
         };
         Ok(())
@@ -485,6 +495,7 @@ impl DotNetDecorationEvaluator {
                 state.notify.insert(id);
             }
         }
+        state.dirty_layers.extend(updates.dirty_layer_ids);
         state.scheduler.apply(updates.polls);
         // The environment must be applied before any services or spawn actions.
         if let Some(env) = updates.env {
@@ -597,6 +608,9 @@ impl DotNetDecorationEvaluator {
         let mut result = self.dispatch_hook(&mut state, event, true)?;
         result.dirty_window_ids = std::mem::take(&mut state.notify).into_iter().collect();
         result.dirty = !result.dirty_window_ids.is_empty();
+        if !state.dirty_layers.is_empty() {
+            result.next_poll_in_ms = Some(0);
+        }
         self.runtime_host
             .send(HostMessage::PointerHookResult(result));
         Ok(())
@@ -828,6 +842,18 @@ impl DecorationEvaluator for DotNetDecorationEvaluator {
                 layer_id: entry.id,
                 effects: effect,
             });
+        }
+        // Snapshots cover all outputs. Drop stale IDs and already refreshed
+        // layers before adding invalidations raised by this callback batch.
+        if !state.dirty_layers.is_empty() {
+            let remaining: BTreeSet<_> = layers
+                .iter()
+                .filter(|layer| layer.output_name != output_name)
+                .map(|layer| layer.id.as_str())
+                .collect();
+            state
+                .dirty_layers
+                .retain(|id| remaining.contains(id.as_str()));
         }
         self.publish_callback(&mut state, response.updates)?;
         Ok(LayerEffectEvaluationResult {

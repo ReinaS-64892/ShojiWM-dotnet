@@ -43,6 +43,7 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
     }
 
     private IReadOnlySignal<string>? counterLabel;
+    private ISignal<int>? blurRadius;
     private WaylandWindow? lastWindow;
     private IProcesses? processes;
 
@@ -188,7 +189,9 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
             config.Pointer.BindWindowMoveModifier(" Super + + Shift ");
             config.Pointer.BindWindowResizeModifier("Alt");
             config.Key.Bind("操作", "Alt+F1", () => throw new Exception("replaced binding"));
+            blurRadius = config.Signals.Create(4);
             config.Key.Bind("操作", " Super + F2 ", () => {
+                blurRadius.Update(radius => radius + 1);
                 Trace("key");
                 lastWindow?.Focus();
             });
@@ -269,7 +272,7 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
             layer.Position.X != -1 || layer.Margin.Left != 2 || layer.DesiredSize.Height != 30 ||
             layer.KeyboardInteractivity != ShojiWM.Wire.KeyboardInteractivitySnapshot.OnDemand) return null;
         return new() { Behind = new() {
-            Region = "blur-region", Effect = new() { Pipeline = [EffectStage.DualKawaseBlur()] },
+            Region = "blur-region", Effect = new() { Pipeline = [EffectStage.DualKawaseBlur(blurRadius?.Value)] },
         } };
     }
 

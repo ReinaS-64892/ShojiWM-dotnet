@@ -42,8 +42,11 @@ internal sealed partial class RuntimeUpdates
                      old.ExclusiveZone != next.ExclusiveZone || old.Anchor != next.Anchor)
                 Events.UpdateLayer?.Invoke(next);
         }
-        foreach (var old in previous.Values)
-            if (!layers.ContainsKey(old.Id)) Events.DestroyLayer?.Invoke(old);
+        foreach (var old in previous.Values) {
+            if (layers.ContainsKey(old.Id)) continue;
+            Events.DestroyLayer?.Invoke(old);
+            ForgetLayer(old.Id);
+        }
     }
 }
 

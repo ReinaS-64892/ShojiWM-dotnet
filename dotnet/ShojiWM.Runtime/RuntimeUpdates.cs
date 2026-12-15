@@ -5,6 +5,7 @@ namespace ShojiWM.Runtime;
 
 internal sealed class WireUpdates
 {
+    public List<string> DirtyLayerIds { get; set; } = [];
     public List<string> DirtyWindowIds { get; set; } = [];
     public List<WirePoll> Polls { get; init; } = [];
     public List<WireProcessLaunch> Processes { get; init; } = [];
@@ -178,8 +179,11 @@ internal sealed partial class RuntimeUpdates : IRuntimeEnvironment, ICursor, IPo
         }
         internal WireUpdates? Complete()
         {
-            if (owner.invalidated is { Count: > 0 } ids)
-                (owner.pending ??= new()).DirtyWindowIds = ids.Order(StringComparer.Ordinal).ToList();
+            if (owner.invalidated is { Count: > 0 } targets) {
+                var pending = owner.pending ??= new();
+                foreach (var target in targets.OrderBy(t => t.Id, StringComparer.Ordinal))
+                    (target.IsLayer ? pending.DirtyLayerIds : pending.DirtyWindowIds).Add(target.Id);
+            }
             owner.Committed = new(owner.edits ?? owner.Values,
                 owner.pending?.Cursor ?? owner.Committed.Cursor,
                 owner.pending?.Pointer ?? owner.Committed.Pointer, owner.Events, owner.Polls, owner.Graph) { Layers = owner.Layers };

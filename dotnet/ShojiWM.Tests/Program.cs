@@ -259,6 +259,44 @@ Test("closed window state is released even if the listener or native result fail
     Check(config.Created == 3);
 });
 
+Test("layer and window signals use independent IDs and roll back failed renders", () =>
+{
+    var updates = new RuntimeUpdates();
+    ISignal<int> source;
+    using (var call = updates.Begin()) {
+        source = updates.Create(0);
+        updates.BeginRender();
+        _ = source.Value;
+        updates.EndRender("shared");
+        updates.BeginRender();
+        _ = source.Value;
+        updates.EndLayerRender("shared");
+        call.Complete();
+    }
+    using (updates.Begin()) {
+        updates.BeginRender();
+        updates.EndLayerRender("shared");
+    }
+    using (var call = updates.Begin()) {
+        source.Value++;
+        var result = call.Complete()!;
+        Check(result.DirtyWindowIds.SequenceEqual(["shared"]) && result.DirtyLayerIds.SequenceEqual(["shared"]));
+    }
+    using (var call = updates.Begin()) {
+        source.Value++;
+        updates.ForgetWindow("shared");
+        var result = call.Complete()!;
+        Check(result.DirtyWindowIds.Count == 0 && result.DirtyLayerIds.SequenceEqual(["shared"]));
+    }
+    using (var call = updates.Begin()) {
+        updates.BeginRender();
+        _ = source.Peek();
+        updates.EndLayerRender("shared");
+        source.Value++;
+        Check(call.Complete() is null);
+    }
+});
+
 Test("signals track conditional reads, local state, subscriptions and rollback", () =>
 {
     var updates = new RuntimeUpdates();

@@ -4,17 +4,20 @@ namespace ShojiWM.Runtime;
 
 internal sealed partial class RuntimeUpdates : ISignals
 {
+    // Layer and window IDs are independent, even when their text is identical.
+    internal readonly record struct SignalTarget(string Id, bool IsLayer = false);
+
     // Replacing one graph on commit also rolls back subscriptions and dynamic
     // dependencies when a callback or native encoding fails.
     internal sealed record SignalGraph
     {
         internal ImmutableDictionary<object, object?> Values { get; init; } = ImmutableDictionary<object, object?>.Empty;
         internal ImmutableDictionary<object, Action> Listeners { get; init; } = ImmutableDictionary<object, Action>.Empty;
-        internal ImmutableDictionary<string, ImmutableHashSet<object>> Reads { get; init; } = ImmutableDictionary<string, ImmutableHashSet<object>>.Empty;
-        internal ImmutableDictionary<object, ImmutableHashSet<string>> Readers { get; init; } = ImmutableDictionary<object, ImmutableHashSet<string>>.Empty;
+        internal ImmutableDictionary<SignalTarget, ImmutableHashSet<object>> Reads { get; init; } = ImmutableDictionary<SignalTarget, ImmutableHashSet<object>>.Empty;
+        internal ImmutableDictionary<object, ImmutableHashSet<SignalTarget>> Readers { get; init; } = ImmutableDictionary<object, ImmutableHashSet<SignalTarget>>.Empty;
         internal ImmutableDictionary<(string Window, string Key), object> Local { get; init; } = ImmutableDictionary<(string, string), object>.Empty;
 
-        internal SignalGraph WithReads(string id, ImmutableHashSet<object> next)
+        internal SignalGraph WithReads(SignalTarget id, ImmutableHashSet<object> next)
         {
             var previous = Reads.GetValueOrDefault(id, ImmutableHashSet<object>.Empty);
             if (previous.SetEquals(next)) return this;
@@ -24,7 +27,7 @@ internal sealed partial class RuntimeUpdates : ISignals
                 readers = remaining.IsEmpty ? readers.Remove(source) : readers.SetItem(source, remaining);
             }
             foreach (var source in next.Except(previous)) {
-                var ids = readers.GetValueOrDefault(source, ImmutableHashSet<string>.Empty);
+                var ids = readers.GetValueOrDefault(source, ImmutableHashSet<SignalTarget>.Empty);
                 readers = readers.SetItem(source, ids.Add(id));
             }
             return this with {
@@ -37,7 +40,7 @@ internal sealed partial class RuntimeUpdates : ISignals
         {
             var keys = Local.Keys.Where(k => k.Window == id).ToArray();
             var sources = keys.Select(k => Local[k]).ToArray();
-            return WithReads(id, ImmutableHashSet<object>.Empty) with {
+            return WithReads(new(id), ImmutableHashSet<object>.Empty) with {
                 Local = Local.RemoveRange(keys),
                 Values = Values.RemoveRange(sources),
                 Listeners = Listeners.RemoveRange(sources)
@@ -48,7 +51,7 @@ internal sealed partial class RuntimeUpdates : ISignals
     private SignalGraph? graph;
     private SignalGraph Graph { get => graph ?? Committed.Signals; set => graph = value; }
     private HashSet<object>? reads;
-    private HashSet<string>? invalidated;
+    private HashSet<SignalTarget>? invalidated;
 
     private sealed class Source<T>(RuntimeUpdates owner, T initial) : ISignal<T>
     {
@@ -63,8 +66,8 @@ internal sealed partial class RuntimeUpdates : ISignals
                 if (EqualityComparer<T>.Default.Equals(Peek(), value)) return;
                 var graph = owner.Graph;
                 owner.Graph = graph with { Values = graph.Values.SetItem(this, value) };
-                if (graph.Readers.TryGetValue(this, out var windows))
-                    (owner.invalidated ??= []).UnionWith(windows);
+                if (graph.Readers.TryGetValue(this, out var targets))
+                    (owner.invalidated ??= []).UnionWith(targets);
                 if (graph.Listeners.TryGetValue(this, out var listener)) listener();
             }
         }
@@ -128,7 +131,10 @@ internal sealed partial class RuntimeUpdates : ISignals
 
     internal void BeginRender() => reads = [];
 
-    internal void EndRender(string id)
+    internal void EndRender(string id) => EndRender(new SignalTarget(id));
+    internal void EndLayerRender(string id) => EndRender(new SignalTarget(id, IsLayer: true));
+
+    private void EndRender(SignalTarget id)
     {
         // Recompute the read set on every successful render, including branches
         // which no longer read any signals.
@@ -140,7 +146,14 @@ internal sealed partial class RuntimeUpdates : ISignals
     internal void ForgetWindow(string id)
     {
         Graph = Graph.WithoutWindow(id);
-        invalidated?.Remove(id);
+        invalidated?.Remove(new(id));
+    }
+
+    internal void ForgetLayer(string id)
+    {
+        var target = new SignalTarget(id, IsLayer: true);
+        Graph = Graph.WithReads(target, ImmutableHashSet<object>.Empty);
+        invalidated?.Remove(target);
     }
 
     internal void ReleaseClosedWindow(string id) =>

@@ -1174,6 +1174,35 @@ fn exercise_surface_effects(runtime: &mut dyn ConfigRuntime) {
     );
     assert_eq!(plain.layer_id, "plain");
     assert!(plain.effects.is_none());
+    assert!(matches!(runtime.request(0.,key("操作")).unwrap(),
+        RuntimeReply::KeyBinding(reply) if reply.next_poll_in_ms == Some(0) && reply.dirty_window_ids.is_empty()));
+    assert!(
+        matches!(runtime.request(0.,RuntimeRequest::SchedulerTick).unwrap(),
+        RuntimeReply::SchedulerTick(tick) if tick.dirty && !tick.runtime_dirty && tick.dirty_layer_ids == ["bar"]
+        && tick.dirty_window_ids.is_empty() && tick.next_poll_in_ms.is_none())
+    );
+    let RuntimeReply::LayerEffects(reply) = runtime.request(0., request(&layers)).unwrap() else {
+        panic!("missing refreshed layers")
+    };
+    let behind = reply.effects[0]
+        .effects
+        .as_ref()
+        .unwrap()
+        .behind
+        .as_ref()
+        .unwrap();
+    assert!(
+        matches!(behind.effect.pipeline.as_slice(), [shojiwm_lib::ssd::EffectStage::DualKawaseBlur(blur)] if blur.radius == 5)
+    );
+    // Destruction before a pending tick cancels the invalidation and removes its subscription.
+    runtime.request(0., key("操作")).unwrap();
+    runtime.request(0., request(&[])).unwrap();
+    assert!(
+        matches!(runtime.request(0.,RuntimeRequest::SchedulerTick).unwrap(),
+        RuntimeReply::SchedulerTick(tick) if !tick.dirty && tick.dirty_layer_ids.is_empty())
+    );
+    assert!(matches!(runtime.request(0.,key("操作")).unwrap(),
+        RuntimeReply::KeyBinding(reply) if reply.next_poll_in_ms.is_none()));
     let invalid = test_layer("invalid", "画面");
     assert!(
         runtime

@@ -14,7 +14,7 @@
 初回起動の `preload()` は同期処理です。managed configuration の初期化・検証・切り替えも
 反映時点の同期処理ですが、reload の C# コンパイルは compositor thread で実行しません。
 
-## Native transport ABI v24
+## Native transport ABI v25
 
 Rust ↔ .NET の実行時通信は、操作別 `SWM*` unmanaged export に移行しました。
 JSON invoke、requestId、ExternalRuntimeRequest/Response は廃止しています。
@@ -120,7 +120,7 @@ native response allocation が一回であることは回帰テストでも検�
 | window の操作と要求 | 一部（移動・リサイズ通知、最大化・最小化・全画面・activate 要求への応答、close、focus などの発行） | リアクティブ更新 |
 | signals / scheduler / runtime | 一部（ウィンドウ単位の依存追跡・状態、差分ノードの送信、SchedulerTick、次回実行時刻） | ノード単位の依存追跡、派生値のキャッシュ、effect、再評価の抑制 |
 | animation / effect | 一部（配置・変形、矩形・オフセット・透明度のアニメーション予約と取消、装飾シェーダー、背景・ウィンドウ効果） | 実画面での補間・描画確認 |
-| layer / popup | 一部（出力別の効果、ポップアップの不透明領域方針、レイヤー通知、作業領域） | シグナル依存、実画面での確認 |
+| layer / popup | 一部（出力別の効果、ポップアップの不透明領域方針、レイヤー通知、作業領域、レイヤー効果のシグナル依存） | レイヤーのアニメーション、実画面での確認 |
 | debug | 一部（DebugConfig の enable / commit 時反映） | 動的変更、設定解除 |
 | IPC | 未対応 | Unix ソケットの要求・応答、通知、reload と終了時の接続管理 |
 
@@ -545,3 +545,9 @@ public OpaqueRegionPolicy? PopupOpaqueRegion(ShojiWM.Wire.WaylandPopupSnapshot p
 `ReservedInsets(name)` は各辺の予約量、`UsableArea(name)` は出力位置と倍率を考慮した
 作業領域を返します。解像度が取得できない場合は `null` です。
 どちらも第 2 引数に `layer => layer.Namespace != "overlay"` などの条件を指定できます。
+
+ABI v25 から `EvaluateLayerEffects` で読み取ったシグナルをレイヤー単位で追跡します。
+値が変わると、次の `SchedulerTick` で対象のレイヤー ID を通知します。
+上流の compositor はこの通知でレイヤー効果のキャッシュを更新します。
+レイヤーの破棄時には依存と未送信の通知を削除します。
+ポップアップの効果は上流と同様に、評価時の値を読み取り、購読は行いません。
