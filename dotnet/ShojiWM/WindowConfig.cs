@@ -40,6 +40,12 @@ public sealed class WaylandWindow(WaylandWindowSnapshot snapshot, Action<Runtime
         if (setCloseDuration is null) throw new InvalidOperationException("No active window");
         setCloseDuration(milliseconds);
     }
+    public void ScheduleAnimation(WindowAnimation animation) => emit(new() {
+        WindowId = Id, Action = WaylandWindowAction.ScheduleAnimation, Animation = animation.Snapshot(),
+    });
+    public void CancelAnimation(string? channel = null) => emit(new() {
+        WindowId = Id, Action = WaylandWindowAction.CancelAnimation, Channel = channel,
+    });
     public void Close() => Send(WaylandWindowAction.Close);
     public void Maximize() => Send(WaylandWindowAction.Maximize);
     public void Unmaximize() => Send(WaylandWindowAction.Unmaximize);

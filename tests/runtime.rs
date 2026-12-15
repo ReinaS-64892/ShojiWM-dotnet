@@ -1135,9 +1135,51 @@ fn exercise_window_lifecycle(
     assert!(result.managed_window.visible_outputs.unwrap().is_empty());
     assert_eq!(result.managed_window.transform.opacity, 0.75);
     let start = |window_id| RuntimeRequest::Decoration(DecorationRequest::StartClose { window_id });
+    use shojiwm_lib::ssd::{
+        ManagedWindowAnimationEasingSnapshot as Easing, ManagedWindowAnimationMode as Mode,
+    };
+    let RuntimeReply::Handler(result) = runtime.request(100., start("2")).unwrap() else {
+        panic!("missing close result")
+    };
     assert!(
-        matches!(runtime.request(100., start("2")).unwrap(), RuntimeReply::Handler(result)
-        if result.invoked && result.close_animation_duration_ms == Some(150) && result.next_poll_in_ms == Some(150) && result.actions.is_empty())
+        result.invoked
+            && result.close_animation_duration_ms == Some(150)
+            && result.next_poll_in_ms == Some(150)
+    );
+    let [cancel, schedule] = result.actions.as_slice() else {
+        panic!("expected cancel and schedule")
+    };
+    assert_eq!(cancel.action, WaylandWindowAction::CancelAnimation);
+    assert_eq!(cancel.channel.as_deref(), Some("入場"));
+    assert_eq!(schedule.action, WaylandWindowAction::ScheduleAnimation);
+    assert_eq!(schedule.window_id, "2");
+    let animation = schedule.animation.as_ref().unwrap();
+    assert_eq!(animation.channel, "default");
+    let rect = animation.rect.as_ref().unwrap();
+    assert_eq!(
+        (rect.mode, rect.duration, rect.to.width),
+        (Mode::Override, 120, 320.)
+    );
+    assert!(rect.from.is_none());
+    let offset = animation.offset.as_ref().unwrap();
+    assert_eq!(
+        (offset.mode, offset.duration, offset.easing),
+        (Mode::Add, 1, Easing::Linear)
+    );
+    assert_eq!((offset.from.unwrap().x, offset.to.y), (1., 8.));
+    let opacity = animation.opacity.as_ref().unwrap();
+    assert_eq!(
+        (opacity.mode, opacity.from, opacity.to),
+        (Mode::Multiply, Some(1.), 0.)
+    );
+    assert_eq!(
+        opacity.easing,
+        Easing::CubicBezier {
+            x1: 0.1,
+            y1: 0.2,
+            x2: 0.3,
+            y2: 0.4
+        }
     );
     assert!(
         matches!(runtime.request(120., start("2")).unwrap(), RuntimeReply::Handler(result)

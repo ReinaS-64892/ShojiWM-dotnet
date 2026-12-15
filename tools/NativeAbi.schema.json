@@ -163,7 +163,7 @@
         {
           "name": "Animation",
           "rust": "animation",
-          "type": "JsonElement?"
+          "type": "ManagedWindowAnimationSnapshot?"
         },
         {
           "name": "Channel",
@@ -2140,6 +2140,172 @@
           "type": "OpaqueRegionPolicy?"
         }
       ]
+    },
+    {
+      "name": "ManagedWindowPointSnapshot",
+      "semantic": "shojiwm_lib::ssd::ManagedWindowPointSnapshot",
+      "fields": [
+        {
+          "name": "X",
+          "rust": "x",
+          "type": "double"
+        },
+        {
+          "name": "Y",
+          "rust": "y",
+          "type": "double"
+        }
+      ]
+    },
+    {
+      "name": "AnimationEasing",
+      "semantic": "super::native::AnimationEasing",
+      "fields": [
+        {
+          "name": "IsBezier",
+          "rust": "is_bezier",
+          "type": "bool"
+        },
+        {
+          "name": "X1",
+          "rust": "x1",
+          "type": "double"
+        },
+        {
+          "name": "Y1",
+          "rust": "y1",
+          "type": "double"
+        },
+        {
+          "name": "X2",
+          "rust": "x2",
+          "type": "double"
+        },
+        {
+          "name": "Y2",
+          "rust": "y2",
+          "type": "double"
+        }
+      ]
+    },
+    {
+      "name": "ManagedWindowRectAnimationSnapshot",
+      "semantic": "shojiwm_lib::ssd::ManagedWindowRectAnimationSnapshot",
+      "fields": [
+        {
+          "name": "From",
+          "rust": "from",
+          "type": "ManagedWindowRectSnapshot?"
+        },
+        {
+          "name": "To",
+          "rust": "to",
+          "type": "ManagedWindowRectSnapshot"
+        },
+        {
+          "name": "Duration",
+          "rust": "duration",
+          "type": "ulong"
+        },
+        {
+          "name": "Easing",
+          "rust": "easing",
+          "type": "AnimationEasing"
+        },
+        {
+          "name": "Mode",
+          "rust": "mode",
+          "type": "ManagedWindowAnimationMode"
+        }
+      ]
+    },
+    {
+      "name": "ManagedWindowPointAnimationSnapshot",
+      "semantic": "shojiwm_lib::ssd::ManagedWindowPointAnimationSnapshot",
+      "fields": [
+        {
+          "name": "From",
+          "rust": "from",
+          "type": "ManagedWindowPointSnapshot?"
+        },
+        {
+          "name": "To",
+          "rust": "to",
+          "type": "ManagedWindowPointSnapshot"
+        },
+        {
+          "name": "Duration",
+          "rust": "duration",
+          "type": "ulong"
+        },
+        {
+          "name": "Easing",
+          "rust": "easing",
+          "type": "AnimationEasing"
+        },
+        {
+          "name": "Mode",
+          "rust": "mode",
+          "type": "ManagedWindowAnimationMode"
+        }
+      ]
+    },
+    {
+      "name": "ManagedWindowScalarAnimationSnapshot",
+      "semantic": "shojiwm_lib::ssd::ManagedWindowScalarAnimationSnapshot",
+      "fields": [
+        {
+          "name": "From",
+          "rust": "from",
+          "type": "double?"
+        },
+        {
+          "name": "To",
+          "rust": "to",
+          "type": "double"
+        },
+        {
+          "name": "Duration",
+          "rust": "duration",
+          "type": "ulong"
+        },
+        {
+          "name": "Easing",
+          "rust": "easing",
+          "type": "AnimationEasing"
+        },
+        {
+          "name": "Mode",
+          "rust": "mode",
+          "type": "ManagedWindowAnimationMode"
+        }
+      ]
+    },
+    {
+      "name": "ManagedWindowAnimationSnapshot",
+      "semantic": "shojiwm_lib::ssd::ManagedWindowAnimationSnapshot",
+      "fields": [
+        {
+          "name": "Channel",
+          "rust": "channel",
+          "type": "string"
+        },
+        {
+          "name": "Rect",
+          "rust": "rect",
+          "type": "ManagedWindowRectAnimationSnapshot?"
+        },
+        {
+          "name": "Offset",
+          "rust": "offset",
+          "type": "ManagedWindowPointAnimationSnapshot?"
+        },
+        {
+          "name": "Opacity",
+          "rust": "opacity",
+          "type": "ManagedWindowScalarAnimationSnapshot?"
+        }
+      ]
     }
   ],
   "enums": [
@@ -2411,6 +2577,16 @@
       "values": [
         "Trust",
         "Ignore"
+      ]
+    },
+    {
+      "name": "ManagedWindowAnimationMode",
+      "semantic": "shojiwm_lib::ssd::ManagedWindowAnimationMode",
+      "values": [
+        "Override",
+        "Add",
+        "Sub",
+        "Multiply"
       ]
     }
   ]

@@ -14,7 +14,7 @@
 初回起動の `preload()` は同期処理です。managed configuration の初期化・検証・切り替えも
 反映時点の同期処理ですが、reload の C# コンパイルは compositor thread で実行しません。
 
-## Native transport ABI v20
+## Native transport ABI v21
 
 Rust ↔ .NET の実行時通信は、操作別 `SWM*` unmanaged export に移行しました。
 JSON invoke、requestId、ExternalRuntimeRequest/Response は廃止しています。
@@ -64,8 +64,7 @@ semantic failure は host を停止せず、host/ABI failure は従来どおり 
 入力・結果 arena は最大 8 MiB、浮動小数点の NaN/Infinity は拒否します。native graph は最大 depth 64、managed composition は
 最大 depth 30 です。構築途中の失敗でも builder が未公開 allocation を解放します。
 
-未実装の `WireProps.Icon` / `Shader`、`WireStyle.FontWeight`、
-`RuntimeWindowAction.Animation` は値が指定された場合に明示的 unsupported error とします。
+未実装の `WireProps.Icon` / `Shader`、`WireStyle.FontWeight` は値が指定された場合に明示的 unsupported error とします。
 ABI に JSON blob を埋め込む経路はありません。対応拡張時は native representation と
 manifest を更新し、互換性のない layout 変更時は双方の ABI version を更新してください。
 reload の candidate/commit/abort、delegate ID の generation 分離、collectible ALC unload の
@@ -120,7 +119,7 @@ native response allocation が一回であることは回帰テストでも検�
 | window.decoration / event | 一部（装飾方針、評価、プレビュー、クリック、open、initial configure、first commit、focus、start close、close） | アニメーション描画、実セッションでの装飾切り替え |
 | window の操作と要求 | 一部（移動・リサイズ通知、最大化・最小化・全画面・activate 要求への応答、close、focus などの発行） | リアクティブ更新 |
 | signals / scheduler / runtime | 一部（ウィンドウ単位の依存追跡・状態、差分ノードの送信、SchedulerTick、次回実行時刻） | ノード単位の依存追跡、派生値のキャッシュ、effect、再評価の抑制 |
-| animation / effect | 未対応 | 座標・サイズ・変形、補間、シェーダー、背景・ウィンドウ効果 |
+| animation / effect | 一部（配置・変形、矩形・オフセット・透明度のアニメーション予約と取消） | 実画面での補間確認、シェーダー、背景・ウィンドウ効果 |
 | layer / popup | 未対応 | レイヤーの生成・変更・破棄と作成済み効果の評価、ポップアップ効果 |
 | debug | 一部（DebugConfig の enable / commit 時反映） | 動的変更、設定解除 |
 | IPC | 未対応 | Unix ソケットの要求・応答、通知、reload と終了時の接続管理 |
@@ -428,3 +427,28 @@ return new ManagedWindow {
 `Visible = false` または `Idle = true` の間は透明度が 0 になります。
 `AllowTearing` と `OpaqueRegion` の未指定時は compositor の判断に従います。
 通常の装飾だけを返す設定は従来どおり unmanaged として扱います。
+
+## ウィンドウのアニメーション
+
+ABI v21 から `WaylandWindow.ScheduleAnimation` で compositor に補間を依頼できます。
+終了時は `SetCloseAnimationDuration` でウィンドウを保持する時間も設定します。
+
+```csharp
+config.Events.StartClose += window => {
+    window.SetCloseAnimationDuration(150);
+    window.CancelAnimation("open");
+    window.ScheduleAnimation(new() {
+        Channel = "close",
+        Offset = new() { To = new() { X = 0, Y = 12 }, Duration = 150 },
+        Opacity = new() {
+            From = 1, To = 0, Duration = 150,
+            Easing = AnimationEasing.CubicBezier(.2, 0, .8, 1),
+        },
+    });
+};
+```
+
+`Duration` はミリ秒単位で小数部を切り捨て、最小値は 1 です。
+既定のチャンネルは `"default"`、補間は線形です。`Rect` は上書き、`Offset` は加算、
+`Opacity` は乗算が既定です。乗算を指定できるのは `Opacity` だけです。
+`CancelAnimation()` はチャンネルを指定せずに取消を送ります。

@@ -96,11 +96,13 @@ internal static class NativeAbiGenerator
             {
                 string expr = Base(f.Type) == "JsonElement" ? "None" : RRead(f.Type, "v." + f.Rust);
                 if (m.Name == "WireDecorationNode" && f.Name == "Children") expr = "r.array(v.children, |v, r, depth| decode_WireDecorationNode(v, r, depth).map(shojiwm_lib::ssd::bridge::WireDecorationChild::Node), depth + 1)?";
+                if (f.Type == "AnimationEasing") expr += ".into()";
                 rs.AppendLine($"{f.Rust}: {expr},");
             }
             rs.AppendLine("}) }");
             // Result-only models aren't encoded by Rust. No semantic foreign memory escapes.
-            if (!m.Name.StartsWith("Wire") && m.Name != "RuntimeWindowAction")
+            if (!m.Name.StartsWith("Wire") && m.Name is not ("RuntimeWindowAction" or "AnimationEasing")
+                && !m.Name.EndsWith("AnimationSnapshot", StringComparison.Ordinal))
             {
                 rs.AppendLine($"pub fn encode_{m.Name}(v: &{m.Semantic}, w: &mut Writer) -> Result<Abi{m.Name}, String> {{ Ok(Abi{m.Name} {{");
                 foreach (var f in fields) rs.AppendLine($"{f.Rust}: {RWrite(f.Type, "(&v." + f.Rust + ")")},");

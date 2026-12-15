@@ -38,7 +38,7 @@ internal static class BindingGenerator
         ["WireOnClick"] = "ClickDescriptor",
         ["WireResizeHitArea"] = "ResizeHitArea",
         ["WireCompiledEffect"] = "JsonElement",
-        ["ManagedWindowAnimationSnapshot"] = "JsonElement",
+        ["ManagedWindowAnimationEasingSnapshot"] = "AnimationEasing",
     };
     private static readonly Dictionary<string, string> Scalars = new(StringComparer.Ordinal)
     {

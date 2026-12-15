@@ -143,7 +143,14 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
             config.Events.Focus += (window, focused) => Trace($"focus-{window.Id}-{focused}");
             config.Events.StartClose += window => {
                 Trace("closing-" + window.Id);
-                if (window.Id == "2") window.SetCloseAnimationDuration(150);
+                if (window.Id != "2") return;
+                window.SetCloseAnimationDuration(150);
+                window.CancelAnimation("入場");
+                window.ScheduleAnimation(new() {
+                    Rect = new() { To = new() { X = 0, Y = 0, Width = 320, Height = 200 }, Duration = 120.7 },
+                    Offset = new() { From = new() { X = 1, Y = 2 }, To = new() { X = -4, Y = 8 }, Duration = 0 },
+                    Opacity = new() { From = 1, To = 0, Duration = 150, Easing = AnimationEasing.CubicBezier(.1, .2, .3, .4) },
+                });
             };
             config.Events.Close += window => {
                 Trace("closed-" + window.Id);

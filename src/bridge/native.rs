@@ -342,6 +342,29 @@ pub trait DecodePayload: Copy {
     type Owned;
     fn decode(self, r: &mut Reader) -> Result<Self::Owned, String>;
 }
+pub struct AnimationEasing {
+    pub is_bezier: bool,
+    pub x1: f64,
+    pub y1: f64,
+    pub x2: f64,
+    pub y2: f64,
+}
+
+impl From<AnimationEasing> for shojiwm_lib::ssd::ManagedWindowAnimationEasingSnapshot {
+    fn from(v: AnimationEasing) -> Self {
+        if v.is_bezier {
+            Self::CubicBezier {
+                x1: v.x1,
+                y1: v.y1,
+                x2: v.x2,
+                y2: v.y2,
+            }
+        } else {
+            Self::Linear
+        }
+    }
+}
+
 pub struct WireManagedWindow {
     pub rect: Option<shojiwm_lib::ssd::ManagedWindowRectSnapshot>,
     pub workspace_name: Option<String>,
@@ -980,6 +1003,7 @@ mod tests {
                 length: 0,
             },
             action: u32::MAX,
+            animation: std::ptr::null(),
             channel: std::ptr::null(),
         };
         let mut reader = unsafe { Reader::new(arena).unwrap() };

@@ -51,6 +51,25 @@ Test("generated snapshot roundtrip and enum spellings", () =>
     Throws(() => Parse<WindowDecorationModeSnapshot>("7"));
 });
 
+Test("window animations validate tracks before emitting actions", () =>
+{
+    var actions = new List<RuntimeWindowAction>();
+    var window = new WaylandWindow(snapshot, actions.Add);
+    Check(Failure(() => window.ScheduleAnimation(new() {
+        Offset = new() { To = new() { X = 0, Y = 0 }, Duration = 10, Mode = ManagedWindowAnimationMode.Multiply },
+    })).Contains("Multiply"));
+    Check(Failure(() => window.ScheduleAnimation(new() {
+        Opacity = new() { To = 0, Duration = double.NaN },
+    })).Contains("Duration"));
+    Check(actions.Count == 0);
+    window.ScheduleAnimation(new() {
+        Channel = "fade", Opacity = new() { To = .4, Duration = -2, Mode = ManagedWindowAnimationMode.Sub },
+    });
+    window.CancelAnimation();
+    Check(actions[0].Animation is { Channel: "fade", Opacity: { Duration: 1, Mode: ManagedWindowAnimationMode.Sub } });
+    Check(actions[1] is { Action: WaylandWindowAction.CancelAnimation, Channel: null, Animation: null });
+});
+
 Test("optional and null properties; Rust icon bytes remain number arrays", () =>
 {
     var noApp = Parse<WaylandWindowSnapshot>(fixture.Replace("\"appId\": \"kitty\",", ""));
