@@ -52,7 +52,7 @@ internal sealed partial class RuntimeUpdates : ICompositorEvents
         remove => Events = Events with { SwipeAsync = Events.SwipeAsync - value };
     }
 
-    internal void ClearEvents() => Committed = Committed with { Events = new() };
+    internal void ClearEvents() => Committed = Committed with { Events = new(), Layers = System.Collections.Immutable.ImmutableDictionary<string, WaylandLayerSnapshot>.Empty };
 }
 
 // Keep awaited continuations on the managed host thread while the compositor

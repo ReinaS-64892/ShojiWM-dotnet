@@ -4,6 +4,9 @@ namespace ShojiWM;
 
 public interface ICompositorEvents : IPointerEvents
 {
+    event Action<WaylandLayerSnapshot> CreateLayer;
+    event Action<WaylandLayerSnapshot> UpdateLayer;
+    event Action<WaylandLayerSnapshot> DestroyLayer;
     event Action<WaylandWindow> Open;
     event Action<WaylandWindow> InitialConfigure;
     event Action<WaylandWindow, bool> Focus;

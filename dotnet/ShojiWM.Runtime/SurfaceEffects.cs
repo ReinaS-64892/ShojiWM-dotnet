@@ -19,6 +19,7 @@ public sealed partial class RuntimeSession
         using var changes = registrations.Updates.Begin();
         var current = RequireConfig();
         var assignments = new List<WireSurfaceEffect>();
+        registrations.Updates.SyncLayers(request.Snapshots);
         foreach (var layer in request.Snapshots) {
             if (layer.OutputName != request.OutputName) continue;
             assignments.Add(new() { Id = layer.Id, Effects = current.EvaluateLayerEffects(layer) });

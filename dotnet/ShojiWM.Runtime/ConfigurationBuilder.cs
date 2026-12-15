@@ -11,6 +11,7 @@ internal sealed class ConfigurationBuilder : IConfigBuilder, IKeyBindings
     public IKeyBindings Key => this;
     internal RuntimeUpdates Updates { get; } = new();
     internal ProcessRegistry Registry { get; }
+    public ILayers Layer { get; }
     public IOutputs Output => Outputs;
     internal OutputRegistry Outputs { get; }
     public IInputDevices Input => Inputs;
@@ -21,6 +22,7 @@ internal sealed class ConfigurationBuilder : IConfigBuilder, IKeyBindings
     {
         Inputs = new(Updates);
         Outputs = new(Updates);
+        Layer = new LayerRegistry(Updates, Outputs);
         Registry = new(Updates);
         Workspaces = new(Updates);
     }

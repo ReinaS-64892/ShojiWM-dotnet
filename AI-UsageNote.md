@@ -120,7 +120,7 @@ native response allocation が一回であることは回帰テストでも検�
 | window の操作と要求 | 一部（移動・リサイズ通知、最大化・最小化・全画面・activate 要求への応答、close、focus などの発行） | リアクティブ更新 |
 | signals / scheduler / runtime | 一部（ウィンドウ単位の依存追跡・状態、差分ノードの送信、SchedulerTick、次回実行時刻） | ノード単位の依存追跡、派生値のキャッシュ、effect、再評価の抑制 |
 | animation / effect | 一部（配置・変形、矩形・オフセット・透明度のアニメーション予約と取消、装飾シェーダー、背景・ウィンドウ効果） | 実画面での補間・描画確認 |
-| layer / popup | 一部（出力別の効果、ポップアップの不透明領域方針） | レイヤーの生成・変更・破棄通知、シグナル依存、実画面での確認 |
+| layer / popup | 一部（出力別の効果、ポップアップの不透明領域方針、レイヤー通知、作業領域） | シグナル依存、実画面での確認 |
 | debug | 一部（DebugConfig の enable / commit 時反映） | 動的変更、設定解除 |
 | IPC | 未対応 | Unix ソケットの要求・応答、通知、reload と終了時の接続管理 |
 
@@ -533,3 +533,15 @@ public OpaqueRegionPolicy? PopupOpaqueRegion(ShojiWM.Wire.WaylandPopupSnapshot p
 
 レイヤーの `Behind` で背景を入力にしたときだけ、`Region` に `"input"` または
 `"blur-region"` を指定できます。入力とスロットの組み合わせは上流の公開 API で検証します。
+
+## レイヤー一覧と作業領域
+
+`Configure` で `config.Events.CreateLayer`、`UpdateLayer`、`DestroyLayer` を購読できます。
+通知にはその時点のスナップショットを渡します。更新通知は出力、アンカー、占有領域または
+占有する辺が変わった場合に発生します。位置だけの変化も一覧には反映します。
+
+`config.Layer.Current` は全出力の ID 別一覧です。`List` で ID 一覧、
+`ForOutput(name)` で指定出力のレイヤーを取得できます。
+`ReservedInsets(name)` は各辺の予約量、`UsableArea(name)` は出力位置と倍率を考慮した
+作業領域を返します。解像度が取得できない場合は `null` です。
+どちらも第 2 引数に `layer => layer.Namespace != "overlay"` などの条件を指定できます。

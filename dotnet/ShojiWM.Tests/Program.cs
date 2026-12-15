@@ -51,6 +51,67 @@ Test("generated snapshot roundtrip and enum spellings", () =>
     Throws(() => Parse<WindowDecorationModeSnapshot>("7"));
 });
 
+Test("layer lifecycle, snapshot isolation and output usable area", () =>
+{
+    var builder = new ConfigurationBuilder();
+    var updates = builder.Updates;
+    var layers = builder.Layer;
+    var events = new List<string>();
+    using (var initial = updates.Begin()) {
+        builder.Events.CreateLayer += layer => events.Add("+" + layer.Id + "/" + layers.List.Count);
+        builder.Events.UpdateLayer += layer => events.Add("=" + layer.Id);
+        builder.Events.DestroyLayer += layer => events.Add("-" + layer.Id);
+        var output = new WaylandOutputSnapshot {
+            Name = "screen", Enabled = true, Scale = 2, Position = new() { X = -90, Y = 5 },
+            Resolution = new() { Width = 1600, Height = 900, RefreshRate = 60 },
+            AvailableModes = [], Transform = default, Subpixel = default, DetectedSubpixel = default,
+        };
+        builder.Outputs.Sync(new(context with {
+            Displays = new Dictionary<string, WaylandOutputSnapshot> { [output.Name] = output },
+        }, null));
+        initial.Complete();
+    }
+    var panel = new WaylandLayerSnapshot {
+        Id = "panel", OutputName = "screen", Layer = LayerKindSnapshot.Top,
+        Position = new() { X = 1, Y = 2, Width = 3, Height = 4 },
+        Anchor = new() { Top = true, Left = true, Right = true, Bottom = false },
+        ExclusiveZone = new() { Mode = LayerZoneMode.Exclusive, Size = 30 },
+        Margin = new() { Left = 0, Top = 0, Right = 0, Bottom = 0 },
+        DesiredSize = new() { Width = 0, Height = 30 }, KeyboardInteractivity = default,
+    };
+    var edge = panel with { Id = "edge", ExclusiveEdge = LayerEdgeSnapshot.Left };
+    var corner = panel with { Id = "corner", Anchor = panel.Anchor with { Right = false } };
+    var other = panel with { Id = "other", OutputName = "other" };
+    void Sync(params WaylandLayerSnapshot[] snapshots) {
+        using var call = updates.Begin();
+        updates.SyncLayers([.. snapshots]);
+        call.Complete();
+    }
+    Sync(panel, edge, corner, other);
+    Check(events.SequenceEqual(["+panel/4", "+edge/4", "+corner/4", "+other/4"]));
+    Check(layers.ForOutput("screen").Count == 3 && layers.UsableArea("unknown") is null);
+    Check(layers.UsableArea("screen") is { X: -60, Y: 35, Width: 770, Height: 420 });
+    Check(layers.ReservedInsets("screen", s => s.Id != "edge") == new LayerInsets(30, 0, 0, 0));
+    var prior = layers.Current;
+    events.Clear();
+    panel = panel with { Position = panel.Position with { X = 9 }, Anchor = panel.Anchor with { } };
+    Sync(panel, edge, corner, other);
+    Check(events.Count == 0 && layers.Current["panel"].Position.X == 9 && prior["panel"].Position.X == 1);
+    panel = panel with { ExclusiveZone = panel.ExclusiveZone with { Size = 700 } };
+    edge = edge with { ExclusiveEdge = LayerEdgeSnapshot.Right };
+    corner = corner with { Anchor = corner.Anchor with { Top = false } };
+    Sync(panel, edge, corner, other with { OutputName = "third" });
+    Check(events.SequenceEqual(["=panel", "=edge", "=corner", "=other"]));
+    Check(layers.UsableArea("screen") is { Height: 0, Width: 740 });
+    using (updates.Begin()) updates.SyncLayers([]);
+    Check(layers.List.Count == 4);
+    events.Clear();
+    Sync();
+    Sync();
+    Check(events.SequenceEqual(["-panel", "-edge", "-corner", "-other"]));
+    Check(layers.List.Count == 0);
+});
+
 Test("invalid shader descriptors fail before crossing the ABI", () =>
 {
     string Reject(CompiledEffect effect) => Failure(() => AbiConvert.WriteEvaluate(new(

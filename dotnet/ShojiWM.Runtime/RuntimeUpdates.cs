@@ -27,7 +27,11 @@ internal sealed partial class RuntimeUpdates : IRuntimeEnvironment, ICursor, IPo
     private ImmutableDictionary<string, string?> inherited = ImmutableDictionary<string, string?>.Empty;
     internal readonly record struct State(ImmutableDictionary<string, string?> Values,
         RuntimeCursorConfigUpdate? Cursor, RuntimePointerConfigUpdate? Pointer, Listeners Events,
-        ImmutableDictionary<ulong, Registration> Polls, SignalGraph Signals);
+        ImmutableDictionary<ulong, Registration> Polls, SignalGraph Signals)
+    {
+        internal IReadOnlyDictionary<string, WaylandLayerSnapshot> Layers { get; init; } =
+            ImmutableDictionary<string, WaylandLayerSnapshot>.Empty;
+    }
     internal State Committed { get; set; } = new(ImmutableDictionary<string, string?>.Empty, null, null, new(), ImmutableDictionary<ulong, Registration>.Empty, new());
     private ImmutableDictionary<string, string?> Values => Committed.Values;
     private ImmutableDictionary<string, string?>? edits;
@@ -178,12 +182,13 @@ internal sealed partial class RuntimeUpdates : IRuntimeEnvironment, ICursor, IPo
                 (owner.pending ??= new()).DirtyWindowIds = ids.Order(StringComparer.Ordinal).ToList();
             owner.Committed = new(owner.edits ?? owner.Values,
                 owner.pending?.Cursor ?? owner.Committed.Cursor,
-                owner.pending?.Pointer ?? owner.Committed.Pointer, owner.Events, owner.Polls, owner.Graph);
+                owner.pending?.Pointer ?? owner.Committed.Pointer, owner.Events, owner.Polls, owner.Graph) { Layers = owner.Layers };
             return owner.pending;
         }
         public void Dispose()
         {
             owner.active = false;
+            owner.layers = null;
             owner.graph = null;
             owner.reads = null;
             owner.invalidated = null;

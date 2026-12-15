@@ -6,6 +6,7 @@ public interface IConfigBuilder
     ISignals Signals { get; }
     IScheduler Scheduler { get; }
     IKeyBindings Key { get; }
+    ILayers Layer { get; }
     IOutputs Output { get; }
     IInputDevices Input { get; }
     IWorkspaces Workspace { get; }

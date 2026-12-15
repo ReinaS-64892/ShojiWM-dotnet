@@ -189,6 +189,8 @@ internal static class BindingGenerator
             {
                 // These immutable leaf models are compared when devices change.
                 string declaration = name is "RuntimeInputDeviceSnapshot" or "RuntimeInputDeviceKindSnapshot"
+                    or "LayerAnchorSnapshot" or "LayerPositionSnapshot" or "LayerMarginSnapshot"
+                    or "LayerDesiredSizeSnapshot" or "WaylandLayerSnapshot"
                     or "OutputModeSnapshot" or "OutputPositionSnapshot"
                     or "KeyboardLayoutSnapshot" or "RuntimeInputDeviceConfig" or "RuntimeKeyboardInputConfig"
                     or "RuntimePointerInputConfig" or "RuntimeTouchpadInputConfig" ? "record" : "class";
