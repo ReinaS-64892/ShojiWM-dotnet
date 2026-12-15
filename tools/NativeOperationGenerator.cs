@@ -37,6 +37,10 @@ internal static class NativeOperationGenerator
     private static readonly Result Commit = new("CommitAssembly", "CommitResult", "AssemblyCommitResult", [
         new("AbiRuntimeDebugConfigUpdate*", "DebugConfig", "v.DebugConfig is {} debug ? w.Put(WriteRuntimeDebugConfigUpdate(debug, w, 0)) : null"),
     ]);
+    private static readonly Input Devices = new("DeviceState", "SwmDeviceStateInput", [
+        new("SwmEvaluationContext", "Context", "ReadContext(input.Context)"),
+        new("AbiKeyboardLayoutSnapshot*", "Layout", "input.Layout == null ? null : ReadKeyboardLayoutSnapshot(*input.Layout, 0)"),
+    ]);
     private static readonly Operation[] Operations = [
         new("Evaluate", EvaluationInput("Evaluate"), Evaluation),
         new("EvaluatePreview", EvaluationInput("EvaluatePreview"), Evaluation),
@@ -54,7 +58,8 @@ internal static class NativeOperationGenerator
         new("WorkspaceActivate", new("WorkspaceActivate", "SwmWorkspaceActivateInput", [
             new("AbiRuntimeWorkspaceActivateRequestSnapshot", "Event", "ReadRuntimeWorkspaceActivateRequestSnapshot(input.Event, 0)"),
         ]), Handler),
-        new("ReadConfiguration", null, new("ReadConfiguration", "ConfigurationResult", "ConfigurationSnapshot", [
+        new("DeviceState", Devices, Handler),
+        new("ReadConfiguration", Devices, new("ReadConfiguration", "ConfigurationResult", "ConfigurationSnapshot", [
             new("WireProcessEntrySlice", "Entries", "WriteWireProcessEntrySlice(v.Entries, w, 0)"),
             Updates,
             new("AbiRuntimeKeyBindingConfigUpdate", "KeyBindings", "WriteRuntimeKeyBindingConfigUpdate(v.KeyBindings, w, 0)"),
@@ -88,7 +93,7 @@ internal static class NativeOperationGenerator
             abi.AppendLine("}\n");
         }
         Struct("SwmEvaluationContext", [("ulong", "NowMs"), ("WaylandOutputEntrySlice", "Displays"), ("RuntimeInputEntrySlice", "Inputs")]);
-        var inputs = Operations.Where(x => x.Input is not null).Select(x => x.Input!).ToArray();
+        var inputs = Operations.Where(x => x.Input is not null).Select(x => x.Input!).Distinct().ToArray();
         var results = Operations.Where(x => x.Result is not null).Select(x => x.Result!).Distinct().ToArray();
         foreach (var input in inputs.Where(x => x.Native != "ArenaString"))
             Struct(input.Native, input.Fields.Select(x => (x.Type, x.Name)));
@@ -127,11 +132,11 @@ internal static class NativeOperationGenerator
                 entry.AppendLine($"            failureStatus = NativeFailureStatus.InvalidArgument;\n            var request = AbiConvert.Read{request.Name}(input);");
             entry.AppendLine("            failureStatus = NativeFailureStatus.SemanticError;");
             string call = $"current.{operation.Name}({(operation.Input is null ? "" : "request")})";
-            if (operation.Name is "Evaluate" or "EvaluateCached" or "InvokeHandler" or "InvokeKeyBinding" or "WorkspaceActivate")
+            if (operation.Name is "Evaluate" or "EvaluateCached" or "InvokeHandler" or "InvokeKeyBinding" or "WorkspaceActivate" or "DeviceState")
             {
                 string id = operation.Name switch {
                     "Evaluate" => "request.Snapshot.Id",
-                    "InvokeKeyBinding" or "WorkspaceActivate" => "null",
+                    "InvokeKeyBinding" or "WorkspaceActivate" or "DeviceState" => "null",
                     _ => "request.WindowId",
                 };
                 entry.AppendLine($"            return current.CurrentSession.Publish({id}, request, static (session, input) => AbiConvert.Write{operation.Result!.Name}(session.{operation.Name}(input)));");

@@ -67,6 +67,24 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
                 lastWindow?.Focus();
             };
         }
+        if (text == "environment") {
+            config.Input.Configure(devices => new() {
+                Global = new() {
+                    Keyboard = new() { Layout = "jp", RepeatRate = 31, RepeatDelay = 320 },
+                    Pointer = new() { NaturalScroll = true, MotionSpace = ShojiWM.Wire.RuntimeInputMotionSpace.Physical },
+                    Touchpad = new() { TapToClick = true, ScrollFactor = 1.25 }
+                },
+                Device = new() {
+                    ["keyboard"] = devices.ContainsKey("keyboard") ? new() { Keyboard = new() { Layout = "us" } } : null
+                }
+            });
+            config.Input.Changed += change => config.Env.Set("INPUT_EVENT",
+                $"{change.Added.Count}/{change.Changed.Count}/{change.Removed.Count}");
+            config.Input.LayoutChanged += layout => {
+                config.Env.Set("LAYOUT_EVENT", $"{layout.Index}/{layout.Name}");
+                lastWindow?.Focus();
+            };
+        }
         if (text == "initial") {
             config.Env.Set("SHOJI_TEST_SHARED", "設定");
             config.Env.Unset("SHOJI_TEST_REMOVED");

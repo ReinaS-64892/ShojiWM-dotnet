@@ -9,10 +9,13 @@ internal sealed class ConfigurationBuilder : IConfigBuilder, IKeyBindings
     public IKeyBindings Key => this;
     internal RuntimeUpdates Updates { get; } = new();
     internal ProcessRegistry Registry { get; }
+    public IInputDevices Input => Inputs;
+    internal InputRegistry Inputs { get; }
     internal WorkspaceRegistry Workspaces { get; }
     public IWorkspaces Workspace => Workspaces;
     internal ConfigurationBuilder()
     {
+        Inputs = new(Updates);
         Registry = new(Updates);
         Workspaces = new(Updates);
     }
@@ -45,5 +48,5 @@ internal sealed class ConfigurationBuilder : IConfigBuilder, IKeyBindings
         return true;
     }
 
-    public void Clear() { bindings.Clear(); Workspaces.Clear(); }
+    public void Clear() { bindings.Clear(); Workspaces.Clear(); Inputs.Clear(); }
 }

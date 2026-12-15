@@ -423,32 +423,58 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
     let expected_displays = 1;
     runtime.post(0.0, RuntimeEvent::DisplayState(displays));
     use shojiwm_lib::runtime_input::{RuntimeInputDeviceKindSnapshot, RuntimeInputDeviceSnapshot};
-    runtime.post(
-        0.0,
-        RuntimeEvent::InputState(BTreeMap::from([(
-            "keyboard".into(),
-            RuntimeInputDeviceSnapshot {
-                name: "keyboard".into(),
-                sysname: None,
-                vendor: None,
-                product: None,
-                kind: RuntimeInputDeviceKindSnapshot {
-                    keyboard: true,
-                    pointer: false,
-                    touchpad: false,
-                    touch: false,
-                    tablet_tool: false,
-                    tablet_pad: false,
-                    gesture: false,
-                    switch_device: false,
-                },
+    let mut devices = BTreeMap::from([(
+        "keyboard".into(),
+        RuntimeInputDeviceSnapshot {
+            name: "keyboard".into(),
+            sysname: None,
+            vendor: None,
+            product: None,
+            kind: RuntimeInputDeviceKindSnapshot {
+                keyboard: true,
+                pointer: false,
+                touchpad: false,
+                touch: false,
+                tablet_tool: false,
+                tablet_pad: false,
+                gesture: false,
+                switch_device: false,
             },
-        )])),
-    );
+        },
+    )]);
+    runtime.post(0.0, RuntimeEvent::InputState(devices.clone()));
     settings("environment", "");
     reload(runtime.as_mut(), &host).unwrap();
     assert!(
+        matches!(host.pop(), Some(HostMessage::Env(env)) if env.operations[0].value.as_deref() == Some("1/0/0"))
+    );
+    assert!(
         matches!(host.pop(), Some(HostMessage::KeyBindings(update)) if update.entries.is_empty())
+    );
+    let Some(HostMessage::Input(input)) = host.pop() else {
+        panic!("missing input config")
+    };
+    let global = input.config.global.unwrap();
+    assert_eq!(global.keyboard.unwrap().repeat_rate, Some(31));
+    let pointer = global.pointer.unwrap();
+    assert_eq!(pointer.natural_scroll, Some(true));
+    assert_eq!(
+        pointer.motion_space,
+        Some(shojiwm_lib::runtime_input::RuntimeInputMotionSpace::Physical)
+    );
+    let touchpad = global.touchpad.unwrap();
+    assert_eq!(touchpad.tap_to_click, Some(true));
+    assert_eq!(touchpad.scroll_factor, Some(1.25));
+    assert_eq!(
+        input.config.device["keyboard"]
+            .as_ref()
+            .unwrap()
+            .keyboard
+            .as_ref()
+            .unwrap()
+            .layout
+            .as_deref(),
+        Some("us")
     );
     assert!(matches!(host.pop(), Some(HostMessage::Process(update)) if update.entries.is_empty()));
     assert!(matches!(host.pop(), Some(HostMessage::Debug(_))));
@@ -458,6 +484,41 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
         label(&evaluate(runtime.as_mut(), &window)),
         Some(format!("displays:{expected_displays};inputs:1").as_str())
     );
+    // Flush posted snapshots on a tick. Equal state or an unchanged factory
+    // result must not trigger a configuration feedback loop.
+    runtime.post(0.0, RuntimeEvent::InputState(devices.clone()));
+    runtime.request(0.0, RuntimeRequest::SchedulerTick).unwrap();
+    assert!(host.pop().is_none());
+    devices.get_mut("keyboard").unwrap().vendor = Some(42);
+    runtime.post(0.0, RuntimeEvent::InputState(devices));
+    runtime.request(0.0, RuntimeRequest::SchedulerTick).unwrap();
+    assert!(
+        matches!(host.pop(), Some(HostMessage::Env(env)) if env.operations[0].value.as_deref() == Some("0/1/0"))
+    );
+    assert!(host.pop().is_none());
+    runtime.post(0.0, RuntimeEvent::InputState(BTreeMap::new()));
+    runtime.request(0.0, RuntimeRequest::SchedulerTick).unwrap();
+    assert!(
+        matches!(host.pop(), Some(HostMessage::Env(env)) if env.operations[0].value.as_deref() == Some("0/0/1"))
+    );
+    assert!(
+        matches!(host.pop(), Some(HostMessage::Input(update)) if update.config.device["keyboard"].is_none())
+    );
+    let layout = shojiwm_lib::keyboard_layout::KeyboardLayoutSnapshot {
+        index: 1,
+        name: "日本語".into(),
+    };
+    runtime.post(0.0, RuntimeEvent::KeyboardLayout(layout.clone()));
+    let tick = runtime.request(0.0, RuntimeRequest::SchedulerTick).unwrap();
+    assert!(
+        matches!(tick, RuntimeReply::SchedulerTick(result) if result.actions.len() == 1 && result.actions[0].action == WaylandWindowAction::Focus)
+    );
+    assert!(
+        matches!(host.pop(), Some(HostMessage::Env(env)) if env.operations[0].value.as_deref() == Some("1/日本語"))
+    );
+    runtime.post(0.0, RuntimeEvent::KeyboardLayout(layout));
+    runtime.request(0.0, RuntimeRequest::SchedulerTick).unwrap();
+    assert!(host.pop().is_none());
     let reply = runtime
         .request(
             0.0,

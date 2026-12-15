@@ -14,7 +14,7 @@
 初回起動の `preload()` は同期処理です。managed configuration の初期化・検証・切り替えも
 反映時点の同期処理ですが、reload の C# コンパイルは compositor thread で実行しません。
 
-## Native transport ABI v10
+## Native transport ABI v11
 
 Rust ↔ .NET の実行時通信は、操作別 `SWM*` unmanaged export に移行しました。
 JSON invoke、requestId、ExternalRuntimeRequest/Response は廃止しています。
@@ -113,7 +113,8 @@ native response allocation が一回であることは回帰テストでも検�
 | key | 一部（世代単位の登録・置換・削除、press / release、ホイール、呼び出し） | 実行中の再登録とリアクティブ更新 |
 | process / env | 一部（once、service、spawn、共通・個別の環境変数） | 実セッションでの再起動ポリシー検証 |
 | workspace | 対応（グループ設定、Activate 通知、再設定、ウィンドウ操作） | 実セッションでの切り替え確認 |
-| output / input | 一部（RenderContext のスナップショット） | 設定反映、追加・削除・変更通知、キーボード配列変更 |
+| input | 対応（共通・機器別設定、追加・変更・削除通知、配列変更） | 実機での入力確認 |
+| output | 一部（RenderContext のスナップショット） | 設定反映、追加・削除・変更通知 |
 | cursor / pointer | 未対応 | 設定、移動・スワイプの同期処理と非同期応答、購読解除 |
 | window.composition | 一部（WindowBorder、Box、Label、Button、Image、ClientWindow） | AppIcon、ManagedWindow、ShaderEffect、FontWeight、動的な子要素 |
 | window.decoration / event | 一部（評価、プレビュー、クリック、終了通知） | 装飾方針、open、initial configure、first commit、focus、start close |
@@ -204,3 +205,26 @@ config.Workspace.Activated += request => {
 ABI v10 の `SWMWorkspaceActivate` はリスナーの有無とウィンドウ操作を返します。
 グループの変更は `RuntimeHost` に送ります。reload 後に登録がなくなると
 空のグループ一覧を送り、旧世代のリスナーを解放します。
+
+## 入力デバイス
+
+`Configure` で入力設定を登録します。キーは `config.Input.Current` のデバイス ID です。
+
+```csharp
+config.Input.Configure(devices => new() {
+    Global = new() {
+        Keyboard = new() { Layout = "jp", RepeatRate = 30, RepeatDelay = 300 },
+        Touchpad = new() { TapToClick = true }
+    },
+    Device = new() {
+        ["keyboard"] = devices.ContainsKey("keyboard") ? new() { Keyboard = new() { Layout = "us" } } : null
+    }
+});
+config.Input.Changed += change => Console.WriteLine(change.Added.Count);
+config.Input.LayoutChanged += layout => Console.WriteLine(layout.Name);
+```
+
+ABI v11 から、初期化と reload 候補の検証時に最新の接続情報を渡します。
+実行中の変更は次の要求または scheduler tick でまとめて処理します。
+`Changed` の `Added`、`Changed`、`Removed` は ID ごとの辞書です。
+設定結果が変わらない場合は再送を省き、`Reconfigure()` で明示的に再送できます。

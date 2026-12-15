@@ -59,6 +59,9 @@ pub struct DotNetRuntime {
     preparation: Option<ReloadJob>,
     enabled: bool,
     stopped: bool,
+    devices_dirty: bool,
+    device_actions: Vec<shojiwm_lib::ssd::RuntimeWindowAction>,
+    layout: Option<shojiwm_lib::keyboard_layout::KeyboardLayoutSnapshot>,
     displays: std::collections::BTreeMap<String, shojiwm_lib::ssd::WaylandOutputSnapshot>,
     inputs:
         std::collections::BTreeMap<String, shojiwm_lib::runtime_input::RuntimeInputDeviceSnapshot>,
@@ -76,6 +79,9 @@ impl DotNetRuntime {
             preparation: None,
             enabled: false,
             stopped: false,
+            devices_dirty: false,
+            device_actions: Vec::new(),
+            layout: None,
             displays: Default::default(),
             inputs: Default::default(),
         }
@@ -140,6 +146,7 @@ impl DotNetRuntime {
                 .with_host(self.context.host.clone());
         evaluator.preload()?;
         evaluator.set_display_state(self.displays.clone());
+        evaluator.set_keyboard_layout(self.layout.clone());
         evaluator.set_input_state(self.inputs.clone());
         self.evaluator = Some(evaluator);
         Ok(())
@@ -319,6 +326,7 @@ impl ConfigRuntime for DotNetRuntime {
         if !self.enabled {
             self.evaluator()?.lifecycle_enable("initial")?;
             self.enabled = true;
+            self.devices_dirty = false;
         }
         self.ensure_running()
     }
@@ -388,6 +396,8 @@ impl ConfigRuntime for DotNetRuntime {
         }
         next.activate_prepared()?;
         self.evaluator = Some(next);
+        self.devices_dirty = false;
+        self.device_actions.clear();
         self.enabled = true;
         // The compositor invalidates its caches after this returns success.
         Ok(())
@@ -400,7 +410,18 @@ impl ConfigRuntime for DotNetRuntime {
     ) -> Result<RuntimeReply, RuntimeError> {
         self.ensure_running()?;
         let now = now_ms as u64;
-        Ok(match request {
+        // As with the TS runtime, post() only records the latest snapshots.
+        // Flush them before dispatch, including on an otherwise idle scheduler tick.
+        if self.enabled && self.devices_dirty {
+            self.devices_dirty = false;
+            let actions = self.evaluator()?.sync_devices(now)?;
+            self.device_actions.extend(actions);
+        }
+        let preview = matches!(
+            request,
+            RuntimeRequest::Decoration(DecorationRequest::Evaluate { preview: true, .. })
+        );
+        let mut reply = match request {
             RuntimeRequest::Decoration(DecorationRequest::Evaluate { window, preview }) => {
                 let evaluator = self.evaluator()?;
                 let result = if preview {
@@ -435,10 +456,27 @@ impl ConfigRuntime for DotNetRuntime {
             RuntimeRequest::Input(InputRequest::KeyBinding { binding_id }) => {
                 RuntimeReply::KeyBinding(self.evaluator()?.invoke_key_binding(binding_id)?)
             }
+            RuntimeRequest::SchedulerTick if !self.device_actions.is_empty() => {
+                RuntimeReply::SchedulerTick(Default::default())
+            }
             // Old .NET implementation used DecorationEvaluator's defaults here.
             // Generic upstream fallback preserves those semantics.
             _ => RuntimeReply::Unhandled,
-        })
+        };
+        if !self.device_actions.is_empty() && !preview {
+            let target = match &mut reply {
+                RuntimeReply::Evaluation(result) => Some(&mut result.actions),
+                RuntimeReply::CachedEvaluation(result) => Some(&mut result.actions),
+                RuntimeReply::Handler(result) => Some(&mut result.actions),
+                RuntimeReply::KeyBinding(result) => Some(&mut result.actions),
+                RuntimeReply::SchedulerTick(result) => Some(&mut result.actions),
+                _ => None,
+            };
+            if let Some(actions) = target {
+                actions.splice(..0, self.device_actions.drain(..));
+            }
+        }
+        Ok(reply)
     }
 
     fn post(&mut self, _now_ms: f64, event: RuntimeEvent) {
@@ -454,13 +492,20 @@ impl ConfigRuntime for DotNetRuntime {
                     evaluator.set_display_state(self.displays.clone());
                 }
             }
-            RuntimeEvent::InputState(state) => {
+            RuntimeEvent::InputState(state) if state != self.inputs => {
+                self.devices_dirty = true;
                 self.inputs = state;
                 if let Some(evaluator) = &self.evaluator {
                     evaluator.set_input_state(self.inputs.clone());
                 }
             }
-            // No keyboard-layout or async pointer/gesture API in old .NET.
+            RuntimeEvent::KeyboardLayout(layout) if self.layout.as_ref() != Some(&layout) => {
+                self.devices_dirty = true;
+                self.layout = Some(layout);
+                if let Some(evaluator) = &self.evaluator {
+                    evaluator.set_keyboard_layout(self.layout.clone());
+                }
+            }
             _ => {}
         }
     }
@@ -477,6 +522,8 @@ impl ConfigRuntime for DotNetRuntime {
         self.enabled = false;
         self.displays.clear();
         self.inputs.clear();
+        self.layout = None;
+        self.device_actions.clear();
     }
 }
 

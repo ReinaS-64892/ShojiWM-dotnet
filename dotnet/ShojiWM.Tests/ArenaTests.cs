@@ -39,6 +39,7 @@ internal static unsafe class ArenaTests
         Check(sizeof(ResultArena) == 16 && sizeof(ArenaString) == 16);
         Check(Alignment<ResultArena>() == 8 && Alignment<ArenaString>() == 8);
         Check(Alignment<SwmEvaluateResult>() == 8 && Alignment<EvaluateResult>() == 8);
+        Check(sizeof(SwmDeviceStateInput) == 48 && Marshal.OffsetOf<SwmDeviceStateInput>(nameof(SwmDeviceStateInput.Layout)) == 40);
         Check(sizeof(SwmWorkspaceActivateInput) == 24 && Alignment<SwmWorkspaceActivateInput>() == 8);
         Check(sizeof(SwmEvaluateInput) == 56 && Alignment<SwmEvaluateInput>() == 8);
         Check(sizeof(SwmEvaluatePreviewInput) == 56 && sizeof(SwmEvaluateCandidatePreviewInput) == 56);

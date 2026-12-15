@@ -18,12 +18,13 @@ internal static class BindingGenerator
         "ShojiWM/src/shojiwm_lib/src/runtime_key_binding.rs",
         "ShojiWM/src/shojiwm_lib/src/activation_environment.rs",
         "ShojiWM/src/shojiwm_lib/src/runtime_workspace.rs",
+        "ShojiWM/src/shojiwm_lib/src/keyboard_layout.rs",
     ];
 
     internal const string Output = "dotnet/ShojiWM/Generated/Protocol.g.cs";
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private static readonly string[] RootTypes =
-        ["WaylandWindowSnapshot", "WaylandOutputSnapshot", "RuntimeInputDeviceSnapshot", "WireDecorationNode", "RuntimeWindowAction", "RuntimeDebugConfigUpdate", "RuntimeKeyBindingConfigUpdate", "RuntimeEnvUpdates", "RuntimeWorkspaceConfigUpdate", "RuntimeWorkspaceActivateRequestSnapshot", "WireRuntimeHandler", "WireWindowAction"];
+        ["WaylandWindowSnapshot", "WaylandOutputSnapshot", "RuntimeInputDeviceSnapshot", "RuntimeInputConfig", "KeyboardLayoutSnapshot", "WireDecorationNode", "RuntimeWindowAction", "RuntimeDebugConfigUpdate", "RuntimeKeyBindingConfigUpdate", "RuntimeEnvUpdates", "RuntimeWorkspaceConfigUpdate", "RuntimeWorkspaceActivateRequestSnapshot", "WireRuntimeHandler", "WireWindowAction"];
     private static readonly Dictionary<string, string> Custom = new(StringComparer.Ordinal)
     {
         ["WireDecorationChild"] = "WireDecorationNode", // MVP: node children only
@@ -180,7 +181,11 @@ internal static class BindingGenerator
             }
             else
             {
-                lines.AddRange([$"public class {name}", "{"]);
+                // These immutable leaf models are compared when devices change.
+                string declaration = name is "RuntimeInputDeviceSnapshot" or "RuntimeInputDeviceKindSnapshot"
+                    or "KeyboardLayoutSnapshot" or "RuntimeInputDeviceConfig" or "RuntimeKeyboardInputConfig"
+                    or "RuntimePointerInputConfig" or "RuntimeTouchpadInputConfig" ? "record" : "class";
+                lines.AddRange([$"public {declaration} {name}", "{"]);
                 foreach (string item in SplitTop(model.Body))
                 {
                     string raw = Regex.Replace(item, @"#\[[^\]]*\]", "").Trim();

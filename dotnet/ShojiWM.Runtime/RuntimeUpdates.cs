@@ -7,6 +7,7 @@ internal sealed class WireUpdates
 {
     public List<WireProcessLaunch> Processes { get; init; } = [];
     public RuntimeWorkspaceConfigUpdate? Workspace { get; set; }
+    public WireInputSettings? Input { get; set; }
     public RuntimeEnvUpdates? Env { get; set; }
 }
 
@@ -69,6 +70,12 @@ internal sealed class RuntimeUpdates : IRuntimeEnvironment
         names.Sort(StringComparer.Ordinal);
     }
 
+    internal void SetInput(WireInputSettings input)
+    {
+        CheckActive();
+        (pending ??= new()).Input = input;
+    }
+
     internal void SetWorkspace(RuntimeWorkspaceConfigUpdate workspace)
     {
         CheckActive();
@@ -81,13 +88,14 @@ internal sealed class RuntimeUpdates : IRuntimeEnvironment
         (pending ??= new()).Processes.Add(WireProcessLaunch.From(spec));
     }
 
-    internal Scope Begin() => new(this);
+    internal Scope Begin(WireUpdates? initial = null) => new(this, initial);
     internal readonly struct Scope : IDisposable
     {
         private readonly RuntimeUpdates owner;
-        internal Scope(RuntimeUpdates owner)
+        internal Scope(RuntimeUpdates owner, WireUpdates? initial)
         {
             this.owner = owner;
+            owner.pending = initial;
             owner.active = true;
         }
         internal WireUpdates? Complete()

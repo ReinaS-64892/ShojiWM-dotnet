@@ -28,7 +28,7 @@ public sealed class ConfigurationHost : IDisposable
         return CandidateSession.EvaluateCandidatePreview(request);
     }
     public HandlerInvocationResult InvokeHandler(InvokeHandlerRequest request) => CurrentSession.InvokeHandler(request);
-    internal ConfigurationSnapshot ReadConfiguration() => (candidate?.Session ?? CurrentSession).ReadConfiguration();
+    internal ConfigurationSnapshot ReadConfiguration(DeviceStateRequest request) => (candidate?.Session ?? CurrentSession).ReadConfiguration(request);
     internal KeyBindingResult InvokeKeyBinding(InvokeKeyBindingRequest request) => CurrentSession.InvokeKeyBinding(request);
     public void WindowClosed(WindowClosedRequest request) => CurrentSession.WindowClosed(request);
     public LifecycleEnableResult LifecycleEnable(LifecycleEnableRequest request) => CurrentSession.LifecycleEnable(request);

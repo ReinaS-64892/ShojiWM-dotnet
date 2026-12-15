@@ -61,6 +61,12 @@ pub struct SwmEvaluateCachedInput {
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct SwmDeviceStateInput {
+    pub context: SwmEvaluationContext,
+    pub layout: *const AbiKeyboardLayoutSnapshot,
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct SwmWorkspaceActivateInput {
     pub event: AbiRuntimeWorkspaceActivateRequestSnapshot,
 }
@@ -215,7 +221,16 @@ fn failure(status: i32, message: String) -> Result<Reader, BridgeError> {
         ))),
     }
 }
+pub struct WireDeviceSetting {
+    pub key: String,
+    pub value: Option<shojiwm_lib::runtime_input::RuntimeInputDeviceConfig>,
+}
+pub struct WireInputSettings {
+    pub global: Option<shojiwm_lib::runtime_input::RuntimeInputDeviceConfig>,
+    pub devices: Vec<WireDeviceSetting>,
+}
 pub struct WireUpdates {
+    pub input: Option<WireInputSettings>,
     pub workspace: Option<shojiwm_lib::runtime_workspace::RuntimeWorkspaceConfigUpdate>,
     pub processes: Vec<processes::WireProcessLaunch>,
     pub env: Option<RuntimeEnvUpdates>,
@@ -236,6 +251,18 @@ impl ConfigUpdates {
             env: updates.env,
             delta: RuntimeConfigDelta {
                 workspace_config: updates.workspace,
+                input_config: updates.input.map(|input| {
+                    shojiwm_lib::runtime_input::RuntimeInputConfigUpdate {
+                        config: shojiwm_lib::runtime_input::RuntimeInputConfig {
+                            global: input.global,
+                            device: input
+                                .devices
+                                .into_iter()
+                                .map(|entry| (entry.key, entry.value))
+                                .collect(),
+                        },
+                    }
+                }),
                 process_actions: updates
                     .processes
                     .into_iter()
@@ -468,6 +495,21 @@ impl EvaluateCachedRequest {
         })
     }
 }
+pub struct DeviceStateRequest {
+    pub context: EvaluationContext,
+    pub layout: Option<shojiwm_lib::keyboard_layout::KeyboardLayoutSnapshot>,
+}
+impl DeviceStateRequest {
+    pub fn borrowed(&self) -> Result<(Writer, SwmDeviceStateInput), String> {
+        borrowed(|w| {
+            Ok(SwmDeviceStateInput {
+                context: self.context.encode(w)?,
+                layout: w.optional(self.layout.as_ref(), encode_KeyboardLayoutSnapshot)?,
+            })
+        })
+    }
+}
+
 pub struct WorkspaceActivateRequest(
     pub shojiwm_lib::runtime_workspace::RuntimeWorkspaceActivateRequestSnapshot,
 );
@@ -588,6 +630,8 @@ mod tests {
         assert_eq!(size_of::<SwmEvaluateCandidatePreviewInput>(), 56);
         assert_eq!(size_of::<SwmEvaluateCachedInput>(), 64);
         assert_eq!(offset_of!(SwmEvaluateCachedInput, context), 24);
+        assert_eq!(size_of::<SwmDeviceStateInput>(), 48);
+        assert_eq!(offset_of!(SwmDeviceStateInput, layout), 40);
         assert_eq!(size_of::<SwmWorkspaceActivateInput>(), 24);
         assert_eq!(align_of::<SwmWorkspaceActivateInput>(), 8);
         assert_eq!(size_of::<SwmInvokeHandlerInput>(), 72);

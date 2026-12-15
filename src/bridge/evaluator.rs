@@ -10,9 +10,9 @@ use std::{
 use super::{
     host::InProcessDotNetHost,
     native::{
-        BridgeError, ConfigUpdates, EvaluateCachedRequest, EvaluateCandidatePreviewRequest,
-        EvaluatePreviewRequest, EvaluateRequest, EvaluationContext, EvaluationResponse,
-        InvokeHandlerRequest, WorkspaceActivateRequest,
+        BridgeError, ConfigUpdates, DeviceStateRequest, EvaluateCachedRequest,
+        EvaluateCandidatePreviewRequest, EvaluatePreviewRequest, EvaluateRequest,
+        EvaluationContext, EvaluationResponse, InvokeHandlerRequest, WorkspaceActivateRequest,
     },
 };
 use shojiwm_lib::runtime_api::{HostMessage, RuntimeHost};
@@ -70,6 +70,8 @@ impl Drop for PendingAssembly {
 #[derive(Debug, Default)]
 struct RuntimeState {
     has_workspace_config: bool,
+    has_input_config: bool,
+    layout: Option<shojiwm_lib::keyboard_layout::KeyboardLayoutSnapshot>,
     host: Option<InProcessDotNetHost>,
     failure: Option<String>,
     displays: BTreeMap<String, WaylandOutputSnapshot>,
@@ -167,6 +169,11 @@ impl DotNetDecorationEvaluator {
                 updates.delta.workspace_config = Some(Default::default());
             }
             state.has_workspace_config = has_workspace_config;
+            let has_input_config = updates.delta.input_config.is_some();
+            if state.has_input_config && !has_input_config {
+                updates.delta.input_config = Some(Default::default());
+            }
+            state.has_input_config = has_input_config;
             self.publish(*updates);
             state.windows.clear();
             pending.completed.store(true, Ordering::Release);
@@ -210,6 +217,29 @@ impl DotNetDecorationEvaluator {
         if let Ok(mut state) = self.state.lock() {
             state.displays = displays;
         }
+    }
+
+    pub fn set_keyboard_layout(
+        &self,
+        layout: Option<shojiwm_lib::keyboard_layout::KeyboardLayoutSnapshot>,
+    ) {
+        if let Ok(mut state) = self.state.lock() {
+            state.layout = layout;
+        }
+    }
+
+    pub fn sync_devices(
+        &self,
+        now: u64,
+    ) -> Result<Vec<shojiwm_lib::ssd::RuntimeWindowAction>, DecorationEvaluationError> {
+        let mut state = self.lock()?;
+        let request = DeviceStateRequest {
+            context: Self::context(&state, now),
+            layout: state.layout.clone(),
+        };
+        let response = self.use_host(&mut state, |host| host.device_state(request))?;
+        self.publish_callback(response.updates)?;
+        Ok(response.actions)
     }
 
     pub fn set_input_state(&self, inputs: BTreeMap<String, RuntimeInputDeviceSnapshot>) {
@@ -265,7 +295,11 @@ impl DotNetDecorationEvaluator {
         &self,
         state: &mut RuntimeState,
     ) -> Result<Box<ConfigUpdates>, DecorationEvaluationError> {
-        let mut updates = self.use_host(state, |host| host.read_configuration())?;
+        let request = DeviceStateRequest {
+            context: Self::context(state, 0),
+            layout: state.layout.clone(),
+        };
+        let mut updates = self.use_host(state, |host| host.read_configuration(request))?;
         let delta = &mut updates.delta;
         if let Some(config) = &mut delta.process_config {
             for entry in &mut config.entries {
@@ -363,6 +397,7 @@ impl DotNetDecorationEvaluator {
         let mut updates = self.read_configuration(&mut state)?;
         updates.delta.debug_config = response.debug_config;
         state.has_workspace_config = updates.delta.workspace_config.is_some();
+        state.has_input_config = updates.delta.input_config.is_some();
         self.publish(*updates);
         Ok(DecorationHandlerInvocation {
             actions: response.actions,

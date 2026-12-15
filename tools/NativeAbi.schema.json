@@ -1057,6 +1057,11 @@
           "name": "Workspace",
           "rust": "workspace",
           "type": "RuntimeWorkspaceConfigUpdate?"
+        },
+        {
+          "name": "Input",
+          "rust": "input",
+          "type": "WireInputSettings?"
         }
       ]
     },
@@ -1141,6 +1146,218 @@
           "name": "GroupId",
           "rust": "group_id",
           "type": "string?"
+        }
+      ]
+    },
+    {
+      "name": "RuntimeInputDeviceConfig",
+      "semantic": "shojiwm_lib::runtime_input::RuntimeInputDeviceConfig",
+      "fields": [
+        {
+          "name": "Keyboard",
+          "rust": "keyboard",
+          "type": "RuntimeKeyboardInputConfig?"
+        },
+        {
+          "name": "Pointer",
+          "rust": "pointer",
+          "type": "RuntimePointerInputConfig?"
+        },
+        {
+          "name": "Touchpad",
+          "rust": "touchpad",
+          "type": "RuntimeTouchpadInputConfig?"
+        }
+      ]
+    },
+    {
+      "name": "RuntimeKeyboardInputConfig",
+      "semantic": "shojiwm_lib::runtime_input::RuntimeKeyboardInputConfig",
+      "fields": [
+        {
+          "name": "RepeatRate",
+          "rust": "repeat_rate",
+          "type": "int?"
+        },
+        {
+          "name": "RepeatDelay",
+          "rust": "repeat_delay",
+          "type": "int?"
+        },
+        {
+          "name": "Rules",
+          "rust": "rules",
+          "type": "string?"
+        },
+        {
+          "name": "Model",
+          "rust": "model",
+          "type": "string?"
+        },
+        {
+          "name": "Layout",
+          "rust": "layout",
+          "type": "string?"
+        },
+        {
+          "name": "Variant",
+          "rust": "variant",
+          "type": "string?"
+        },
+        {
+          "name": "Options",
+          "rust": "options",
+          "type": "string?"
+        }
+      ]
+    },
+    {
+      "name": "RuntimePointerInputConfig",
+      "semantic": "shojiwm_lib::runtime_input::RuntimePointerInputConfig",
+      "fields": [
+        {
+          "name": "PointerAccel",
+          "rust": "pointer_accel",
+          "type": "double?"
+        },
+        {
+          "name": "AccelProfile",
+          "rust": "accel_profile",
+          "type": "RuntimeInputAccelProfile?"
+        },
+        {
+          "name": "MotionSpace",
+          "rust": "motion_space",
+          "type": "RuntimeInputMotionSpace?"
+        },
+        {
+          "name": "LeftHanded",
+          "rust": "left_handed",
+          "type": "bool?"
+        },
+        {
+          "name": "NaturalScroll",
+          "rust": "natural_scroll",
+          "type": "bool?"
+        },
+        {
+          "name": "MiddleEmulation",
+          "rust": "middle_emulation",
+          "type": "bool?"
+        }
+      ]
+    },
+    {
+      "name": "RuntimeTouchpadInputConfig",
+      "semantic": "shojiwm_lib::runtime_input::RuntimeTouchpadInputConfig",
+      "fields": [
+        {
+          "name": "PointerAccel",
+          "rust": "pointer_accel",
+          "type": "double?"
+        },
+        {
+          "name": "AccelProfile",
+          "rust": "accel_profile",
+          "type": "RuntimeInputAccelProfile?"
+        },
+        {
+          "name": "MotionSpace",
+          "rust": "motion_space",
+          "type": "RuntimeInputMotionSpace?"
+        },
+        {
+          "name": "LeftHanded",
+          "rust": "left_handed",
+          "type": "bool?"
+        },
+        {
+          "name": "NaturalScroll",
+          "rust": "natural_scroll",
+          "type": "bool?"
+        },
+        {
+          "name": "MiddleEmulation",
+          "rust": "middle_emulation",
+          "type": "bool?"
+        },
+        {
+          "name": "TapToClick",
+          "rust": "tap_to_click",
+          "type": "bool?"
+        },
+        {
+          "name": "TapButtonMap",
+          "rust": "tap_button_map",
+          "type": "RuntimeInputTapButtonMap?"
+        },
+        {
+          "name": "ClickMethod",
+          "rust": "click_method",
+          "type": "RuntimeInputClickMethod?"
+        },
+        {
+          "name": "ScrollMethod",
+          "rust": "scroll_method",
+          "type": "RuntimeInputScrollMethod?"
+        },
+        {
+          "name": "ScrollFactor",
+          "rust": "scroll_factor",
+          "type": "double?"
+        },
+        {
+          "name": "DisableWhileTyping",
+          "rust": "disable_while_typing",
+          "type": "bool?"
+        }
+      ]
+    },
+    {
+      "name": "KeyboardLayoutSnapshot",
+      "semantic": "shojiwm_lib::keyboard_layout::KeyboardLayoutSnapshot",
+      "fields": [
+        {
+          "name": "Index",
+          "rust": "index",
+          "type": "uint"
+        },
+        {
+          "name": "Name",
+          "rust": "name",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "WireDeviceSetting",
+      "semantic": "super::native::WireDeviceSetting",
+      "fields": [
+        {
+          "name": "Key",
+          "rust": "key",
+          "type": "string"
+        },
+        {
+          "name": "Value",
+          "rust": "value",
+          "type": "RuntimeInputDeviceConfig?"
+        }
+      ]
+    },
+    {
+      "name": "WireInputSettings",
+      "semantic": "super::native::WireInputSettings",
+      "fields": [
+        {
+          "name": "Global",
+          "rust": "global",
+          "type": "RuntimeInputDeviceConfig?"
+        },
+        {
+          "name": "Devices",
+          "rust": "devices",
+          "type": "List<WireDeviceSetting>"
         }
       ]
     }
@@ -1247,6 +1464,48 @@
       "values": [
         "KeepIfUnchanged",
         "AlwaysRestart"
+      ]
+    },
+    {
+      "name": "RuntimeInputAccelProfile",
+      "semantic": "shojiwm_lib::runtime_input::RuntimeInputAccelProfile",
+      "values": [
+        "Adaptive",
+        "Flat"
+      ]
+    },
+    {
+      "name": "RuntimeInputMotionSpace",
+      "semantic": "shojiwm_lib::runtime_input::RuntimeInputMotionSpace",
+      "values": [
+        "Logical",
+        "Physical"
+      ]
+    },
+    {
+      "name": "RuntimeInputClickMethod",
+      "semantic": "shojiwm_lib::runtime_input::RuntimeInputClickMethod",
+      "values": [
+        "ButtonAreas",
+        "Clickfinger"
+      ]
+    },
+    {
+      "name": "RuntimeInputScrollMethod",
+      "semantic": "shojiwm_lib::runtime_input::RuntimeInputScrollMethod",
+      "values": [
+        "None",
+        "TwoFinger",
+        "Edge",
+        "OnButtonDown"
+      ]
+    },
+    {
+      "name": "RuntimeInputTapButtonMap",
+      "semantic": "shojiwm_lib::runtime_input::RuntimeInputTapButtonMap",
+      "values": [
+        "LeftRightMiddle",
+        "LeftMiddleRight"
       ]
     }
   ]

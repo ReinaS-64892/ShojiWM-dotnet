@@ -87,7 +87,23 @@ public sealed class RuntimeSession : IDisposable
             return new(false, null, []);
         } finally { actions.Clear(); }
     }
-    internal ConfigurationSnapshot ReadConfiguration() => new(registrations.Snapshot(), registrations.Registry.Entries, startup);
+    internal ConfigurationSnapshot ReadConfiguration(DeviceStateRequest request)
+    {
+        using var changes = registrations.Updates.Begin(startup);
+        registrations.Inputs.Sync(request);
+        return new(registrations.Snapshot(), registrations.Registry.Entries, changes.Complete());
+    }
+
+    internal HandlerInvocationResult DeviceState(DeviceStateRequest request)
+    {
+        using var changes = registrations.Updates.Begin();
+        actions.Clear();
+        try {
+            registrations.Inputs.Sync(request);
+            return new(true, null, [.. actions]) { Updates = changes.Complete() };
+        } finally { actions.Clear(); }
+    }
+
     internal HandlerInvocationResult WorkspaceActivate(WorkspaceActivateRequest request)
     {
         RequireConfig();
