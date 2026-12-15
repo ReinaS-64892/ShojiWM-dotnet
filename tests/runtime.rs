@@ -183,6 +183,18 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
     let tree = evaluate(runtime.as_mut(), &window);
     assert_eq!(label(&tree), Some("initial"));
     let old_handler = handler(&tree).unwrap().to_string();
+    let mut rejected = window.clone();
+    rejected.title = "reject-native-render".into();
+    let failure = runtime.request(
+        1234.5,
+        RuntimeRequest::Decoration(DecorationRequest::Evaluate {
+            window: &rejected,
+            preview: false,
+        }),
+    );
+    assert!(matches!(failure, Err(error) if error.to_string().contains("FontWeight")));
+    // The visible button must still close the window, even though the rejected
+    // tree reused its ID for a focus callback.
     let reply = runtime
         .request(1235.0, request_handler(&old_handler))
         .unwrap();

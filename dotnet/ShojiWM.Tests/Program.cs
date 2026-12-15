@@ -106,6 +106,31 @@ Test("preview delegates do not replace live delegates; removed handlers are rele
     Check(session.InvokeHandler(Invoke(handler)).Invoked == false);
 });
 
+Test("rejected native renders preserve the visible callback and cached snapshot", () =>
+{
+    var config = new RejectedRenderConfig();
+    using var session = new RuntimeSession(config);
+    var id = session.Evaluate(Evaluate()).Node.Children[0].Props.OnClick!.Handler!.Id;
+    var changed = Parse<WaylandWindowSnapshot>(Json(snapshot).Replace("Kitty", "Changed"));
+    Check(changed.Title != snapshot.Title);
+    config.Reject = true;
+    Check(Failure(() => session.Publish(snapshot.Id, Evaluate(changed),
+        static (s, r) => AbiConvert.WriteEvaluate(s.Evaluate(r)))).Contains("FontWeight"));
+    Check(Failure(() => session.Publish(snapshot.Id, new EvaluateCachedRequest(null, snapshot.Id, context),
+        static (s, r) => AbiConvert.WriteEvaluate(s.EvaluateCached(r)))).Contains("FontWeight"));
+    Check(config.LastTitle == snapshot.Title);
+    Check(Failure(() => session.Publish(snapshot.Id, Invoke(id),
+        static (s, r) => AbiConvert.WriteInvokeHandler(s.InvokeHandler(r)))).Contains("FontWeight"));
+    config.Reject = false;
+    Check(session.InvokeHandler(Invoke(id)).Invoked);
+    Check(config.Clicks.SequenceEqual([false, false]));
+    session.WindowClosed(new(snapshot.Id));
+    config.Reject = true;
+    Check(Failure(() => session.Publish(snapshot.Id, Evaluate(),
+        static (s, r) => AbiConvert.WriteEvaluate(s.Evaluate(r)))).Contains("FontWeight"));
+    Check(Failure(() => session.EvaluateCached(new(null, snapshot.Id, context))).Contains("known windowId"));
+});
+
 Test("handler IDs cannot invoke another window's delegate", () =>
 {
     using var session = new RuntimeSession(new ExampleConfig());
@@ -279,6 +304,25 @@ sealed class HandlerConfig : IWindowConfig
             Children = ShowButton
                 ? [new ClientWindow(), new Button { OnClick = () => { if (context.IsPreview) PreviewClicks++; else LiveClicks++; } }]
                 : [new ClientWindow()],
+        };
+    }
+}
+
+sealed class RejectedRenderConfig : IWindowConfig
+{
+    public bool Reject { get; set; }
+    public string? LastTitle { get; private set; }
+    public List<bool> Clicks { get; } = [];
+    public CompositionNode RenderWindow(WaylandWindow window, RenderContext context)
+    {
+        LastTitle = window.Title;
+        var rejected = Reject;
+        return new WindowBorder
+        {
+            Children = [new Button {
+                OnClick = () => Clicks.Add(rejected),
+                Style = new() { FontWeight = rejected ? JsonSerializer.SerializeToElement(700) : null }
+            }, new ClientWindow()],
         };
     }
 }

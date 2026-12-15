@@ -111,7 +111,12 @@ internal static class NativeOperationGenerator
                 entry.AppendLine($"            failureStatus = NativeFailureStatus.InvalidArgument;\n            var request = AbiConvert.Read{request.Name}(input);");
             entry.AppendLine("            failureStatus = NativeFailureStatus.SemanticError;");
             string call = $"current.{operation.Name}({(operation.Input is null ? "" : "request")})";
-            if (operation.Result is {} value) entry.AppendLine($"            return AbiConvert.Write{value.Name}({call});");
+            if (operation.Name is "Evaluate" or "EvaluateCached" or "InvokeHandler")
+            {
+                string id = operation.Name == "Evaluate" ? "request.Snapshot.Id" : "request.WindowId";
+                entry.AppendLine($"            return current.CurrentSession.Publish({id}, request, static (session, input) => AbiConvert.Write{operation.Result!.Name}(session.{operation.Name}(input)));");
+            }
+            else if (operation.Result is {} value) entry.AppendLine($"            return AbiConvert.Write{value.Name}({call});");
             else entry.AppendLine($"            {call};\n            return AbiConvert.WriteAck();");
             entry.AppendLine($"        }}\n        catch (Exception error) {{ return AbiConvert.Failure{failure}(error, failureStatus); }}\n        finally {{ Exit(); }}\n    }}\n");
         }

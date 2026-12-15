@@ -16,7 +16,7 @@ public sealed class ConfigurationHost : IDisposable
 
     public ConfigurationHost(string configPath) => current = ConfigurationGeneration.Load(configPath, retired);
 
-    private RuntimeSession CurrentSession => current?.Session ?? throw new ObjectDisposedException(nameof(ConfigurationHost));
+    internal RuntimeSession CurrentSession => current?.Session ?? throw new ObjectDisposedException(nameof(ConfigurationHost));
     private RuntimeSession CandidateSession => candidate?.Session ?? throw new ConfigurationException("reload", "no prepared assembly");
 
     public EvaluationResult Evaluate(EvaluateRequest request) => CurrentSession.Evaluate(request);

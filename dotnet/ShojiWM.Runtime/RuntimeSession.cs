@@ -17,6 +17,21 @@ public sealed class RuntimeSession : IDisposable
 
     private IWindowConfig RequireConfig() => config ?? throw new ObjectDisposedException(nameof(RuntimeSession));
 
+    // A live render replaces one immutable window entry. The host serializes
+    // calls, so restoring that entry also restores the previously visible
+    // callbacks if result construction or native encoding fails.
+    internal TResult Publish<TRequest, TResult>(string windowId, TRequest request,
+        Func<RuntimeSession, TRequest, TResult> renderAndEncode)
+    {
+        windows.TryGetValue(windowId, out var previous);
+        try { return renderAndEncode(this, request); }
+        catch {
+            if (previous is null) windows.Remove(windowId);
+            else windows[windowId] = previous;
+            throw;
+        }
+    }
+
     public EvaluationResult Evaluate(EvaluateRequest request)
     {
         actions.Clear();

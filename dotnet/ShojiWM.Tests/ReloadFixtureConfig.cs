@@ -75,6 +75,11 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
         Trace("render");
         if (failure == "tree") return new WindowBorder();
         if (failure == "render") throw new InvalidOperationException("fixture render failure");
+        if (window.Title == "reject-native-render")
+            return new WindowBorder { Children = [
+                new Label { Text = "rejected", Style = new() { FontWeight = System.Text.Json.JsonSerializer.SerializeToElement(700) } },
+                new ClientWindow(), new Button { OnClick = window.Focus }
+            ] };
         var label = text == "environment" ? $"displays:{context.Displays.Count};inputs:{context.Inputs.Count}" : text;
         return new WindowBorder { Children = [new Label { Text = label }, new ClientWindow(), new Button { OnClick = () => {
             Trace("handler");
