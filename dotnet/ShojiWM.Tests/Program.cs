@@ -382,6 +382,13 @@ Test("window signal effects ignore equal icon and interaction contents and detac
     json["icon"] = System.Text.Json.Nodes.JsonNode.Parse("{\"name\":\"app\",\"bytes\":[1,2]}");
     WaylandWindowSnapshot Read() => Parse<WaylandWindowSnapshot>(json.ToJsonString());
     var live = updates.ObserveSignals(Read());
+    updates.BeginRender();
+    _ = live.Title.Value;
+    updates.EndLayerRender("panel");
+    updates.BeginRender();
+    _ = live.Title.Value;
+    _ = live.IsFocused.Value;
+    updates.EndRender("other");
     var xChanges = 0;
     updates.Effect(() => { _ = live.PositionX.Value; xChanges++; });
     var runs = 0;
@@ -409,6 +416,7 @@ Test("window signal effects ignore equal icon and interaction contents and detac
     updates.ForgetWindow(snapshot.Id);
     call.Complete();
     var graph = updates.Committed.Signals;
+    Check(graph.Reads.IsEmpty && graph.Readers.IsEmpty);
     Check(graph.Windows.IsEmpty && graph.Effects.IsEmpty && graph.Values.IsEmpty && graph.Listeners.IsEmpty);
 });
 

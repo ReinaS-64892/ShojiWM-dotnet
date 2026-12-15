@@ -46,14 +46,21 @@ internal sealed partial class RuntimeUpdates : ISignals
         {
             var keys = Local.Keys.Where(k => k.Window == id).ToArray();
             var sources = keys.Select(k => Local[k]).Concat(Windows.GetValueOrDefault(id)?.Sources ?? []).ToArray();
+            var graph = WithReads(new(id), ImmutableHashSet<object>.Empty);
             var effects = Effects;
             if (sources.Length > 0) {
+                // A panel or another window may have read this window's signals.
+                var targets = new HashSet<SignalTarget>();
+                foreach (var source in sources)
+                    if (graph.Readers.TryGetValue(source, out var readers)) targets.UnionWith(readers);
+                foreach (var target in targets)
+                    graph = graph.WithReads(target, graph.Reads[target].Except(sources));
                 foreach (var (run, inputs) in Effects) {
                     var remaining = inputs.Except(sources);
                     effects = remaining.IsEmpty ? effects.Remove(run) : effects.SetItem(run, remaining);
                 }
             }
-            return WithReads(new(id), ImmutableHashSet<object>.Empty) with {
+            return graph with {
                 Effects = effects,
                 Windows = Windows.Remove(id),
                 Local = Local.RemoveRange(keys),
