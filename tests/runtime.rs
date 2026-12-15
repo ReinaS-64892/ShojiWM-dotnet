@@ -427,8 +427,10 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
     assert!(matches!(runtime.request(2000.25, key("tap")).unwrap(),
         RuntimeReply::KeyBinding(reply) if reply.invoked && reply.dirty && reply.dirty_window_ids == ["5"] && reply.next_poll_in_ms == Some(10)));
     assert!(matches!(runtime.request(2001., cached_signal).unwrap(),
-        RuntimeReply::CachedEvaluation(reply) if reply.node_patches.len() == 1 &&
-        label(reply.node_patches[0].replacement_node().unwrap()) == Some("count=1")));
+        RuntimeReply::CachedEvaluation(reply) if reply.node_patches.len() == 2 &&
+        label(reply.node_patches[0].replacement_node().unwrap()) == Some("count=1") &&
+        label(reply.node_patches[1].replacement_node().unwrap()) == Some("count=1") &&
+        reply.node_patches[1].replacement_node().unwrap().style.opacity == Some(0.5)));
     assert!(matches!(runtime.request(2002., cached_signal).unwrap(),
         RuntimeReply::CachedEvaluation(reply) if reply.node_patches.is_empty() && reply.managed_window_only));
     assert!(
@@ -446,7 +448,9 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
         matches!(host.pop(), Some(HostMessage::Env(env)) if env.operations[0].value.as_deref() == Some("2010.25"))
     );
     assert!(matches!(runtime.request(2011., cached_signal).unwrap(),
-        RuntimeReply::CachedEvaluation(reply) if label(reply.node_patches[0].replacement_node().unwrap()) == Some("count=2")));
+        RuntimeReply::CachedEvaluation(reply) if reply.node_patches.len() == 2 &&
+        label(reply.node_patches[0].replacement_node().unwrap()) == Some("count=2") &&
+        reply.node_patches[1].replacement_node().unwrap().style.opacity == Some(1.0)));
     let rendered = || fs::read_to_string(&traces).unwrap();
     assert_eq!(rendered().matches("counter-label:").count(), 3);
     assert_eq!(rendered().matches("counter-root:").count(), 1);

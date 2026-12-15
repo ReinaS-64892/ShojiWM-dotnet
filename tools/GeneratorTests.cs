@@ -54,6 +54,14 @@ internal static class GeneratorTests
                 "JsonStringEnumMemberName(\"xdg-decoration-v1\")", "JsonPropertyName(\"switch\")" })
                 Contains(output, expected);
         });
+        Test("style signals follow the generated wire field types", () =>
+        {
+            string output = BindingGenerator.Generate(root);
+            Contains(output, "public sealed class StyleSignals");
+            Contains(output, "IReadOnlySignal<FontWeight>? FontWeight");
+            Contains(output, "IReadOnlySignal<float>? Opacity");
+            Contains(output, "Width = Width?.Value ?? defaults.Width");
+        });
         using (var fixture = new Fixture(root))
         {
             string path = Path.Combine(fixture.Root, "ShojiWM/src/shojiwm_lib/src/ssd/window_model.rs");

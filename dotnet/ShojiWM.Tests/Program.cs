@@ -347,6 +347,43 @@ Test("layer and window signals use independent IDs and roll back failed renders"
     }
 });
 
+Test("label, image and style signals resolve to stable snapshots during rendering", () =>
+{
+    var updates = new RuntimeUpdates();
+    using var call = updates.Begin();
+    var title = updates.Create("first");
+    var src = updates.Create("before.png");
+    var fit = updates.Create(ImageFit.Cover);
+    var visible = updates.Create(true);
+    var size = updates.Create<Dimension>(12);
+    var color = updates.Computed(() => visible.Value ? "#ffffff" : "#555555");
+    var composition = new Box { Children = [
+        new Label(title) { Style = new() {
+            FontSize = 18, Width = 5, Signals = new() { Width = size, Color = color },
+        } },
+        new Image(src) { FitSignal = fit },
+    ] };
+    updates.BeginRender();
+    var before = composition.ToWire((id, _) => id);
+    updates.EndRender("viewer");
+    title.Value = "after";
+    src.Value = "after.png";
+    fit.Value = ImageFit.Fill;
+    visible.Value = false;
+    size.Value = 28;
+    var after = composition.ToWire((id, _) => id);
+    var label = before.Children[0].Props;
+    Check(label.Text == "first" && label.Style.Width?.Pixels == 12 && label.Style.Color == "#ffffff");
+    Check(before.Children[1].Props is { Src: "before.png", Fit: "cover" });
+    Check(after.Children[0].Props is { Text: "after", Style: { FontSize: 18, Color: "#555555" } });
+    Check(after.Children[0].Props.Style.Width?.Pixels == 28);
+    Check(after.Children[1].Props is { Src: "after.png", Fit: "fill" });
+    Check(!Json(after).Contains("signals"));
+    Check(Failure(() => _ = new Image(src) { Src = "ambiguous" }).Contains("already bound"));
+    Check(Failure(() => _ = new Label(title) { Text = "ambiguous" }).Contains("already bound"));
+    Check(call.Complete()!.DirtyWindowIds.SequenceEqual(["viewer"]));
+});
+
 Test("reactive children retain handlers and isolate preview, failed publication and removed paths", () =>
 {
     var config = new ReactiveConfig();

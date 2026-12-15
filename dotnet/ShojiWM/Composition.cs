@@ -1,9 +1,14 @@
+using System.Diagnostics.CodeAnalysis;
 using ShojiWM.Wire;
 
 namespace ShojiWM;
 
 // Config authors use typed properties; all style fields come from serde DTOs.
-public sealed class Style : WireStyle;
+public sealed class Style : WireStyle
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public StyleSignals? Signals { get; init; }
+}
 
 /// Rebuild these children when a signal read by Render or the explicit inputs change.
 public sealed record Reactive(Func<IReadOnlyList<CompositionNode>> Render, object? Inputs = null);
@@ -56,6 +61,8 @@ public abstract class CompositionNode
         if (depth > 30) throw new InvalidOperationException("decoration tree maximum depth exceeded");
         if (!paths.Add(path)) throw new InvalidOperationException($"duplicate decoration node path: {path}");
         var props = Props(register, path);
+        if (props.Style is Style { Signals: { } signals })
+            props = props with { Style = signals.Resolve(props.Style) };
         if (OnHoverChange is not null || OnActiveChange is not null)
             props = props with {
                 OnHoverChange = StateHandler(register, path, "onHoverChange", OnHoverChange),
@@ -99,7 +106,24 @@ public sealed class Box : CompositionNode
 
 public sealed class Label : CompositionNode
 {
-    public required string Text { get; init; }
+    private readonly IReadOnlySignal<string>? textSignal;
+    public Label() { }
+
+    [SetsRequiredMembers]
+    public Label(IReadOnlySignal<string> text)
+    {
+        Text = "";
+        textSignal = text ?? throw new ArgumentNullException(nameof(text));
+    }
+
+    public required string Text
+    {
+        get => textSignal?.Value ?? field;
+        init {
+            if (textSignal is not null) throw new InvalidOperationException("Text is already bound to a signal");
+            field = value;
+        }
+    }
     protected override string Kind => "Label";
     protected override WireProps Props(Func<string, Action, string> register, string path) => new() { Id = Id, Style = Style ?? new(), Text = Text };
 }
@@ -137,13 +161,31 @@ public enum ImageFit { Contain, Cover, Fill }
 
 public sealed class Image : CompositionNode
 {
-    public required string Src { get; init; }
+    private readonly IReadOnlySignal<string>? srcSignal;
+    public Image() { }
+
+    [SetsRequiredMembers]
+    public Image(IReadOnlySignal<string> src)
+    {
+        Src = "";
+        srcSignal = src ?? throw new ArgumentNullException(nameof(src));
+    }
+
+    public required string Src
+    {
+        get => srcSignal?.Value ?? field;
+        init {
+            if (srcSignal is not null) throw new InvalidOperationException("Src is already bound to a signal");
+            field = value;
+        }
+    }
     public ImageFit Fit { get; init; } = ImageFit.Contain;
+    public IReadOnlySignal<ImageFit>? FitSignal { get; init; }
     protected override string Kind => "Image";
     protected override WireProps Props(Func<string, Action, string> register, string path) => new()
     {
         Id = Id, Style = Style ?? new(), Src = Src,
-        Fit = Fit switch {
+        Fit = (FitSignal?.Value ?? Fit) switch {
             ImageFit.Contain => "contain",
             ImageFit.Cover => "cover",
             ImageFit.Fill => "fill",

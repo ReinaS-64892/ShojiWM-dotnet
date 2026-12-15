@@ -196,6 +196,7 @@ internal static class BindingGenerator
                     or "KeyboardLayoutSnapshot" or "RuntimeInputDeviceConfig" or "RuntimeKeyboardInputConfig"
                     or "RuntimePointerInputConfig" or "RuntimeTouchpadInputConfig" ? "record" : "class";
                 lines.AddRange([$"public {declaration} {name}", "{"]);
+                var styleFields = new List<(string Type, string Name)>();
                 foreach (string item in SplitTop(model.Body))
                 {
                     string raw = Regex.Replace(item, @"#\[[^\]]*\]", "").Trim();
@@ -207,6 +208,7 @@ internal static class BindingGenerator
                     string mapped = CsType(field.Groups[2].Value);
                     if (name == "WireStyle" && fieldName == "font_weight" && mapped == "JsonElement?")
                         mapped = "FontWeight?";
+                    if (name == "WireStyle") styleFields.Add((mapped.TrimEnd('?'), Pascal(fieldName)));
                     bool useDefault = attributes.ContainsKey("default") || fieldAttributes.ContainsKey("default");
                     bool required = !mapped.EndsWith('?') && !useDefault;
                     string init = "";
@@ -220,6 +222,18 @@ internal static class BindingGenerator
                         $"    public {(required ? "required " : "")}{mapped} {Pascal(fieldName)} {{ get; init; }}{init}"]);
                 }
                 lines.Add("}");
+                if (name == "WireStyle")
+                {
+                    // Resolve while tracking render dependencies. The ABI must
+                    // never call back into a live signal during serialization.
+                    lines.AddRange(["", "public sealed class StyleSignals", "{"]);
+                    foreach (var (type, property) in styleFields)
+                        lines.Add($"    public IReadOnlySignal<{type}>? {property} {{ get; init; }}");
+                    lines.AddRange(["", "    internal WireStyle Resolve(WireStyle defaults) => new()", "    {"]);
+                    foreach (var (_, property) in styleFields)
+                        lines.Add($"        {property} = {property}?.Value ?? defaults.{property},");
+                    lines.AddRange(["    };", "}"]);
+                }
             }
             emitted[name] = string.Join('\n', lines);
         }

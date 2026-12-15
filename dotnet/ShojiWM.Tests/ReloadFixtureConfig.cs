@@ -43,6 +43,7 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
     }
 
     private IReadOnlySignal<string>? counterLabel;
+    private IReadOnlySignal<float>? counterOpacity;
     private ISignal<int>? blurRadius;
     private WaylandWindow? lastWindow;
     private IProcesses? processes;
@@ -196,6 +197,7 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
                 lastWindow?.Focus();
             });
             var count = config.Signals.Create(0);
+            counterOpacity = config.Signals.Computed(() => count.Value == 1 ? .5f : 1f);
             counterLabel = config.Signals.Computed(() => $"count={count.Value}");
             config.Key.Bind("tap", "Super", () => {
                 count.Update(value => value + 1);
@@ -388,6 +390,7 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
                     Trace("counter-client");
                     return [new ClientWindow()];
                 }) },
+                new Label(counterLabel) { Style = new() { Signals = new() { Opacity = counterOpacity } } },
             ] };
             _ = counterLabel.Peek();
         }
