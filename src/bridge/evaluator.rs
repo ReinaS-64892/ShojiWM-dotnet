@@ -386,6 +386,71 @@ impl DotNetDecorationEvaluator {
         Ok(())
     }
 
+    pub(crate) fn window_request(
+        &self,
+        request: shojiwm_lib::runtime_api::WindowRequest<'_>,
+    ) -> Result<shojiwm_lib::runtime_api::RuntimeReply, DecorationEvaluationError> {
+        use super::native::WindowEventRequest;
+        use shojiwm_lib::runtime_api::{RuntimeReply, WindowRequest};
+        use shojiwm_lib::ssd::{
+            DecorationWindowMoveInvocation, DecorationWindowResizeInvocation,
+            DecorationWindowStateRequestInvocation,
+        };
+        let mut state = self.lock()?;
+        let response = self.use_host(&mut state, |host| match request {
+            WindowRequest::Move { window_id, event } => {
+                host.window_move(WindowEventRequest(window_id.to_owned(), event.clone()))
+            }
+            WindowRequest::Resize { window_id, event } => {
+                host.window_resize(WindowEventRequest(window_id.to_owned(), event.clone()))
+            }
+            WindowRequest::Maximize { window, event } => {
+                host.window_maximize(WindowEventRequest(window.clone(), event.clone()))
+            }
+            WindowRequest::Minimize { window, event } => {
+                host.window_minimize(WindowEventRequest(window.clone(), event.clone()))
+            }
+            WindowRequest::Fullscreen { window, event } => {
+                host.window_fullscreen(WindowEventRequest(window.clone(), event.clone()))
+            }
+            WindowRequest::Activate { window, event } => {
+                host.window_activate(WindowEventRequest(window.clone(), event.clone()))
+            }
+        })?;
+        self.publish_callback(response.updates)?;
+        let invoked = response.invoked;
+        let actions = response.actions;
+        Ok(match request {
+            WindowRequest::Move { .. } => {
+                RuntimeReply::WindowMove(DecorationWindowMoveInvocation {
+                    invoked,
+                    actions,
+                    ..Default::default()
+                })
+            }
+            WindowRequest::Resize { .. } => {
+                RuntimeReply::WindowResize(DecorationWindowResizeInvocation {
+                    invoked,
+                    actions,
+                    ..Default::default()
+                })
+            }
+            WindowRequest::Maximize { window, .. }
+            | WindowRequest::Minimize { window, .. }
+            | WindowRequest::Fullscreen { window, .. }
+            | WindowRequest::Activate { window, .. } => {
+                if let Some((snapshot, _)) = state.windows.get_mut(&window.id) {
+                    snapshot.clone_from(window);
+                }
+                RuntimeReply::WindowStateRequest(DecorationWindowStateRequestInvocation {
+                    invoked,
+                    actions,
+                    ..Default::default()
+                })
+            }
+        })
+    }
+
     pub(crate) fn pointer_hook(
         &self,
         event: Hook,

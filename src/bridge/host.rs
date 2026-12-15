@@ -11,7 +11,7 @@ use std::{
     sync::{OnceLock, mpsc},
     thread::{self, JoinHandle},
 };
-const ABI_VERSION: u32 = 15;
+const ABI_VERSION: u32 = 16;
 type Initialize = extern "system" fn(ArenaString) -> SwmStatusResult;
 type Shutdown = extern "system" fn() -> SwmStatusResult;
 #[derive(Clone, Copy)]
@@ -25,6 +25,12 @@ struct DotNetExports {
         extern "system" fn(SwmEvaluateCandidatePreviewInput) -> SwmEvaluateResult,
     evaluate_cached: extern "system" fn(SwmEvaluateCachedInput) -> SwmEvaluateResult,
     invoke_handler: extern "system" fn(SwmInvokeHandlerInput) -> SwmInvokeHandlerResult,
+    window_move: extern "system" fn(SwmWindowMoveInput) -> SwmInvokeHandlerResult,
+    window_resize: extern "system" fn(SwmWindowResizeInput) -> SwmInvokeHandlerResult,
+    window_maximize: extern "system" fn(SwmWindowMaximizeInput) -> SwmInvokeHandlerResult,
+    window_minimize: extern "system" fn(SwmWindowMinimizeInput) -> SwmInvokeHandlerResult,
+    window_fullscreen: extern "system" fn(SwmWindowFullscreenInput) -> SwmInvokeHandlerResult,
+    window_activate: extern "system" fn(SwmWindowActivateInput) -> SwmInvokeHandlerResult,
     pointer_move: extern "system" fn(SwmPointerMoveInput) -> SwmInvokeHandlerResult,
     gesture_swipe: extern "system" fn(SwmGestureSwipeInput) -> SwmInvokeHandlerResult,
     workspace_activate: extern "system" fn(SwmWorkspaceActivateInput) -> SwmInvokeHandlerResult,
@@ -116,7 +122,7 @@ fn find_hostfxr() -> Result<PathBuf, String> {
 
 fn bootstrap(path: &Path) -> Result<DotNetExports, String> {
     if std::mem::size_of::<usize>() != 8 {
-        return Err("native ABI v15 requires 64-bit pointers".into());
+        return Err("native ABI v16 requires 64-bit pointers".into());
     }
     let path = component_path(path)?;
     let loaded = BOOTSTRAP.get_or_init(|| {
@@ -157,6 +163,12 @@ fn bootstrap(path: &Path) -> Result<DotNetExports, String> {
         let evaluate_candidate_preview = *loader.get_function_with_unmanaged_callers_only::<fn(SwmEvaluateCandidatePreviewInput) -> SwmEvaluateResult>(name, pdcstr!("SWMEvaluateCandidatePreview")).map_err(|e| e.to_string())?;
         let evaluate_cached = *loader.get_function_with_unmanaged_callers_only::<fn(SwmEvaluateCachedInput) -> SwmEvaluateResult>(name, pdcstr!("SWMEvaluateCached")).map_err(|e| e.to_string())?;
         let invoke_handler = *loader.get_function_with_unmanaged_callers_only::<fn(SwmInvokeHandlerInput) -> SwmInvokeHandlerResult>(name, pdcstr!("SWMInvokeHandler")).map_err(|e| e.to_string())?;
+        let window_move = *loader.get_function_with_unmanaged_callers_only::<fn(SwmWindowMoveInput) -> SwmInvokeHandlerResult>(name, pdcstr!("SWMWindowMove")).map_err(|e| e.to_string())?;
+        let window_resize = *loader.get_function_with_unmanaged_callers_only::<fn(SwmWindowResizeInput) -> SwmInvokeHandlerResult>(name, pdcstr!("SWMWindowResize")).map_err(|e| e.to_string())?;
+        let window_maximize = *loader.get_function_with_unmanaged_callers_only::<fn(SwmWindowMaximizeInput) -> SwmInvokeHandlerResult>(name, pdcstr!("SWMWindowMaximize")).map_err(|e| e.to_string())?;
+        let window_minimize = *loader.get_function_with_unmanaged_callers_only::<fn(SwmWindowMinimizeInput) -> SwmInvokeHandlerResult>(name, pdcstr!("SWMWindowMinimize")).map_err(|e| e.to_string())?;
+        let window_fullscreen = *loader.get_function_with_unmanaged_callers_only::<fn(SwmWindowFullscreenInput) -> SwmInvokeHandlerResult>(name, pdcstr!("SWMWindowFullscreen")).map_err(|e| e.to_string())?;
+        let window_activate = *loader.get_function_with_unmanaged_callers_only::<fn(SwmWindowActivateInput) -> SwmInvokeHandlerResult>(name, pdcstr!("SWMWindowActivate")).map_err(|e| e.to_string())?;
         let pointer_move = *loader.get_function_with_unmanaged_callers_only::<fn(SwmPointerMoveInput) -> SwmInvokeHandlerResult>(name, pdcstr!("SWMPointerMove")).map_err(|e| e.to_string())?;
         let gesture_swipe = *loader.get_function_with_unmanaged_callers_only::<fn(SwmGestureSwipeInput) -> SwmInvokeHandlerResult>(name, pdcstr!("SWMGestureSwipe")).map_err(|e| e.to_string())?;
         let workspace_activate = *loader.get_function_with_unmanaged_callers_only::<fn(SwmWorkspaceActivateInput) -> SwmInvokeHandlerResult>(name, pdcstr!("SWMWorkspaceActivate")).map_err(|e| e.to_string())?;
@@ -172,7 +184,7 @@ fn bootstrap(path: &Path) -> Result<DotNetExports, String> {
         let abort_assembly = *loader.get_function_with_unmanaged_callers_only::<fn() -> SwmStatusResult>(name, pdcstr!("SWMAbortAssembly")).map_err(|e| e.to_string())?;
         let drain_preload = *loader.get_function_with_unmanaged_callers_only::<fn() -> SwmStatusResult>(name, pdcstr!("SWMDrainPreload")).map_err(|e| e.to_string())?;
         let shutdown_assemblies = *loader.get_function_with_unmanaged_callers_only::<fn() -> SwmStatusResult>(name, pdcstr!("SWMShutdownAssemblies")).map_err(|e| e.to_string())?;
-        Ok((path.clone(), DotNetExports { initialize, shutdown, arena_free, evaluate, evaluate_preview, evaluate_candidate_preview, evaluate_cached, invoke_handler, pointer_move, gesture_swipe, workspace_activate, device_state, read_configuration, invoke_key_binding, start_close, window_closed, prepare_assembly, lifecycle_enable, lifecycle_disable, commit_assembly, abort_assembly, drain_preload, shutdown_assemblies }))
+        Ok((path.clone(), DotNetExports { initialize, shutdown, arena_free, evaluate, evaluate_preview, evaluate_candidate_preview, evaluate_cached, invoke_handler, window_move, window_resize, window_maximize, window_minimize, window_fullscreen, window_activate, pointer_move, gesture_swipe, workspace_activate, device_state, read_configuration, invoke_key_binding, start_close, window_closed, prepare_assembly, lifecycle_enable, lifecycle_disable, commit_assembly, abort_assembly, drain_preload, shutdown_assemblies }))
     });
     match loaded {
         Ok((active, api)) if active == &path => Ok(*api),
@@ -430,6 +442,72 @@ impl InProcessDotNetHost {
         request: InvokeHandlerRequest,
     ) -> Result<HandlerResponse, BridgeError> {
         self.on_runtime_thread(move |host| host.invoke_handler(request))
+    }
+    pub fn window_move(
+        &mut self,
+        request: WindowEventRequest<String, shojiwm_lib::ssd::WindowMoveEventSnapshot>,
+    ) -> Result<HandlerResponse, BridgeError> {
+        self.on_runtime_thread(move |host| {
+            let (_owner, input) = request.borrowed()?;
+            (host.api.window_move)(input).decode(host.api.arena_free)
+        })
+    }
+    pub fn window_resize(
+        &mut self,
+        request: WindowEventRequest<String, shojiwm_lib::ssd::WindowResizeEventSnapshot>,
+    ) -> Result<HandlerResponse, BridgeError> {
+        self.on_runtime_thread(move |host| {
+            let (_owner, input) = request.borrowed()?;
+            (host.api.window_resize)(input).decode(host.api.arena_free)
+        })
+    }
+    pub fn window_maximize(
+        &mut self,
+        request: WindowEventRequest<
+            shojiwm_lib::ssd::WaylandWindowSnapshot,
+            shojiwm_lib::ssd::WindowMaximizeRequestEventSnapshot,
+        >,
+    ) -> Result<HandlerResponse, BridgeError> {
+        self.on_runtime_thread(move |host| {
+            let (_owner, input) = request.borrowed()?;
+            (host.api.window_maximize)(input).decode(host.api.arena_free)
+        })
+    }
+    pub fn window_minimize(
+        &mut self,
+        request: WindowEventRequest<
+            shojiwm_lib::ssd::WaylandWindowSnapshot,
+            shojiwm_lib::ssd::WindowMinimizeRequestEventSnapshot,
+        >,
+    ) -> Result<HandlerResponse, BridgeError> {
+        self.on_runtime_thread(move |host| {
+            let (_owner, input) = request.borrowed()?;
+            (host.api.window_minimize)(input).decode(host.api.arena_free)
+        })
+    }
+    pub fn window_fullscreen(
+        &mut self,
+        request: WindowEventRequest<
+            shojiwm_lib::ssd::WaylandWindowSnapshot,
+            shojiwm_lib::ssd::WindowFullscreenRequestEventSnapshot,
+        >,
+    ) -> Result<HandlerResponse, BridgeError> {
+        self.on_runtime_thread(move |host| {
+            let (_owner, input) = request.borrowed()?;
+            (host.api.window_fullscreen)(input).decode(host.api.arena_free)
+        })
+    }
+    pub fn window_activate(
+        &mut self,
+        request: WindowEventRequest<
+            shojiwm_lib::ssd::WaylandWindowSnapshot,
+            shojiwm_lib::ssd::WindowActivateRequestEventSnapshot,
+        >,
+    ) -> Result<HandlerResponse, BridgeError> {
+        self.on_runtime_thread(move |host| {
+            let (_owner, input) = request.borrowed()?;
+            (host.api.window_activate)(input).decode(host.api.arena_free)
+        })
     }
     pub fn pointer_move(
         &mut self,

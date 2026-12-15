@@ -42,6 +42,13 @@ internal static class NativeOperationGenerator
         new("SwmEvaluationContext", "Context", "ReadContext(input.Context)"),
         new("AbiKeyboardLayoutSnapshot*", "Layout", "input.Layout == null ? null : ReadKeyboardLayoutSnapshot(*input.Layout, 0)"),
     ]);
+    private static Operation WindowEvent(string operation, string snapshot, bool withWindow) =>
+        new(operation, new(operation, $"Swm{operation}Input", [
+            withWindow ? new("AbiWaylandWindowSnapshot*", "Snapshot", "RequiredSnapshot(input.Snapshot)")
+                : new("ArenaString", "WindowId", "ReadString(input.WindowId)"),
+            new($"Abi{snapshot}", "Event", $"Read{snapshot}(input.Event, 0)"),
+        ]), Handler);
+
     private static readonly Operation[] Operations = [
         new("Evaluate", EvaluationInput("Evaluate"), Evaluation),
         new("EvaluatePreview", EvaluationInput("EvaluatePreview"), Evaluation),
@@ -56,6 +63,12 @@ internal static class NativeOperationGenerator
             new("ArenaString", "HandlerId", "ReadString(input.HandlerId)"),
             new("SwmEvaluationContext", "Context", "ReadContext(input.Context)"),
         ]), Handler),
+        WindowEvent("WindowMove", "WindowMoveEventSnapshot", false),
+        WindowEvent("WindowResize", "WindowResizeEventSnapshot", false),
+        WindowEvent("WindowMaximize", "WindowMaximizeRequestEventSnapshot", true),
+        WindowEvent("WindowMinimize", "WindowMinimizeRequestEventSnapshot", true),
+        WindowEvent("WindowFullscreen", "WindowFullscreenRequestEventSnapshot", true),
+        WindowEvent("WindowActivate", "WindowActivateRequestEventSnapshot", true),
         new("PointerMove", new("PointerMove", "SwmPointerMoveInput", [
             new("AbiPointerMoveEventSnapshot", "Event", "ReadPointerMoveEventSnapshot(input.Event, 0)"),
             new("byte", "Async", "ReadBool(input.Async)"),
@@ -142,10 +155,11 @@ internal static class NativeOperationGenerator
                 entry.AppendLine($"            failureStatus = NativeFailureStatus.InvalidArgument;\n            var request = AbiConvert.Read{request.Name}(input);");
             entry.AppendLine("            failureStatus = NativeFailureStatus.SemanticError;");
             string call = $"current.{operation.Name}({(operation.Input is null ? "" : "request")})";
-            if (operation.Name is "StartClose" or "WindowClosed" or "EvaluatePreview" or "Evaluate" or "EvaluateCached" or "InvokeHandler" or "InvokeKeyBinding" or "PointerMove" or "GestureSwipe" or "WorkspaceActivate" or "DeviceState")
+            if (operation.Result == Handler || operation.Name is "EvaluatePreview" or "Evaluate" or "EvaluateCached" or "InvokeKeyBinding")
             {
                 string id = operation.Name switch {
                     "WindowClosed" => "null",
+                    "WindowMaximize" or "WindowMinimize" or "WindowActivate" or "WindowFullscreen" or
                     "Evaluate" or "EvaluatePreview" => "request.Snapshot.Id",
                     "InvokeKeyBinding" or "PointerMove" or "GestureSwipe" or "WorkspaceActivate" or "DeviceState" => "null",
                     _ => "request.WindowId",

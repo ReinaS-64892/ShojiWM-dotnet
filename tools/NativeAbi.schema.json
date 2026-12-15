@@ -1674,6 +1674,244 @@
           "type": "bool"
         }
       ]
+    },
+    {
+      "name": "WindowResizePointSnapshot",
+      "semantic": "shojiwm_lib::ssd::WindowResizePointSnapshot",
+      "fields": [
+        {
+          "name": "X",
+          "rust": "x",
+          "type": "double"
+        },
+        {
+          "name": "Y",
+          "rust": "y",
+          "type": "double"
+        }
+      ]
+    },
+    {
+      "name": "WindowResizeEdgesSnapshot",
+      "semantic": "shojiwm_lib::ssd::WindowResizeEdgesSnapshot",
+      "fields": [
+        {
+          "name": "Left",
+          "rust": "left",
+          "type": "bool"
+        },
+        {
+          "name": "Right",
+          "rust": "right",
+          "type": "bool"
+        },
+        {
+          "name": "Top",
+          "rust": "top",
+          "type": "bool"
+        },
+        {
+          "name": "Bottom",
+          "rust": "bottom",
+          "type": "bool"
+        }
+      ]
+    },
+    {
+      "name": "WindowMoveEventSnapshot",
+      "semantic": "shojiwm_lib::ssd::WindowMoveEventSnapshot",
+      "fields": [
+        {
+          "name": "Source",
+          "rust": "source",
+          "type": "WindowMoveSourceSnapshot"
+        },
+        {
+          "name": "Phase",
+          "rust": "phase",
+          "type": "WindowMovePhaseSnapshot"
+        },
+        {
+          "name": "StartPointer",
+          "rust": "start_pointer",
+          "type": "WindowResizePointSnapshot"
+        },
+        {
+          "name": "CurrentPointer",
+          "rust": "current_pointer",
+          "type": "WindowResizePointSnapshot"
+        },
+        {
+          "name": "Delta",
+          "rust": "delta",
+          "type": "WindowResizePointSnapshot"
+        },
+        {
+          "name": "StartRect",
+          "rust": "start_rect",
+          "type": "WindowPositionSnapshot"
+        },
+        {
+          "name": "CurrentRect",
+          "rust": "current_rect",
+          "type": "WindowPositionSnapshot"
+        },
+        {
+          "name": "OutputName",
+          "rust": "output_name",
+          "type": "string?"
+        },
+        {
+          "name": "Modifiers",
+          "rust": "modifiers",
+          "type": "PointerModifierStateSnapshot"
+        },
+        {
+          "name": "Timestamp",
+          "rust": "timestamp",
+          "type": "ulong"
+        }
+      ]
+    },
+    {
+      "name": "WindowResizeEventSnapshot",
+      "semantic": "shojiwm_lib::ssd::WindowResizeEventSnapshot",
+      "fields": [
+        {
+          "name": "Source",
+          "rust": "source",
+          "type": "WindowResizeSourceSnapshot"
+        },
+        {
+          "name": "Phase",
+          "rust": "phase",
+          "type": "WindowResizePhaseSnapshot"
+        },
+        {
+          "name": "Edges",
+          "rust": "edges",
+          "type": "WindowResizeEdgesSnapshot"
+        },
+        {
+          "name": "StartPointer",
+          "rust": "start_pointer",
+          "type": "WindowResizePointSnapshot"
+        },
+        {
+          "name": "CurrentPointer",
+          "rust": "current_pointer",
+          "type": "WindowResizePointSnapshot"
+        },
+        {
+          "name": "Delta",
+          "rust": "delta",
+          "type": "WindowResizePointSnapshot"
+        },
+        {
+          "name": "StartRect",
+          "rust": "start_rect",
+          "type": "WindowPositionSnapshot"
+        },
+        {
+          "name": "CurrentRect",
+          "rust": "current_rect",
+          "type": "WindowPositionSnapshot"
+        },
+        {
+          "name": "OutputName",
+          "rust": "output_name",
+          "type": "string?"
+        },
+        {
+          "name": "Timestamp",
+          "rust": "timestamp",
+          "type": "ulong"
+        }
+      ]
+    },
+    {
+      "name": "WindowMaximizeRequestEventSnapshot",
+      "semantic": "shojiwm_lib::ssd::WindowMaximizeRequestEventSnapshot",
+      "fields": [
+        {
+          "name": "Maximized",
+          "rust": "maximized",
+          "type": "bool"
+        },
+        {
+          "name": "Source",
+          "rust": "source",
+          "type": "WindowStateRequestSourceSnapshot"
+        },
+        {
+          "name": "Timestamp",
+          "rust": "timestamp",
+          "type": "ulong"
+        }
+      ]
+    },
+    {
+      "name": "WindowMinimizeRequestEventSnapshot",
+      "semantic": "shojiwm_lib::ssd::WindowMinimizeRequestEventSnapshot",
+      "fields": [
+        {
+          "name": "Minimized",
+          "rust": "minimized",
+          "type": "bool"
+        },
+        {
+          "name": "Source",
+          "rust": "source",
+          "type": "WindowStateRequestSourceSnapshot"
+        },
+        {
+          "name": "Timestamp",
+          "rust": "timestamp",
+          "type": "ulong"
+        }
+      ]
+    },
+    {
+      "name": "WindowFullscreenRequestEventSnapshot",
+      "semantic": "shojiwm_lib::ssd::WindowFullscreenRequestEventSnapshot",
+      "fields": [
+        {
+          "name": "Fullscreen",
+          "rust": "fullscreen",
+          "type": "bool"
+        },
+        {
+          "name": "OutputName",
+          "rust": "output_name",
+          "type": "string?"
+        },
+        {
+          "name": "Source",
+          "rust": "source",
+          "type": "WindowStateRequestSourceSnapshot"
+        },
+        {
+          "name": "Timestamp",
+          "rust": "timestamp",
+          "type": "ulong"
+        }
+      ]
+    },
+    {
+      "name": "WindowActivateRequestEventSnapshot",
+      "semantic": "shojiwm_lib::ssd::WindowActivateRequestEventSnapshot",
+      "fields": [
+        {
+          "name": "Source",
+          "rust": "source",
+          "type": "WindowActivateRequestSourceSnapshot"
+        },
+        {
+          "name": "Timestamp",
+          "rust": "timestamp",
+          "type": "ulong"
+        }
+      ]
     }
   ],
   "enums": [
@@ -1865,6 +2103,67 @@
         "Update",
         "End",
         "Cancel"
+      ]
+    },
+    {
+      "name": "WindowMoveSourceSnapshot",
+      "semantic": "shojiwm_lib::ssd::WindowMoveSourceSnapshot",
+      "values": [
+        "Ssd",
+        "Modifier",
+        "ClientCsd",
+        "Xwayland"
+      ]
+    },
+    {
+      "name": "WindowMovePhaseSnapshot",
+      "semantic": "shojiwm_lib::ssd::WindowMovePhaseSnapshot",
+      "values": [
+        "Start",
+        "Update",
+        "End",
+        "Cancel"
+      ]
+    },
+    {
+      "name": "WindowResizeSourceSnapshot",
+      "semantic": "shojiwm_lib::ssd::WindowResizeSourceSnapshot",
+      "values": [
+        "Ssd",
+        "Modifier",
+        "ClientCsd",
+        "Xwayland"
+      ]
+    },
+    {
+      "name": "WindowResizePhaseSnapshot",
+      "semantic": "shojiwm_lib::ssd::WindowResizePhaseSnapshot",
+      "values": [
+        "Start",
+        "Update",
+        "End",
+        "Cancel"
+      ]
+    },
+    {
+      "name": "WindowStateRequestSourceSnapshot",
+      "semantic": "shojiwm_lib::ssd::WindowStateRequestSourceSnapshot",
+      "values": [
+        "Api",
+        "ClientCsd",
+        "XdgActivation",
+        "Xwayland",
+        "Keybind"
+      ]
+    },
+    {
+      "name": "WindowActivateRequestSourceSnapshot",
+      "semantic": "shojiwm_lib::ssd::WindowActivateRequestSourceSnapshot",
+      "values": [
+        "Api",
+        "XdgActivation",
+        "Xwayland",
+        "Keybind"
       ]
     }
   ]

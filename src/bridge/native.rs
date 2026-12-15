@@ -536,6 +536,93 @@ impl DeviceStateRequest {
     }
 }
 
+#[repr(C)]
+pub struct SwmWindowEventInput<W, E> {
+    pub window: W,
+    pub event: E,
+}
+
+pub struct WindowEventRequest<W, E>(pub W, pub E);
+
+macro_rules! window_event {
+    ($name:ident, $window:ty, $wire:ty, $event:ident, $abi:ident, $encode:ident, $convert:expr) => {
+        pub type $name = SwmWindowEventInput<$wire, $abi>;
+        impl WindowEventRequest<$window, shojiwm_lib::ssd::$event> {
+            pub fn borrowed(&self) -> Result<(Writer, $name), String> {
+                borrowed(|w| {
+                    Ok(SwmWindowEventInput {
+                        window: $convert(&self.0, w)?,
+                        event: $encode(&self.1, w)?,
+                    })
+                })
+            }
+        }
+    };
+}
+
+fn event_window(
+    snapshot: &WaylandWindowSnapshot,
+    w: &mut Writer,
+) -> Result<*const AbiWaylandWindowSnapshot, String> {
+    let value = encode_WaylandWindowSnapshot(snapshot, w)?;
+    w.put(value)
+}
+
+window_event!(
+    SwmWindowMoveInput,
+    String,
+    ArenaString,
+    WindowMoveEventSnapshot,
+    AbiWindowMoveEventSnapshot,
+    encode_WindowMoveEventSnapshot,
+    |id: &String, w: &mut Writer| w.string(id)
+);
+window_event!(
+    SwmWindowResizeInput,
+    String,
+    ArenaString,
+    WindowResizeEventSnapshot,
+    AbiWindowResizeEventSnapshot,
+    encode_WindowResizeEventSnapshot,
+    |id: &String, w: &mut Writer| w.string(id)
+);
+window_event!(
+    SwmWindowMaximizeInput,
+    WaylandWindowSnapshot,
+    *const AbiWaylandWindowSnapshot,
+    WindowMaximizeRequestEventSnapshot,
+    AbiWindowMaximizeRequestEventSnapshot,
+    encode_WindowMaximizeRequestEventSnapshot,
+    event_window
+);
+window_event!(
+    SwmWindowMinimizeInput,
+    WaylandWindowSnapshot,
+    *const AbiWaylandWindowSnapshot,
+    WindowMinimizeRequestEventSnapshot,
+    AbiWindowMinimizeRequestEventSnapshot,
+    encode_WindowMinimizeRequestEventSnapshot,
+    event_window
+);
+window_event!(
+    SwmWindowFullscreenInput,
+    WaylandWindowSnapshot,
+    *const AbiWaylandWindowSnapshot,
+    WindowFullscreenRequestEventSnapshot,
+    AbiWindowFullscreenRequestEventSnapshot,
+    encode_WindowFullscreenRequestEventSnapshot,
+    event_window
+);
+window_event!(
+    SwmWindowActivateInput,
+    WaylandWindowSnapshot,
+    *const AbiWaylandWindowSnapshot,
+    WindowActivateRequestEventSnapshot,
+    AbiWindowActivateRequestEventSnapshot,
+    encode_WindowActivateRequestEventSnapshot,
+    event_window
+);
+
 pub struct PointerTarget {
     pub window_id: Option<String>,
     pub layer_id: Option<String>,

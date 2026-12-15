@@ -1,3 +1,5 @@
+using ShojiWM.Wire;
+
 namespace ShojiWM;
 
 public interface ICompositorEvents : IPointerEvents
@@ -8,4 +10,10 @@ public interface ICompositorEvents : IPointerEvents
     event Action<WaylandWindow> FirstCommit;
     event Action<WaylandWindow> StartClose;
     event Action<WaylandWindow> Close;
+    event Action<WaylandWindow, WindowMoveEventSnapshot> WindowMove;
+    event Action<WaylandWindow, WindowResizeEventSnapshot> WindowResize;
+    event Action<WaylandWindow, WindowMaximizeRequestEventSnapshot> WindowMaximizeRequest;
+    event Action<WaylandWindow, WindowMinimizeRequestEventSnapshot> WindowMinimizeRequest;
+    event Action<WaylandWindow, WindowFullscreenRequestEventSnapshot> WindowFullscreenRequest;
+    event Action<WaylandWindow, WindowActivateRequestEventSnapshot> WindowActivateRequest;
 }

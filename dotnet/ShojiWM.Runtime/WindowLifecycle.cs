@@ -35,6 +35,41 @@ public sealed partial class RuntimeSession
         return window;
     }
 
+    internal HandlerInvocationResult WindowMove(WindowMoveRequest request) =>
+        DispatchWindowEvent(request.WindowId, null, request.Event, static listeners => listeners.WindowMove);
+
+    internal HandlerInvocationResult WindowResize(WindowResizeRequest request) =>
+        DispatchWindowEvent(request.WindowId, null, request.Event, static listeners => listeners.WindowResize);
+
+    internal HandlerInvocationResult WindowMaximize(WindowMaximizeRequest request) =>
+        DispatchWindowEvent(request.Snapshot.Id, request.Snapshot, request.Event, static listeners => listeners.WindowMaximizeRequest);
+
+    internal HandlerInvocationResult WindowMinimize(WindowMinimizeRequest request) =>
+        DispatchWindowEvent(request.Snapshot.Id, request.Snapshot, request.Event, static listeners => listeners.WindowMinimizeRequest);
+
+    internal HandlerInvocationResult WindowFullscreen(WindowFullscreenRequest request) =>
+        DispatchWindowEvent(request.Snapshot.Id, request.Snapshot, request.Event, static listeners => listeners.WindowFullscreenRequest);
+
+    internal HandlerInvocationResult WindowActivate(WindowActivateRequest request) =>
+        DispatchWindowEvent(request.Snapshot.Id, request.Snapshot, request.Event, static listeners => listeners.WindowActivateRequest);
+
+    private HandlerInvocationResult DispatchWindowEvent<T>(string id, WaylandWindowSnapshot? snapshot, T data,
+        Func<RuntimeUpdates.Listeners, Action<WaylandWindow, T>?> select)
+    {
+        RequireConfig();
+        using var changes = registrations.Updates.Begin();
+        actions.Clear();
+        try {
+            WaylandWindow window;
+            if (snapshot is not null) window = ObserveWindow(ValidateSnapshot(snapshot, id));
+            else if (windows.TryGetValue(id, out var entry)) window = Window(entry.Snapshot);
+            else return new(false, null, []);
+            var listener = select(registrations.Updates.Events);
+            listener?.Invoke(window, data);
+            return new(listener is not null, null, [.. actions]) { Updates = changes.Complete() };
+        } finally { actions.Clear(); }
+    }
+
     internal HandlerInvocationResult StartClose(StartCloseRequest request)
     {
         RequireConfig();

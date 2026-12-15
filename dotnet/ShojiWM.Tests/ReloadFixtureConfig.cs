@@ -106,6 +106,25 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
             config.Env.Set("SHOJI_TEST_SHARED", "設定");
             config.Env.Unset("SHOJI_TEST_REMOVED");
             config.Env.Publish();
+            config.Events.WindowMove += (window, move) => {
+                if (move.Modifiers.Shift && move.Delta.X == 3.5 && move.OutputName == "画面") window.Focus();
+            };
+            config.Events.WindowResize += (window, resize) => {
+                if (resize.Edges.Top && resize.CurrentRect.Width == 800 && resize.Timestamp == 21) window.Close();
+            };
+            config.Events.WindowMaximizeRequest += (window, request) => {
+                if (request.Maximized) window.Maximize(); else window.Unmaximize();
+            };
+            config.Events.WindowMinimizeRequest += (window, request) => {
+                if (request.Minimized) window.Minimize();
+            };
+            config.Events.WindowFullscreenRequest += (window, request) => {
+                if (request.Fullscreen && request.OutputName == "画面") window.Fullscreen(); else window.Unfullscreen();
+            };
+            config.Events.WindowActivateRequest += (window, request) => {
+                if (request.Source == ShojiWM.Wire.WindowActivateRequestSourceSnapshot.XdgActivation)
+                    window.Focus();
+            };
             config.Events.Open += window => Trace("open-" + window.Id);
             config.Events.InitialConfigure += window => Trace("initial-" + window.Id);
             config.Events.FirstCommit += window => Trace("first-" + window.Id);

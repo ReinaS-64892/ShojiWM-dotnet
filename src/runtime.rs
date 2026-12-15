@@ -478,6 +478,7 @@ impl ConfigRuntime for DotNetRuntime {
                 self.evaluator()?.window_closed(window_id)?;
                 RuntimeReply::Done
             }
+            RuntimeRequest::Window(event) => self.evaluator()?.window_request(event)?,
             RuntimeRequest::Workspace(WorkspaceRequest::Activate(event)) => {
                 RuntimeReply::Handler(Box::new(self.evaluator()?.workspace_activate(event)?))
             }
@@ -521,6 +522,9 @@ impl ConfigRuntime for DotNetRuntime {
                 RuntimeReply::Evaluation(result) => Some(&mut result.actions),
                 RuntimeReply::CachedEvaluation(result) => Some(&mut result.actions),
                 RuntimeReply::Handler(result) => Some(&mut result.actions),
+                RuntimeReply::WindowMove(result) => Some(&mut result.actions),
+                RuntimeReply::WindowResize(result) => Some(&mut result.actions),
+                RuntimeReply::WindowStateRequest(result) => Some(&mut result.actions),
                 RuntimeReply::PointerHook(result) => Some(&mut result.actions),
                 RuntimeReply::KeyBinding(result) => Some(&mut result.actions),
                 RuntimeReply::SchedulerTick(result) => Some(&mut result.actions),

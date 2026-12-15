@@ -1,3 +1,5 @@
+using ShojiWM.Wire;
+
 namespace ShojiWM.Runtime;
 
 internal sealed partial class RuntimeUpdates
@@ -10,6 +12,12 @@ internal sealed partial class RuntimeUpdates
         internal Action<WaylandWindow>? FirstCommit { get; init; }
         internal Action<WaylandWindow>? StartClose { get; init; }
         internal Action<WaylandWindow>? Close { get; init; }
+        internal Action<WaylandWindow, WindowMoveEventSnapshot>? WindowMove { get; init; }
+        internal Action<WaylandWindow, WindowResizeEventSnapshot>? WindowResize { get; init; }
+        internal Action<WaylandWindow, WindowMaximizeRequestEventSnapshot>? WindowMaximizeRequest { get; init; }
+        internal Action<WaylandWindow, WindowMinimizeRequestEventSnapshot>? WindowMinimizeRequest { get; init; }
+        internal Action<WaylandWindow, WindowFullscreenRequestEventSnapshot>? WindowFullscreenRequest { get; init; }
+        internal Action<WaylandWindow, WindowActivateRequestEventSnapshot>? WindowActivateRequest { get; init; }
     }
     public event Action<WaylandWindow> Open
     {
@@ -40,5 +48,35 @@ internal sealed partial class RuntimeUpdates
     {
         add => Events = Events with { Close = Events.Close + value };
         remove => Events = Events with { Close = Events.Close - value };
+    }
+    public event Action<WaylandWindow, WindowMoveEventSnapshot> WindowMove
+    {
+        add => Events = Events with { WindowMove = Events.WindowMove + value };
+        remove => Events = Events with { WindowMove = Events.WindowMove - value };
+    }
+    public event Action<WaylandWindow, WindowResizeEventSnapshot> WindowResize
+    {
+        add => Events = Events with { WindowResize = Events.WindowResize + value };
+        remove => Events = Events with { WindowResize = Events.WindowResize - value };
+    }
+    public event Action<WaylandWindow, WindowMaximizeRequestEventSnapshot> WindowMaximizeRequest
+    {
+        add => Events = Events with { WindowMaximizeRequest = Events.WindowMaximizeRequest + value };
+        remove => Events = Events with { WindowMaximizeRequest = Events.WindowMaximizeRequest - value };
+    }
+    public event Action<WaylandWindow, WindowMinimizeRequestEventSnapshot> WindowMinimizeRequest
+    {
+        add => Events = Events with { WindowMinimizeRequest = Events.WindowMinimizeRequest + value };
+        remove => Events = Events with { WindowMinimizeRequest = Events.WindowMinimizeRequest - value };
+    }
+    public event Action<WaylandWindow, WindowFullscreenRequestEventSnapshot> WindowFullscreenRequest
+    {
+        add => Events = Events with { WindowFullscreenRequest = Events.WindowFullscreenRequest + value };
+        remove => Events = Events with { WindowFullscreenRequest = Events.WindowFullscreenRequest - value };
+    }
+    public event Action<WaylandWindow, WindowActivateRequestEventSnapshot> WindowActivateRequest
+    {
+        add => Events = Events with { WindowActivateRequest = Events.WindowActivateRequest + value };
+        remove => Events = Events with { WindowActivateRequest = Events.WindowActivateRequest - value };
     }
 }

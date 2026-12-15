@@ -264,6 +264,7 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
         icon: None,
         interaction: Default::default(),
     };
+    exercise_window_requests(runtime.as_mut(), &host, &window, &traces);
     exercise_window_lifecycle(runtime.as_mut(), &host, &window, &traces);
     let tree = evaluate(runtime.as_mut(), &window);
     assert_eq!(label(&tree), Some("initial"));
@@ -407,6 +408,14 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
     assert!(host.pop().is_none());
     let tree = evaluate(runtime.as_mut(), &window);
     assert_eq!(label(&tree), Some("after"));
+    let activate_event = shojiwm_lib::ssd::WindowActivateRequestEventSnapshot {
+        source: shojiwm_lib::ssd::WindowActivateRequestSourceSnapshot::XdgActivation,
+        timestamp: 9,
+    };
+    assert!(
+        matches!(runtime.request(0., RuntimeRequest::Window(shojiwm_lib::runtime_api::WindowRequest::Activate { window: &window, event: &activate_event })).unwrap(),
+        RuntimeReply::WindowStateRequest(result) if !result.invoked && result.actions.is_empty())
+    );
     let new_handler = handler(&tree).unwrap().to_string();
     assert_ne!(new_handler, old_handler);
     assert!(matches!(runtime.request(0.0, key("操作")).unwrap(),
@@ -1061,4 +1070,144 @@ fn exercise_window_lifecycle(
         )
         .unwrap();
     assert!(matches!(host.pop(), Some(HostMessage::Env(_))));
+}
+
+fn exercise_window_requests(
+    runtime: &mut dyn ConfigRuntime,
+    host: &RuntimeHost,
+    original: &WaylandWindowSnapshot,
+    traces: &Path,
+) {
+    use shojiwm_lib::{runtime_api::WindowRequest, ssd::*};
+    let mut window = original.clone();
+    window.id = "4".into();
+    let point = WindowResizePointSnapshot { x: 3.5, y: 1. };
+    let motion = WindowMoveEventSnapshot {
+        source: WindowMoveSourceSnapshot::Modifier,
+        phase: WindowMovePhaseSnapshot::Update,
+        start_pointer: point,
+        current_pointer: point,
+        delta: point,
+        start_rect: window.rect,
+        current_rect: window.rect,
+        output_name: Some("画面".into()),
+        modifiers: PointerModifierStateSnapshot {
+            logo: false,
+            alt: false,
+            ctrl: false,
+            shift: true,
+        },
+        timestamp: 20,
+    };
+    let moving = RuntimeRequest::Window(WindowRequest::Move {
+        window_id: "4",
+        event: &motion,
+    });
+    assert!(
+        matches!(runtime.request(1., moving).unwrap(),RuntimeReply::WindowMove(result) if !result.invoked)
+    );
+    let source = WindowStateRequestSourceSnapshot::ClientCsd;
+    let maximize = WindowMaximizeRequestEventSnapshot {
+        maximized: true,
+        source,
+        timestamp: 2,
+    };
+    let minimize = WindowMinimizeRequestEventSnapshot {
+        minimized: true,
+        source,
+        timestamp: 3,
+    };
+    let fullscreen = WindowFullscreenRequestEventSnapshot {
+        fullscreen: true,
+        output_name: Some("画面".into()),
+        source,
+        timestamp: 4,
+    };
+    let activate = WindowActivateRequestEventSnapshot {
+        source: WindowActivateRequestSourceSnapshot::XdgActivation,
+        timestamp: 5,
+    };
+    for (request, action) in [
+        (
+            WindowRequest::Maximize {
+                window: &window,
+                event: &maximize,
+            },
+            WaylandWindowAction::Maximize,
+        ),
+        (
+            WindowRequest::Minimize {
+                window: &window,
+                event: &minimize,
+            },
+            WaylandWindowAction::Minimize,
+        ),
+        (
+            WindowRequest::Fullscreen {
+                window: &window,
+                event: &fullscreen,
+            },
+            WaylandWindowAction::Fullscreen,
+        ),
+        (
+            WindowRequest::Activate {
+                window: &window,
+                event: &activate,
+            },
+            WaylandWindowAction::Focus,
+        ),
+    ] {
+        assert!(
+            matches!(runtime.request(2.,RuntimeRequest::Window(request)).unwrap(),
+            RuntimeReply::WindowStateRequest(result) if result.invoked && result.actions.len() == 1 && result.actions[0].window_id == "4" && result.actions[0].action == action)
+        );
+    }
+    let trace = fs::read_to_string(traces).unwrap();
+    assert_eq!(trace.matches("open-4:").count(), 1);
+    assert!(!trace.contains("first-4:"));
+    evaluate(runtime, &window);
+    assert_eq!(
+        fs::read_to_string(traces)
+            .unwrap()
+            .matches("first-4:")
+            .count(),
+        1
+    );
+    assert!(
+        matches!(runtime.request(20.,moving).unwrap(),RuntimeReply::WindowMove(result) if result.invoked && result.actions[0].action == WaylandWindowAction::Focus)
+    );
+    let resize = WindowResizeEventSnapshot {
+        source: WindowResizeSourceSnapshot::ClientCsd,
+        phase: WindowResizePhaseSnapshot::Start,
+        edges: WindowResizeEdgesSnapshot {
+            left: false,
+            right: true,
+            top: true,
+            bottom: false,
+        },
+        start_pointer: point,
+        current_pointer: point,
+        delta: point,
+        start_rect: window.rect,
+        current_rect: window.rect,
+        output_name: None,
+        timestamp: 21,
+    };
+    let resizing = RuntimeRequest::Window(WindowRequest::Resize {
+        window_id: "4",
+        event: &resize,
+    });
+    assert!(
+        matches!(runtime.request(21.,resizing).unwrap(),RuntimeReply::WindowResize(result) if result.invoked && result.actions[0].action == WaylandWindowAction::Close)
+    );
+    runtime
+        .request(
+            22.,
+            RuntimeRequest::Decoration(DecorationRequest::Closed { window_id: "4" }),
+        )
+        .unwrap();
+    assert!(matches!(host.pop(), Some(HostMessage::Env(_))));
+    assert!(
+        matches!(runtime.request(23.,resizing).unwrap(),RuntimeReply::WindowResize(result) if !result.invoked)
+    );
 }
