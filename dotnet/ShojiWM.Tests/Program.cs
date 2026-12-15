@@ -325,6 +325,47 @@ Test("layer and window signals use independent IDs and roll back failed renders"
     }
 });
 
+Test("computed signals cache nested conditional reads across renders and rollback", () =>
+{
+    var updates = new RuntimeUpdates();
+    ISignal<bool> enabled;
+    ISignal<int> count;
+    IReadOnlySignal<int> doubled;
+    var runs = 0;
+    using (var call = updates.Begin()) {
+        enabled = updates.Create(true);
+        count = updates.Create(1);
+        var selected = updates.Computed(() => enabled.Value ? count.Value : 0);
+        doubled = updates.Computed(() => { runs++; return 2 * selected.Value; });
+        Check(runs == 0 && doubled.Peek() == 2);
+        updates.BeginRender();
+        Check(doubled.Value == 2 && runs == 1);
+        updates.EndRender("1");
+        call.Complete();
+    }
+    using (updates.Begin()) {
+        count.Value = 4;
+        Check(doubled.Peek() == 8 && runs == 2);
+    }
+    using (var call = updates.Begin()) {
+        count.Value = 5;
+        Check(runs == 2 && doubled.Value == 10 && runs == 3);
+        Check(call.Complete()!.DirtyWindowIds.SequenceEqual(["1"]));
+    }
+    using (var call = updates.Begin()) {
+        enabled.Value = false;
+        updates.BeginRender();
+        Check(doubled.Value == 0 && runs == 4);
+        updates.EndRender("1");
+        count.Value = 6;
+        Check(doubled.Value == 0 && runs == 4);
+        IReadOnlySignal<int> cycle = null!;
+        cycle = updates.Computed(() => cycle.Value);
+        Check(Failure(() => _ = cycle.Value).Contains("Circular"));
+        Check(call.Complete() is null);
+    }
+});
+
 Test("signals track conditional reads, local state, subscriptions and rollback", () =>
 {
     var updates = new RuntimeUpdates();

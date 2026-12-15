@@ -7,11 +7,15 @@ internal sealed partial class RuntimeUpdates : ISignals
     // Layer and window IDs are independent, even when their text is identical.
     internal readonly record struct SignalTarget(string Id, bool IsLayer = false);
 
+    internal readonly record struct SignalValue(ulong Version, object? Value);
+    // Never reuse a version from an aborted transaction.
+    private ulong nextVersion;
+
     // Replacing one graph on commit also rolls back subscriptions and dynamic
     // dependencies when a callback or native encoding fails.
     internal sealed record SignalGraph
     {
-        internal ImmutableDictionary<object, object?> Values { get; init; } = ImmutableDictionary<object, object?>.Empty;
+        internal ImmutableDictionary<object, SignalValue> Values { get; init; } = ImmutableDictionary<object, SignalValue>.Empty;
         internal ImmutableDictionary<object, Action> Listeners { get; init; } = ImmutableDictionary<object, Action>.Empty;
         internal ImmutableDictionary<SignalTarget, ImmutableHashSet<object>> Reads { get; init; } = ImmutableDictionary<SignalTarget, ImmutableHashSet<object>>.Empty;
         internal ImmutableDictionary<object, ImmutableHashSet<SignalTarget>> Readers { get; init; } = ImmutableDictionary<object, ImmutableHashSet<SignalTarget>>.Empty;
@@ -65,14 +69,14 @@ internal sealed partial class RuntimeUpdates : ISignals
                 owner.CheckActive();
                 if (EqualityComparer<T>.Default.Equals(Peek(), value)) return;
                 var graph = owner.Graph;
-                owner.Graph = graph with { Values = graph.Values.SetItem(this, value) };
+                owner.Graph = graph with { Values = graph.Values.SetItem(this, new(++owner.nextVersion, value)) };
                 if (graph.Readers.TryGetValue(this, out var targets))
                     (owner.invalidated ??= []).UnionWith(targets);
                 if (graph.Listeners.TryGetValue(this, out var listener)) listener();
             }
         }
 
-        public T Peek() => owner.Graph.Values.TryGetValue(this, out var value) ? (T)value! : initial;
+        public T Peek() => owner.Graph.Values.TryGetValue(this, out var value) ? (T)value.Value! : initial;
         public void Update(Func<T, T> update) => Value = update(Peek());
         public event Action Changed
         {
@@ -92,13 +96,50 @@ internal sealed partial class RuntimeUpdates : ISignals
 
     private sealed class Derived<T>(RuntimeUpdates owner, Func<T> compute) : IReadOnlySignal<T>
     {
-        public T Value => compute();
-        public T Peek()
+        // Keep the cache on the computation so short-lived render expressions
+        // are never retained by the graph.
+        private (object Source, ulong Version)[]? dependencies;
+        private T cached = default!;
+        private bool computing;
+
+        public T Value => Read(owner.reads);
+        public T Peek() => Read(null);
+
+        private T Read(HashSet<object>? subscriber)
         {
+            if (computing) throw new InvalidOperationException("Circular computed signal");
+            var values = owner.Graph.Values;
+            if (dependencies is not null) {
+                var valid = true;
+                foreach (var (source, version) in dependencies) {
+                    if (values.GetValueOrDefault(source).Version != version) {
+                        valid = false;
+                        break;
+                    }
+                }
+                if (valid) {
+                    if (subscriber is not null)
+                        foreach (var (source, _) in dependencies) subscriber.Add(source);
+                    return cached;
+                }
+            }
+
             var saved = owner.reads;
-            owner.reads = null;
-            try { return compute(); }
-            finally { owner.reads = saved; }
+            var inputs = owner.reads = [];
+            computing = true;
+            try {
+                var result = compute();
+                subscriber?.UnionWith(inputs);
+                // A write during computation can invalidate an earlier read.
+                if (ReferenceEquals(values, owner.Graph.Values)) {
+                    dependencies = inputs.Select(source => (source, values.GetValueOrDefault(source).Version)).ToArray();
+                    cached = result;
+                }
+                return result;
+            } finally {
+                owner.reads = saved;
+                computing = false;
+            }
         }
     }
 
