@@ -8,7 +8,7 @@ namespace ShojiWM.Runtime;
 /// Inputs are borrowed for one call; result graphs belong to one arena.
 public static unsafe partial class NativeEntryPoint
 {
-    public const uint AbiVersion = 6;
+    public const uint AbiVersion = 7;
 
     private static ConfigurationHost? host;
     private static int ownerThreadId;

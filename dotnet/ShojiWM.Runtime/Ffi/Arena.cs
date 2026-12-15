@@ -24,7 +24,7 @@ public struct AbiClickDescriptor { public uint Kind; public uint Action; public 
 public unsafe struct AbiResizeHitArea { public int EdgePx; public int* CornerPx; }
 
 // Two identical traversals: measure first, then one zeroed contiguous allocation.
-// All slots use 8-byte alignment (the v6 ABI is explicitly 64-bit).
+// All slots use 8-byte alignment (the v7 ABI is explicitly 64-bit).
 public sealed unsafe class ArenaWriter : IDisposable
 {
     public const int Limit = 8 * 1024 * 1024;
@@ -39,7 +39,7 @@ public sealed unsafe class ArenaWriter : IDisposable
     public ArenaWriter() { }
     public ArenaWriter(int size)
     {
-        if (IntPtr.Size != 8) throw new PlatformNotSupportedException("native ABI v6 requires 64-bit pointers");
+        if (IntPtr.Size != 8) throw new PlatformNotSupportedException("native ABI v7 requires 64-bit pointers");
         if (size <= 0 || size > Limit) throw new InvalidDataException("arena exceeds 8 MiB limit");
         if (FailAllocationForTest) throw new OutOfMemoryException("simulated arena allocation failure");
         memory = (byte*)NativeMemory.AllocZeroed((nuint)size);

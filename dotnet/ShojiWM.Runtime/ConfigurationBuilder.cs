@@ -1,0 +1,38 @@
+using ShojiWM.Wire;
+
+namespace ShojiWM.Runtime;
+
+internal sealed class ConfigurationBuilder : IConfigBuilder, IKeyBindings
+{
+    private readonly SortedDictionary<string, (RuntimeKeyBindingEntry Entry, Action Handler)> bindings = new(StringComparer.Ordinal);
+    private bool registering = true;
+    public IKeyBindings Key => this;
+
+    public void Bind(string id, string shortcut, Action handler, KeyPhase on = KeyPhase.Press)
+    {
+        if (!registering) throw new InvalidOperationException("Register bindings during Configure");
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        ArgumentNullException.ThrowIfNull(handler);
+        ArgumentNullException.ThrowIfNull(shortcut);
+        var normalized = string.Join('+', shortcut.Split('+', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
+        ArgumentException.ThrowIfNullOrWhiteSpace(normalized, nameof(shortcut));
+        var phase = on switch {
+            KeyPhase.Press => RuntimeKeyBindingPhase.Press,
+            KeyPhase.Release => RuntimeKeyBindingPhase.Release,
+            _ => throw new ArgumentOutOfRangeException(nameof(on)),
+        };
+        bindings[id] = (new() { Id = id, Shortcut = normalized, On = phase }, handler);
+    }
+
+    public void Finish() => registering = false;
+    public RuntimeKeyBindingConfigUpdate Snapshot() => new() { Entries = bindings.Values.Select(b => b.Entry).ToList() };
+
+    public bool Invoke(string id)
+    {
+        if (!bindings.TryGetValue(id, out var binding)) return false;
+        binding.Handler();
+        return true;
+    }
+
+    public void Clear() => bindings.Clear();
+}

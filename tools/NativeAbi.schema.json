@@ -896,6 +896,38 @@
           "type": "ResizeHitArea?"
         }
       ]
+    },
+    {
+      "name": "RuntimeKeyBindingEntry",
+      "semantic": "shojiwm_lib::runtime_key_binding::RuntimeKeyBindingEntry",
+      "fields": [
+        {
+          "name": "Id",
+          "rust": "id",
+          "type": "string"
+        },
+        {
+          "name": "Shortcut",
+          "rust": "shortcut",
+          "type": "string"
+        },
+        {
+          "name": "On",
+          "rust": "on",
+          "type": "RuntimeKeyBindingPhase"
+        }
+      ]
+    },
+    {
+      "name": "RuntimeKeyBindingConfigUpdate",
+      "semantic": "shojiwm_lib::runtime_key_binding::RuntimeKeyBindingConfigUpdate",
+      "fields": [
+        {
+          "name": "Entries",
+          "rust": "entries",
+          "type": "List<RuntimeKeyBindingEntry>"
+        }
+      ]
     }
   ],
   "enums": [
@@ -967,6 +999,14 @@
         "Maximize",
         "Unmaximize",
         "Minimize"
+      ]
+    },
+    {
+      "name": "RuntimeKeyBindingPhase",
+      "semantic": "shojiwm_lib::runtime_key_binding::RuntimeKeyBindingPhase",
+      "values": [
+        "Press",
+        "Release"
       ]
     }
   ]

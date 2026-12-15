@@ -15,12 +15,13 @@ internal static class BindingGenerator
         "ShojiWM/src/shojiwm_lib/src/ssd/evaluator.rs",
         "ShojiWM/src/shojiwm_lib/src/runtime_input.rs",
         "ShojiWM/src/shojiwm_lib/src/runtime_debug.rs",
+        "ShojiWM/src/shojiwm_lib/src/runtime_key_binding.rs",
     ];
 
     internal const string Output = "dotnet/ShojiWM/Generated/Protocol.g.cs";
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private static readonly string[] RootTypes =
-        ["WaylandWindowSnapshot", "WaylandOutputSnapshot", "RuntimeInputDeviceSnapshot", "WireDecorationNode", "RuntimeWindowAction", "RuntimeDebugConfigUpdate", "WireRuntimeHandler", "WireWindowAction"];
+        ["WaylandWindowSnapshot", "WaylandOutputSnapshot", "RuntimeInputDeviceSnapshot", "WireDecorationNode", "RuntimeWindowAction", "RuntimeDebugConfigUpdate", "RuntimeKeyBindingConfigUpdate", "WireRuntimeHandler", "WireWindowAction"];
     private static readonly Dictionary<string, string> Custom = new(StringComparer.Ordinal)
     {
         ["WireDecorationChild"] = "WireDecorationNode", // MVP: node children only

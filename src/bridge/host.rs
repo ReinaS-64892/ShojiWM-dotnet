@@ -4,6 +4,7 @@ use super::{
     native::*,
 };
 use netcorehost::{hostfxr::Hostfxr, pdcstr, pdcstring::PdCString};
+use shojiwm_lib::{runtime_api::RuntimeConfigDelta, ssd::DecorationKeyBindingInvocation};
 use std::{
     marker::PhantomData,
     path::{Path, PathBuf},
@@ -11,7 +12,7 @@ use std::{
     sync::{OnceLock, mpsc},
     thread::{self, JoinHandle},
 };
-const ABI_VERSION: u32 = 6;
+const ABI_VERSION: u32 = 7;
 type Initialize = extern "system" fn(ArenaString) -> SwmStatusResult;
 type Shutdown = extern "system" fn() -> SwmStatusResult;
 #[derive(Clone, Copy)]
@@ -25,6 +26,8 @@ struct DotNetExports {
         extern "system" fn(SwmEvaluateCandidatePreviewInput) -> SwmEvaluateResult,
     evaluate_cached: extern "system" fn(SwmEvaluateCachedInput) -> SwmEvaluateResult,
     invoke_handler: extern "system" fn(SwmInvokeHandlerInput) -> SwmInvokeHandlerResult,
+    read_configuration: extern "system" fn() -> SwmReadConfigurationResult,
+    invoke_key_binding: extern "system" fn(ArenaString) -> SwmInvokeKeyBindingResult,
     window_closed: extern "system" fn(ArenaString) -> SwmStatusResult,
     prepare_assembly: extern "system" fn(ArenaString) -> SwmStatusResult,
     lifecycle_enable: extern "system" fn(ArenaString) -> SwmLifecycleEnableResult,
@@ -109,7 +112,7 @@ fn find_hostfxr() -> Result<PathBuf, String> {
 
 fn bootstrap(path: &Path) -> Result<DotNetExports, String> {
     if std::mem::size_of::<usize>() != 8 {
-        return Err("native ABI v6 requires 64-bit pointers".into());
+        return Err("native ABI v7 requires 64-bit pointers".into());
     }
     let path = component_path(path)?;
     let loaded = BOOTSTRAP.get_or_init(|| {
@@ -150,6 +153,8 @@ fn bootstrap(path: &Path) -> Result<DotNetExports, String> {
         let evaluate_candidate_preview = *loader.get_function_with_unmanaged_callers_only::<fn(SwmEvaluateCandidatePreviewInput) -> SwmEvaluateResult>(name, pdcstr!("SWMEvaluateCandidatePreview")).map_err(|e| e.to_string())?;
         let evaluate_cached = *loader.get_function_with_unmanaged_callers_only::<fn(SwmEvaluateCachedInput) -> SwmEvaluateResult>(name, pdcstr!("SWMEvaluateCached")).map_err(|e| e.to_string())?;
         let invoke_handler = *loader.get_function_with_unmanaged_callers_only::<fn(SwmInvokeHandlerInput) -> SwmInvokeHandlerResult>(name, pdcstr!("SWMInvokeHandler")).map_err(|e| e.to_string())?;
+        let read_configuration = *loader.get_function_with_unmanaged_callers_only::<fn() -> SwmReadConfigurationResult>(name, pdcstr!("SWMReadConfiguration")).map_err(|e| e.to_string())?;
+        let invoke_key_binding = *loader.get_function_with_unmanaged_callers_only::<fn(ArenaString) -> SwmInvokeKeyBindingResult>(name, pdcstr!("SWMInvokeKeyBinding")).map_err(|e| e.to_string())?;
         let window_closed = *loader.get_function_with_unmanaged_callers_only::<fn(ArenaString) -> SwmStatusResult>(name, pdcstr!("SWMWindowClosed")).map_err(|e| e.to_string())?;
         let prepare_assembly = *loader.get_function_with_unmanaged_callers_only::<fn(ArenaString) -> SwmStatusResult>(name, pdcstr!("SWMPrepareAssembly")).map_err(|e| e.to_string())?;
         let lifecycle_enable = *loader.get_function_with_unmanaged_callers_only::<fn(ArenaString) -> SwmLifecycleEnableResult>(name, pdcstr!("SWMLifecycleEnable")).map_err(|e| e.to_string())?;
@@ -158,7 +163,7 @@ fn bootstrap(path: &Path) -> Result<DotNetExports, String> {
         let abort_assembly = *loader.get_function_with_unmanaged_callers_only::<fn() -> SwmStatusResult>(name, pdcstr!("SWMAbortAssembly")).map_err(|e| e.to_string())?;
         let drain_preload = *loader.get_function_with_unmanaged_callers_only::<fn() -> SwmStatusResult>(name, pdcstr!("SWMDrainPreload")).map_err(|e| e.to_string())?;
         let shutdown_assemblies = *loader.get_function_with_unmanaged_callers_only::<fn() -> SwmStatusResult>(name, pdcstr!("SWMShutdownAssemblies")).map_err(|e| e.to_string())?;
-        Ok((path.clone(), DotNetExports { initialize, shutdown, arena_free, evaluate, evaluate_preview, evaluate_candidate_preview, evaluate_cached, invoke_handler, window_closed, prepare_assembly, lifecycle_enable, lifecycle_disable, commit_assembly, abort_assembly, drain_preload, shutdown_assemblies }))
+        Ok((path.clone(), DotNetExports { initialize, shutdown, arena_free, evaluate, evaluate_preview, evaluate_candidate_preview, evaluate_cached, invoke_handler, read_configuration, invoke_key_binding, window_closed, prepare_assembly, lifecycle_enable, lifecycle_disable, commit_assembly, abort_assembly, drain_preload, shutdown_assemblies }))
     });
     match loaded {
         Ok((active, api)) if active == &path => Ok(*api),
@@ -219,6 +224,24 @@ impl ManagedHost {
     ) -> Result<HandlerResponse, BridgeError> {
         let (_input_owner, input) = request.borrowed()?;
         (self.api.invoke_handler)(input).decode(self.api.arena_free)
+    }
+    fn read_configuration(&self) -> Result<RuntimeConfigDelta, BridgeError> {
+        (self.api.read_configuration)().decode(self.api.arena_free)
+    }
+    fn invoke_key_binding(
+        &self,
+        id: String,
+    ) -> Result<DecorationKeyBindingInvocation, BridgeError> {
+        if id.len() > MAX_ARENA_SIZE {
+            return Err(BridgeError::Semantic(
+                "binding id exceeds 8 MiB limit".into(),
+            ));
+        }
+        let input = ArenaString {
+            ptr: id.as_ptr(),
+            length: id.len() as i32,
+        };
+        (self.api.invoke_key_binding)(input).decode(self.api.arena_free)
     }
     fn window_closed(&self, request: String) -> Result<(), BridgeError> {
         if request.len() > MAX_ARENA_SIZE {
@@ -368,6 +391,15 @@ impl InProcessDotNetHost {
         request: InvokeHandlerRequest,
     ) -> Result<HandlerResponse, BridgeError> {
         self.on_runtime_thread(move |host| host.invoke_handler(request))
+    }
+    pub fn read_configuration(&mut self) -> Result<RuntimeConfigDelta, BridgeError> {
+        self.on_runtime_thread(|host| host.read_configuration())
+    }
+    pub fn invoke_key_binding(
+        &mut self,
+        id: String,
+    ) -> Result<DecorationKeyBindingInvocation, BridgeError> {
+        self.on_runtime_thread(move |host| host.invoke_key_binding(id))
     }
     pub fn window_closed(&mut self, request: String) -> Result<(), BridgeError> {
         self.on_runtime_thread(move |host| host.window_closed(request))

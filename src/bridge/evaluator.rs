@@ -145,8 +145,10 @@ impl DotNetDecorationEvaluator {
                 return Ok(());
             }
             let mut state = self.lock()?;
+            let mut delta = self.read_configuration(&mut state)?;
             let committed = self.use_host(&mut state, |host| host.commit_assembly())?;
-            self.publish_debug(committed.debug_config);
+            delta.debug_config = committed.debug_config;
+            delta.publish(&self.runtime_host);
             state.windows.clear();
             pending.completed.store(true, Ordering::Release);
         }
@@ -240,15 +242,30 @@ impl DotNetDecorationEvaluator {
             inputs: state.inputs.clone(),
         }
     }
-    fn publish_debug(
+    fn read_configuration(
         &self,
-        debug_config: Option<shojiwm_lib::runtime_debug::RuntimeDebugConfigUpdate>,
-    ) {
-        RuntimeConfigDelta {
-            debug_config,
-            ..Default::default()
+        state: &mut RuntimeState,
+    ) -> Result<RuntimeConfigDelta, DecorationEvaluationError> {
+        let delta = self.use_host(state, |host| host.read_configuration())?;
+        if let Some(bindings) = &delta.key_binding_config {
+            for entry in &bindings.entries {
+                entry.compile().map_err(|error| {
+                    DecorationEvaluationError::RuntimeProtocol(format!(
+                        "key binding '{}': {error}",
+                        entry.id
+                    ))
+                })?;
+            }
         }
-        .publish(&self.runtime_host);
+        Ok(delta)
+    }
+
+    pub(crate) fn invoke_key_binding(
+        &self,
+        id: &str,
+    ) -> Result<shojiwm_lib::ssd::DecorationKeyBindingInvocation, DecorationEvaluationError> {
+        let mut state = self.lock()?;
+        self.use_host(&mut state, |host| host.invoke_key_binding(id.to_owned()))
     }
     pub fn preload(&self) -> Result<(), DecorationEvaluationError> {
         let mut state = self.lock()?;
@@ -261,7 +278,9 @@ impl DotNetDecorationEvaluator {
         let mut state = self.lock()?;
         let response =
             self.use_host(&mut state, |host| host.lifecycle_enable(reason.to_owned()))?;
-        self.publish_debug(response.debug_config);
+        let mut delta = self.read_configuration(&mut state)?;
+        delta.debug_config = response.debug_config;
+        delta.publish(&self.runtime_host);
         Ok(DecorationHandlerInvocation {
             actions: response.actions,
             ..Default::default()

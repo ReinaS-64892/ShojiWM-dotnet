@@ -9,9 +9,9 @@ use std::{
 
 use shojiwm_lib::{
     runtime_api::{
-        ConfigRuntime, DecorationRequest, HostMessage, LaunchContext, ReloadPreparation,
-        RuntimeError, RuntimeEvent, RuntimeHost, RuntimeLauncher, RuntimeReply, RuntimeRequest,
-        cli::ArgSpec,
+        ConfigRuntime, DecorationRequest, HostMessage, InputRequest, LaunchContext,
+        ReloadPreparation, RuntimeError, RuntimeEvent, RuntimeHost, RuntimeLauncher, RuntimeReply,
+        RuntimeRequest, cli::ArgSpec,
     },
     ssd::DecorationEvaluator,
 };
@@ -424,6 +424,9 @@ impl ConfigRuntime for DotNetRuntime {
             RuntimeRequest::Decoration(DecorationRequest::Closed { window_id }) => {
                 self.evaluator()?.window_closed(window_id)?;
                 RuntimeReply::Done
+            }
+            RuntimeRequest::Input(InputRequest::KeyBinding { binding_id }) => {
+                RuntimeReply::KeyBinding(self.evaluator()?.invoke_key_binding(binding_id)?)
             }
             // Old .NET implementation used DecorationEvaluator's defaults here.
             // Generic upstream fallback preserves those semantics.

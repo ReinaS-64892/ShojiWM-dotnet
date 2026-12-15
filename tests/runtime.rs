@@ -76,6 +76,10 @@ fn handler(node: &DecorationNode) -> Option<&str> {
     }
     node.children.iter().find_map(handler)
 }
+fn key(id: &str) -> RuntimeRequest<'_> {
+    RuntimeRequest::Input(shojiwm_lib::runtime_api::InputRequest::KeyBinding { binding_id: id })
+}
+
 fn request_handler(id: &str) -> RuntimeRequest<'_> {
     RuntimeRequest::Decoration(DecorationRequest::InvokeHandler {
         window_id: "1",
@@ -153,6 +157,25 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
     assert!(host.pop().is_none());
     runtime.enable().unwrap();
     runtime.enable().unwrap();
+    let Some(HostMessage::KeyBindings(keys)) = host.pop() else {
+        panic!("missing initial bindings")
+    };
+    assert_eq!(keys.entries.len(), 3);
+    let tap = keys.entries.iter().find(|key| key.id == "tap").unwrap();
+    assert_eq!(
+        tap.on,
+        shojiwm_lib::runtime_key_binding::RuntimeKeyBindingPhase::Release
+    );
+    assert!(
+        keys.entries
+            .iter()
+            .any(|key| key.id == "操作" && key.shortcut == "Super+F2")
+    );
+    assert!(
+        keys.entries
+            .iter()
+            .any(|key| key.shortcut == "Super+WheelScrollUp")
+    );
     assert!(matches!(host.pop(), Some(HostMessage::Debug(update)) if !update.fps_counter));
     assert!(host.pop().is_none());
     let rect = shojiwm_lib::ssd::WindowPositionSnapshot {
@@ -218,17 +241,10 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
         runtime.request(0.0, RuntimeRequest::SchedulerTick).unwrap(),
         RuntimeReply::Unhandled
     ));
-    assert!(matches!(
-        runtime
-            .request(
-                0.0,
-                RuntimeRequest::Input(shojiwm_lib::runtime_api::InputRequest::KeyBinding {
-                    binding_id: "missing"
-                })
-            )
-            .unwrap(),
-        RuntimeReply::Unhandled
-    ));
+    assert!(matches!(runtime.request(0.0, key("missing")).unwrap(),
+        RuntimeReply::KeyBinding(reply) if !reply.invoked && reply.actions.is_empty()));
+    assert!(matches!(runtime.request(0.0, key("操作")).unwrap(),
+        RuntimeReply::KeyBinding(reply) if reply.invoked && reply.actions.len() == 1 && reply.actions[0].action == WaylandWindowAction::Focus));
     assert!(matches!(
         runtime
             .request(
@@ -239,7 +255,7 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
         RuntimeReply::Unhandled
     ));
 
-    for failure in ["constructor", "enable", "render", "tree"] {
+    for failure in ["constructor", "enable", "render", "tree", "key"] {
         settings("rejected", failure);
         assert!(
             reload(runtime.as_mut(), &host).is_err(),
@@ -249,6 +265,8 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
             host.pop().is_none(),
             "candidate config escaped before commit"
         );
+        assert!(matches!(runtime.request(0.0, key("操作")).unwrap(),
+            RuntimeReply::KeyBinding(reply) if reply.invoked && reply.actions[0].action == WaylandWindowAction::Focus));
         assert_eq!(label(&evaluate(runtime.as_mut(), &window)), Some("initial"));
         assert!(
             matches!(runtime.request(0.0, request_handler(&old_handler)).unwrap(), RuntimeReply::Handler(reply) if reply.invoked)
@@ -256,12 +274,19 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
     }
     settings("after", "");
     reload(runtime.as_mut(), &host).unwrap();
+    assert!(
+        matches!(host.pop(), Some(HostMessage::KeyBindings(update)) if update.entries.len() == 1 && update.entries[0].id == "new")
+    );
     assert!(matches!(host.pop(), Some(HostMessage::Debug(update)) if update.fps_counter));
     assert!(host.pop().is_none());
     let tree = evaluate(runtime.as_mut(), &window);
     assert_eq!(label(&tree), Some("after"));
     let new_handler = handler(&tree).unwrap().to_string();
     assert_ne!(new_handler, old_handler);
+    assert!(matches!(runtime.request(0.0, key("操作")).unwrap(),
+        RuntimeReply::KeyBinding(reply) if !reply.invoked));
+    assert!(matches!(runtime.request(0.0, key("new")).unwrap(),
+        RuntimeReply::KeyBinding(reply) if reply.invoked && reply.actions[0].action == WaylandWindowAction::Close));
     assert!(
         matches!(runtime.request(0.0, request_handler(&old_handler)).unwrap(), RuntimeReply::Handler(reply) if !reply.invoked)
     );
@@ -315,7 +340,12 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
     );
     settings("environment", "");
     reload(runtime.as_mut(), &host).unwrap();
-    host.pop();
+    assert!(
+        matches!(host.pop(), Some(HostMessage::KeyBindings(update)) if update.entries.is_empty())
+    );
+    assert!(matches!(host.pop(), Some(HostMessage::Debug(_))));
+    assert!(matches!(runtime.request(0.0, key("new")).unwrap(),
+        RuntimeReply::KeyBinding(reply) if !reply.invoked));
     assert_eq!(
         label(&evaluate(runtime.as_mut(), &window)),
         Some(format!("displays:{expected_displays};inputs:1").as_str())
@@ -342,6 +372,7 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
         "enable",
         "render",
         "handler",
+        "key",
         "disable",
         "dispose",
     ] {
@@ -467,6 +498,9 @@ public sealed class Config : IWindowConfig {{
     await_preparation(&host).unwrap();
     assert_eq!(label(&evaluate(runtime.as_mut(), &window)), Some("before"));
     runtime.reload().unwrap();
+    assert!(
+        matches!(host.pop(), Some(HostMessage::KeyBindings(update)) if update.entries.is_empty())
+    );
     assert!(host.pop().is_none(), "duplicate reload notification");
     assert_eq!(label(&evaluate(runtime.as_mut(), &window)), Some("after"));
     // Saving a broken source must report the error without a reload key.
@@ -501,6 +535,9 @@ public sealed class Config : IWindowConfig {{
     assert_eq!(
         label(&evaluate(runtime.as_mut(), &window)),
         Some("last edit")
+    );
+    assert!(
+        matches!(host.pop(), Some(HostMessage::KeyBindings(update)) if update.entries.is_empty())
     );
     // Cancel a real blocked compiler, including its MSBuild Exec descendant.
     fs::remove_file(&pid).unwrap();

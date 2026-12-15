@@ -16,6 +16,9 @@ public sealed record EvaluatePreviewRequest(WaylandWindowSnapshot Snapshot, stri
 public sealed record EvaluateCandidatePreviewRequest(WaylandWindowSnapshot Snapshot, string? WindowId, EvaluationContext Context);
 public sealed record EvaluateCachedRequest(WaylandWindowSnapshot? Snapshot, string WindowId, EvaluationContext Context);
 public sealed record InvokeHandlerRequest(string WindowId, string HandlerId, EvaluationContext Context);
+public sealed record InvokeKeyBindingRequest(string BindingId);
+public sealed record KeyBindingResult(bool Invoked, IReadOnlyList<RuntimeWindowAction> Actions);
+public sealed record ConfigurationSnapshot(RuntimeKeyBindingConfigUpdate KeyBindings);
 public sealed record WindowClosedRequest(string WindowId);
 public sealed record PrepareAssemblyRequest(string ConfigPath);
 public sealed record LifecycleEnableRequest(string Reason);

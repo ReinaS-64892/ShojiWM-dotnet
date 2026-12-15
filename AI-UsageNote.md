@@ -14,7 +14,7 @@
 初回起動の `preload()` は同期処理です。managed configuration の初期化・検証・切り替えも
 反映時点の同期処理ですが、reload の C# コンパイルは compositor thread で実行しません。
 
-## Native transport ABI v6
+## Native transport ABI v7
 
 Rust ↔ .NET の実行時通信は、操作別 `SWM*` unmanaged export に移行しました。
 JSON invoke、requestId、ExternalRuntimeRequest/Response は廃止しています。
@@ -110,7 +110,7 @@ native response allocation が一回であることは回帰テストでも検�
 | 機能 | C# の対応 | 残る実装・検証 |
 |---|---|---|
 | 起動・終了・reload | 一部（enable、disable、失敗時の旧世代維持、開発時監視） | 既定設定の探索、世代間の persist / restore |
-| key | 未対応 | ID ごとの登録・置換・削除、press / release、ホイール、ハンドラーの呼び出し |
+| key | 一部（世代単位の登録・置換・削除、press / release、ホイール、呼び出し） | 実行中の再登録とリアクティブ更新 |
 | process / env | 未対応 | once、service、spawn、環境変数の変更、再読み込み時の重複防止 |
 | workspace | 未対応 | グループと初期設定、Activate 要求とウィンドウ操作 |
 | output / input | 一部（RenderContext のスナップショット） | 設定反映、追加・削除・変更通知、キーボード配列変更 |
@@ -135,3 +135,20 @@ native response allocation が一回であることは回帰テストでも検�
   TS の persist 相当は旧世代を先に破棄せず、候補に渡すデータだけをコピーする設計が必要です。
 - 最後に実 compositor でキー入力、画面・ワークスペース切替、描画、終了を確認します。
   現在の `validate` は実セッションを起動しません。
+
+## キーバインド
+
+`IWindowConfig.Configure` は世代ごとに `OnEnable` の前に呼び出されます。
+
+```csharp
+public void Configure(IConfigBuilder config)
+{
+    config.Key.Bind("terminal", "Super+T", () => Console.WriteLine("terminal"));
+    config.Key.Bind("overview", "Super", ShowOverview, KeyPhase.Release);
+}
+```
+
+同じ ID は最後の登録が有効です。修飾キー単体は Release、ホイールは Press を指定します。
+ABI v7 で `SWMReadConfiguration` と `SWMInvokeKeyBinding` を追加しました。
+Rust は候補のショートカットを upstream のパーサーで検証し、commit 後に全登録を
+`RuntimeHost` へ通知します。空の一覧は旧登録を削除します。失敗した候補の登録は公開しません。

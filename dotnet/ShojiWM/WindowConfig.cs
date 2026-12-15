@@ -5,6 +5,7 @@ namespace ShojiWM;
 public interface IWindowConfig
 {
     CompositionNode RenderWindow(WaylandWindow window, RenderContext context);
+    void Configure(IConfigBuilder config) { }
     void OnEnable(string reason) { }
     void OnDisable(string reason) { }
     void OnWindowClosed(string windowId) { }

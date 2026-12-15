@@ -14,6 +14,7 @@ public sealed class RuntimeSession : IDisposable
     private ulong nextHandlerId;
     private readonly string generationId = Guid.NewGuid().ToString("N");
     private bool enabled;
+    private ConfigurationBuilder registrations = new();
 
     private IWindowConfig RequireConfig() => config ?? throw new ObjectDisposedException(nameof(RuntimeSession));
 
@@ -75,6 +76,17 @@ public sealed class RuntimeSession : IDisposable
             return new(false, null, []);
         } finally { actions.Clear(); }
     }
+    internal ConfigurationSnapshot ReadConfiguration() => new(registrations.Snapshot());
+    internal KeyBindingResult InvokeKeyBinding(InvokeKeyBindingRequest request)
+    {
+        RequireConfig();
+        actions.Clear();
+        try {
+            var invoked = enabled && registrations.Invoke(request.BindingId);
+            return new(invoked, [.. actions]);
+        } finally { actions.Clear(); }
+    }
+
     public void WindowClosed(WindowClosedRequest request)
     {
         actions.Clear();
@@ -86,7 +98,14 @@ public sealed class RuntimeSession : IDisposable
         actions.Clear();
         try {
             var current = RequireConfig();
-            if (!enabled) { enabled = true; current.OnEnable(request.Reason); }
+            if (!enabled) {
+                var builder = new ConfigurationBuilder();
+                try { current.Configure(builder); }
+                finally { builder.Finish(); }
+                registrations = builder;
+                enabled = true;
+                current.OnEnable(request.Reason);
+            }
             return new([.. actions], current.DebugConfig);
         } finally { actions.Clear(); }
     }
@@ -123,7 +142,7 @@ public sealed class RuntimeSession : IDisposable
     private void Disable(string reason)
     {
         try { if (enabled) config?.OnDisable(reason); }
-        finally { enabled = false; windows.Clear(); actions.Clear(); }
+        finally { enabled = false; registrations.Clear(); windows.Clear(); actions.Clear(); }
     }
     public void Dispose()
     {

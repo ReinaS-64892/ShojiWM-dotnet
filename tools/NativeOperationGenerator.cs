@@ -48,6 +48,13 @@ internal static class NativeOperationGenerator
             new("ArenaString", "HandlerId", "ReadString(input.HandlerId)"),
             new("SwmEvaluationContext", "Context", "ReadContext(input.Context)"),
         ]), Handler),
+        new("ReadConfiguration", null, new("ReadConfiguration", "ConfigurationResult", "ConfigurationSnapshot", [
+            new("AbiRuntimeKeyBindingConfigUpdate", "KeyBindings", "WriteRuntimeKeyBindingConfigUpdate(v.KeyBindings, w, 0)"),
+        ])),
+        new("InvokeKeyBinding", StringInput("InvokeKeyBinding"), new("InvokeKeyBinding", "KeyInvocationResult", "KeyBindingResult", [
+            new("RuntimeWindowActionSlice", "Actions", "WriteRuntimeWindowActionSlice(v.Actions, w, 0)"),
+            new("byte", "Invoked", "(byte)(v.Invoked ? 1 : 0)"),
+        ])),
         new("WindowClosed", StringInput("WindowClosed"), null),
         new("PrepareAssembly", StringInput("PrepareAssembly"), null),
         new("LifecycleEnable", StringInput("LifecycleEnable"), Enable),

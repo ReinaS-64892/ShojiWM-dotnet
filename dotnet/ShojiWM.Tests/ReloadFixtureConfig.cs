@@ -42,6 +42,23 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
         if (failure == "constructor") throw new InvalidOperationException("fixture constructor failure");
     }
 
+    private WaylandWindow? lastWindow;
+
+    public void Configure(IConfigBuilder config)
+    {
+        if (failure == "key") config.Key.Bind("invalid", "Super", () => { });
+        if (text == "initial") {
+            config.Key.Bind("操作", "Alt+F1", () => throw new Exception("replaced binding"));
+            config.Key.Bind("操作", " Super + F2 ", () => {
+                Trace("key");
+                lastWindow?.Focus();
+            });
+            config.Key.Bind("tap", "Super", () => { }, KeyPhase.Release);
+            config.Key.Bind("wheel", "Super+WheelScrollUp", () => { });
+        }
+        if (text == "after") config.Key.Bind("new", "Super+F3", () => lastWindow?.Close());
+    }
+
     public void OnEnable(string reason)
     {
         Trace("enable");
@@ -80,6 +97,7 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
                 new Label { Text = "rejected", Style = new() { FontWeight = System.Text.Json.JsonSerializer.SerializeToElement(700) } },
                 new ClientWindow(), new Button { OnClick = window.Focus }
             ] };
+        if (!context.IsPreview) lastWindow = window;
         var label = text == "environment" ? $"displays:{context.Displays.Count};inputs:{context.Inputs.Count}" : text;
         return new WindowBorder { Children = [new Label { Text = label }, new ClientWindow(), new Button { OnClick = () => {
             Trace("handler");

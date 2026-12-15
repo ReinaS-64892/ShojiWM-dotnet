@@ -1,5 +1,6 @@
 use super::{arena::*, native_generated::*};
 use shojiwm_lib::{
+    runtime_api::RuntimeConfigDelta,
     runtime_debug::RuntimeDebugConfigUpdate,
     runtime_input::RuntimeInputDeviceSnapshot,
     ssd::{RuntimeWindowAction, WaylandOutputSnapshot, WaylandWindowSnapshot, bridge::*},
@@ -75,6 +76,17 @@ pub struct InvokeHandlerResult {
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct ConfigurationResult {
+    pub key_bindings: AbiRuntimeKeyBindingConfigUpdate,
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KeyInvocationResult {
+    pub actions: Slice<AbiRuntimeWindowAction>,
+    pub invoked: u8,
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct EnableResult {
     pub actions: Slice<AbiRuntimeWindowAction>,
     pub debug_config: *const AbiRuntimeDebugConfigUpdate,
@@ -96,6 +108,8 @@ pub struct NativeResult<T> {
 }
 pub type SwmEvaluateResult = NativeResult<EvaluateResult>;
 pub type SwmInvokeHandlerResult = NativeResult<InvokeHandlerResult>;
+pub type SwmReadConfigurationResult = NativeResult<ConfigurationResult>;
+pub type SwmInvokeKeyBindingResult = NativeResult<KeyInvocationResult>;
 pub type SwmLifecycleEnableResult = NativeResult<EnableResult>;
 pub type SwmCommitAssemblyResult = NativeResult<CommitResult>;
 #[repr(C)]
@@ -205,6 +219,29 @@ impl DecodePayload for InvokeHandlerResult {
             node: r.optional(self.node, decode_WireDecorationNode, 0)?,
             actions: r.array(self.actions, decode_RuntimeWindowAction, 0)?,
             invoked: decode_bool(self.invoked)?,
+        })
+    }
+}
+impl DecodePayload for ConfigurationResult {
+    type Owned = RuntimeConfigDelta;
+    fn decode(self, r: &mut Reader) -> Result<Self::Owned, String> {
+        Ok(RuntimeConfigDelta {
+            key_binding_config: Some(decode_RuntimeKeyBindingConfigUpdate(
+                self.key_bindings,
+                r,
+                0,
+            )?),
+            ..Default::default()
+        })
+    }
+}
+impl DecodePayload for KeyInvocationResult {
+    type Owned = shojiwm_lib::ssd::DecorationKeyBindingInvocation;
+    fn decode(self, r: &mut Reader) -> Result<Self::Owned, String> {
+        Ok(Self::Owned {
+            actions: r.array(self.actions, decode_RuntimeWindowAction, 0)?,
+            invoked: decode_bool(self.invoked)?,
+            ..Default::default()
         })
     }
 }
@@ -492,6 +529,11 @@ mod tests {
         assert_eq!(offset_of!(EvaluateResult, actions), 8);
         assert_eq!(size_of::<InvokeHandlerResult>(), 32);
         assert_eq!(offset_of!(InvokeHandlerResult, invoked), 24);
+        assert_eq!(size_of::<SwmReadConfigurationResult>(), 40);
+        assert_eq!(size_of::<SwmInvokeKeyBindingResult>(), 40);
+        assert_eq!(size_of::<ConfigurationResult>(), 16);
+        assert_eq!(size_of::<KeyInvocationResult>(), 24);
+        assert_eq!(offset_of!(KeyInvocationResult, invoked), 16);
         assert_eq!(size_of::<EnableResult>(), 24);
         assert_eq!(offset_of!(EnableResult, debug_config), 16);
         assert_eq!(size_of::<CommitResult>(), 8);
