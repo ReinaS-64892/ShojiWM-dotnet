@@ -1062,6 +1062,11 @@
           "name": "Input",
           "rust": "input",
           "type": "WireInputSettings?"
+        },
+        {
+          "name": "Displays",
+          "rust": "displays",
+          "type": "List<WireOutputSetting>?"
         }
       ]
     },
@@ -1360,6 +1365,77 @@
           "type": "List<WireDeviceSetting>"
         }
       ]
+    },
+    {
+      "name": "WireOutputSetting",
+      "semantic": "super::native::outputs::WireOutputSetting",
+      "fields": [
+        {
+          "name": "Key",
+          "rust": "key",
+          "type": "string"
+        },
+        {
+          "name": "Mode",
+          "rust": "mode",
+          "type": "RuntimeOutputMode?"
+        },
+        {
+          "name": "Source",
+          "rust": "source",
+          "type": "string?"
+        },
+        {
+          "name": "Best",
+          "rust": "best",
+          "type": "bool"
+        },
+        {
+          "name": "Width",
+          "rust": "width",
+          "type": "uint?"
+        },
+        {
+          "name": "Height",
+          "rust": "height",
+          "type": "uint?"
+        },
+        {
+          "name": "RefreshRate",
+          "rust": "refresh_rate",
+          "type": "double?"
+        },
+        {
+          "name": "Auto",
+          "rust": "auto",
+          "type": "bool"
+        },
+        {
+          "name": "X",
+          "rust": "x",
+          "type": "int?"
+        },
+        {
+          "name": "Y",
+          "rust": "y",
+          "type": "int?"
+        },
+        {
+          "name": "Scale",
+          "rust": "scale",
+          "type": "double?"
+        },
+        {
+          "name": "Transform",
+          "rust": "transform",
+          "type": "RuntimeOutputTransform?"
+        },
+        {
+          "name": "Subpixel",
+          "rust": "subpixel",
+          "type": "RuntimeOutputSubpixel?"
+        }
+      ]
     }
   ],
   "enums": [
@@ -1506,6 +1582,41 @@
       "values": [
         "LeftRightMiddle",
         "LeftMiddleRight"
+      ]
+    },
+    {
+      "name": "RuntimeOutputMode",
+      "semantic": "shojiwm_lib::config::RuntimeOutputMode",
+      "values": [
+        "Extend",
+        "Disabled",
+        "Mirror"
+      ]
+    },
+    {
+      "name": "RuntimeOutputTransform",
+      "semantic": "shojiwm_lib::config::RuntimeOutputTransform",
+      "values": [
+        "Normal",
+        "Rotate90",
+        "Rotate180",
+        "Rotate270",
+        "Flipped",
+        "Flipped90",
+        "Flipped180",
+        "Flipped270"
+      ]
+    },
+    {
+      "name": "RuntimeOutputSubpixel",
+      "semantic": "shojiwm_lib::config::RuntimeOutputSubpixel",
+      "values": [
+        "Unknown",
+        "None",
+        "HorizontalRgb",
+        "HorizontalBgr",
+        "VerticalRgb",
+        "VerticalBgr"
       ]
     }
   ]

@@ -4,6 +4,7 @@ namespace ShojiWM;
 public interface IConfigBuilder
 {
     IKeyBindings Key { get; }
+    IOutputs Output { get; }
     IInputDevices Input { get; }
     IWorkspaces Workspace { get; }
     IProcesses Process { get; }

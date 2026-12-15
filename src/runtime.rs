@@ -486,7 +486,8 @@ impl ConfigRuntime for DotNetRuntime {
         // Owned notifications are fire-and-forget; no managed reply is awaited.
         // Environment snapshots are copied into the next semantic request.
         match event {
-            RuntimeEvent::DisplayState(state) => {
+            RuntimeEvent::DisplayState(state) if state != self.displays => {
+                self.devices_dirty = true;
                 self.displays = state;
                 if let Some(evaluator) = &self.evaluator {
                     evaluator.set_display_state(self.displays.clone());

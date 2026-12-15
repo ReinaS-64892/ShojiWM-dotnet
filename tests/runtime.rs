@@ -419,9 +419,9 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
         subpixel: Default::default(),
         detected_subpixel: Default::default(),
     };
-    let displays = BTreeMap::from([("test".into(), output)]);
+    let mut displays = BTreeMap::from([("test".into(), output.clone())]);
     let expected_displays = 1;
-    runtime.post(0.0, RuntimeEvent::DisplayState(displays));
+    runtime.post(0.0, RuntimeEvent::DisplayState(displays.clone()));
     use shojiwm_lib::runtime_input::{RuntimeInputDeviceKindSnapshot, RuntimeInputDeviceSnapshot};
     let mut devices = BTreeMap::from([(
         "keyboard".into(),
@@ -445,9 +445,58 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
     runtime.post(0.0, RuntimeEvent::InputState(devices.clone()));
     settings("environment", "");
     reload(runtime.as_mut(), &host).unwrap();
+    let Some(HostMessage::Env(env)) = host.pop() else {
+        panic!("missing device events")
+    };
+    assert_eq!(env.operations.len(), 2);
+    assert_eq!(env.operations[0].key, "INPUT_EVENT");
+    assert_eq!(env.operations[1].key, "OUTPUT_EVENT");
     assert!(
-        matches!(host.pop(), Some(HostMessage::Env(env)) if env.operations[0].value.as_deref() == Some("1/0/0"))
+        env.operations
+            .iter()
+            .all(|op| op.value.as_deref() == Some("1/0/0"))
     );
+    use shojiwm_lib::config::{
+        RuntimeDisplayModePreference, RuntimeOutputMode, RuntimeOutputPositionPreference,
+        RuntimeOutputSubpixel, RuntimeOutputTransform,
+    };
+    let Some(HostMessage::Display(config)) = host.pop() else {
+        panic!("missing displays")
+    };
+    let main = config.outputs["test"].as_ref().unwrap();
+    assert_eq!(main.mode(), RuntimeOutputMode::Extend);
+    assert_eq!(main.scale, Some(1.25));
+    assert_eq!(main.transform, Some(RuntimeOutputTransform::Rotate90));
+    assert_eq!(main.subpixel, Some(RuntimeOutputSubpixel::HorizontalRgb));
+    assert_eq!(
+        main.resolution,
+        Some(RuntimeDisplayModePreference::Exact {
+            width: 2560,
+            height: 1440,
+            refresh_rate: Some(144.0)
+        })
+    );
+    assert_eq!(
+        main.position,
+        Some(RuntimeOutputPositionPreference::Exact { x: -1280, y: 0 })
+    );
+    let spare = config.outputs["spare"].as_ref().unwrap();
+    assert_eq!(
+        spare.resolution,
+        Some(RuntimeDisplayModePreference::Best("best".into()))
+    );
+    assert_eq!(
+        spare.position,
+        Some(RuntimeOutputPositionPreference::Auto("auto".into()))
+    );
+    let mirror = config.outputs["mirror"].as_ref().unwrap();
+    assert_eq!(mirror.mode(), RuntimeOutputMode::Mirror);
+    assert_eq!(mirror.source.as_deref(), Some("test"));
+    assert_eq!(
+        config.outputs["disabled"].as_ref().unwrap().mode(),
+        RuntimeOutputMode::Disabled
+    );
+    assert!(config.outputs["reset"].is_none() && config.outputs["second"].is_none());
     assert!(
         matches!(host.pop(), Some(HostMessage::KeyBindings(update)) if update.entries.is_empty())
     );
@@ -483,6 +532,38 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
     assert_eq!(
         label(&evaluate(runtime.as_mut(), &window)),
         Some(format!("displays:{expected_displays};inputs:1").as_str())
+    );
+    // Verify output hotplug and a metadata-only change that must not republish the same settings.
+    displays.get_mut("test").unwrap().description = Some("changed".into());
+    runtime.post(0.0, RuntimeEvent::DisplayState(displays.clone()));
+    runtime.request(0.0, RuntimeRequest::SchedulerTick).unwrap();
+    assert!(
+        matches!(host.pop(), Some(HostMessage::Env(env)) if env.operations[0].value.as_deref() == Some("0/1/0"))
+    );
+    assert!(host.pop().is_none());
+    displays.insert(
+        "second".into(),
+        shojiwm_lib::ssd::WaylandOutputSnapshot {
+            name: "second".into(),
+            ..output
+        },
+    );
+    runtime.post(0.0, RuntimeEvent::DisplayState(displays.clone()));
+    runtime.request(0.0, RuntimeRequest::SchedulerTick).unwrap();
+    assert!(
+        matches!(host.pop(), Some(HostMessage::Env(env)) if env.operations[0].value.as_deref() == Some("1/0/0"))
+    );
+    assert!(
+        matches!(host.pop(), Some(HostMessage::Display(config)) if config.outputs["second"].is_some())
+    );
+    displays.remove("second");
+    runtime.post(0.0, RuntimeEvent::DisplayState(displays));
+    runtime.request(0.0, RuntimeRequest::SchedulerTick).unwrap();
+    assert!(
+        matches!(host.pop(), Some(HostMessage::Env(env)) if env.operations[0].value.as_deref() == Some("0/0/1"))
+    );
+    assert!(
+        matches!(host.pop(), Some(HostMessage::Display(config)) if config.outputs["second"].is_none())
     );
     // Flush posted snapshots on a tick. Equal state or an unchanged factory
     // result must not trigger a configuration feedback loop.

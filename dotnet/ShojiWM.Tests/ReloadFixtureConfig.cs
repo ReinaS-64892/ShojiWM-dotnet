@@ -68,6 +68,21 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
             };
         }
         if (text == "environment") {
+            config.Output.Configure(ctx => new Dictionary<string, OutputConfig?> {
+                ["test"] = new OutputConfig.Extend {
+                    Resolution = OutputResolution.Exact(2560, 1440, 144),
+                    Position = OutputPosition.At(-1280, 0), Scale = 1.25,
+                    Transform = ShojiWM.Wire.RuntimeOutputTransform.Rotate90,
+                    Subpixel = ShojiWM.Wire.RuntimeOutputSubpixel.HorizontalRgb
+                },
+                ["spare"] = new OutputConfig.Extend { Resolution = OutputResolution.Best, Position = OutputPosition.Auto },
+                ["mirror"] = new OutputConfig.Mirror("test"),
+                ["disabled"] = new OutputConfig.Disabled(),
+                ["reset"] = null,
+                ["second"] = ctx.Outputs.Count > 1 ? new OutputConfig.Extend() : null,
+            });
+            config.Output.Changed += change => config.Env.Set("OUTPUT_EVENT",
+                $"{change.Added.Count}/{change.Changed.Count}/{change.Removed.Count}");
             config.Input.Configure(devices => new() {
                 Global = new() {
                     Keyboard = new() { Layout = "jp", RepeatRate = 31, RepeatDelay = 320 },

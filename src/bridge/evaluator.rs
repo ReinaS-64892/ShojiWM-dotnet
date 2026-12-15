@@ -238,6 +238,9 @@ impl DotNetDecorationEvaluator {
             layout: state.layout.clone(),
         };
         let response = self.use_host(&mut state, |host| host.device_state(request))?;
+        if let Some(updates) = &response.updates {
+            state.has_input_config |= updates.delta.input_config.is_some();
+        }
         self.publish_callback(response.updates)?;
         Ok(response.actions)
     }

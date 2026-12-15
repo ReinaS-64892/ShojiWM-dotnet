@@ -1,3 +1,5 @@
+#[path = "outputs.rs"]
+pub mod outputs;
 #[path = "processes.rs"]
 pub mod processes;
 use super::{arena::*, native_generated::*};
@@ -230,6 +232,7 @@ pub struct WireInputSettings {
     pub devices: Vec<WireDeviceSetting>,
 }
 pub struct WireUpdates {
+    pub displays: Option<Vec<outputs::WireOutputSetting>>,
     pub input: Option<WireInputSettings>,
     pub workspace: Option<shojiwm_lib::runtime_workspace::RuntimeWorkspaceConfigUpdate>,
     pub processes: Vec<processes::WireProcessLaunch>,
@@ -250,6 +253,7 @@ impl ConfigUpdates {
         Ok(Some(Box::new(Self {
             env: updates.env,
             delta: RuntimeConfigDelta {
+                display_config: updates.displays.map(outputs::display_config).transpose()?,
                 workspace_config: updates.workspace,
                 input_config: updates.input.map(|input| {
                     shojiwm_lib::runtime_input::RuntimeInputConfigUpdate {

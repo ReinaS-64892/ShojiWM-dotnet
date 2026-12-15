@@ -14,7 +14,7 @@
 初回起動の `preload()` は同期処理です。managed configuration の初期化・検証・切り替えも
 反映時点の同期処理ですが、reload の C# コンパイルは compositor thread で実行しません。
 
-## Native transport ABI v11
+## Native transport ABI v12
 
 Rust ↔ .NET の実行時通信は、操作別 `SWM*` unmanaged export に移行しました。
 JSON invoke、requestId、ExternalRuntimeRequest/Response は廃止しています。
@@ -114,7 +114,7 @@ native response allocation が一回であることは回帰テストでも検�
 | process / env | 一部（once、service、spawn、共通・個別の環境変数） | 実セッションでの再起動ポリシー検証 |
 | workspace | 対応（グループ設定、Activate 通知、再設定、ウィンドウ操作） | 実セッションでの切り替え確認 |
 | input | 対応（共通・機器別設定、追加・変更・削除通知、配列変更） | 実機での入力確認 |
-| output | 一部（RenderContext のスナップショット） | 設定反映、追加・削除・変更通知 |
+| output | 対応（拡張・ミラー・無効化、設定と変更通知） | 実機でのモード変更確認 |
 | cursor / pointer | 未対応 | 設定、移動・スワイプの同期処理と非同期応答、購読解除 |
 | window.composition | 一部（WindowBorder、Box、Label、Button、Image、ClientWindow） | AppIcon、ManagedWindow、ShaderEffect、FontWeight、動的な子要素 |
 | window.decoration / event | 一部（評価、プレビュー、クリック、終了通知） | 装飾方針、open、initial configure、first commit、focus、start close |
@@ -228,3 +228,27 @@ ABI v11 から、初期化と reload 候補の検証時に最新の接続情報�
 実行中の変更は次の要求または scheduler tick でまとめて処理します。
 `Changed` の `Added`、`Changed`、`Removed` は ID ごとの辞書です。
 設定結果が変わらない場合は再送を省き、`Reconfigure()` で明示的に再送できます。
+
+## ディスプレイ
+
+`Configure` で接続情報から出力ごとの設定を返す関数を登録します。
+ABI v12 から、出力が一台以上あるときに評価し、結果が変われば再通知します。
+
+```csharp
+config.Output.Configure(state => new Dictionary<string, OutputConfig?> {
+    ["DP-1"] = new OutputConfig.Extend {
+        Resolution = OutputResolution.Exact(2560, 1440, 144),
+        Position = OutputPosition.At(0, 0),
+        Scale = 1.25
+    },
+    ["DP-2"] = new OutputConfig.Mirror("DP-1"),
+    ["HDMI-A-1"] = new OutputConfig.Disabled(),
+    ["DP-3"] = null
+});
+```
+
+`state.Connected` は接続中の全出力、`state.Outputs` は有効な出力です。
+`OutputResolution.Best` と `OutputPosition.Auto` で自動選択もできます。
+upstream は辞書の指定項目だけを更新します。以前の設定を削除するには
+対象の名前に null を指定します。`config.Output.Changed` は追加・変更・削除を通知し、
+`config.Output.Reconfigure()` は明示的に再評価と再送を行います。

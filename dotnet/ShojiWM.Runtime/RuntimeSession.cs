@@ -91,6 +91,7 @@ public sealed class RuntimeSession : IDisposable
     {
         using var changes = registrations.Updates.Begin(startup);
         registrations.Inputs.Sync(request);
+        registrations.Outputs.Sync(request);
         return new(registrations.Snapshot(), registrations.Registry.Entries, changes.Complete());
     }
 
@@ -100,6 +101,7 @@ public sealed class RuntimeSession : IDisposable
         actions.Clear();
         try {
             registrations.Inputs.Sync(request);
+            registrations.Outputs.Sync(request);
             return new(true, null, [.. actions]) { Updates = changes.Complete() };
         } finally { actions.Clear(); }
     }

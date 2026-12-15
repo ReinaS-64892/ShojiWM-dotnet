@@ -19,12 +19,13 @@ internal static class BindingGenerator
         "ShojiWM/src/shojiwm_lib/src/activation_environment.rs",
         "ShojiWM/src/shojiwm_lib/src/runtime_workspace.rs",
         "ShojiWM/src/shojiwm_lib/src/keyboard_layout.rs",
+        "ShojiWM/src/shojiwm_lib/src/config.rs",
     ];
 
     internal const string Output = "dotnet/ShojiWM/Generated/Protocol.g.cs";
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private static readonly string[] RootTypes =
-        ["WaylandWindowSnapshot", "WaylandOutputSnapshot", "RuntimeInputDeviceSnapshot", "RuntimeInputConfig", "KeyboardLayoutSnapshot", "WireDecorationNode", "RuntimeWindowAction", "RuntimeDebugConfigUpdate", "RuntimeKeyBindingConfigUpdate", "RuntimeEnvUpdates", "RuntimeWorkspaceConfigUpdate", "RuntimeWorkspaceActivateRequestSnapshot", "WireRuntimeHandler", "WireWindowAction"];
+        ["WaylandWindowSnapshot", "WaylandOutputSnapshot", "RuntimeInputDeviceSnapshot", "RuntimeInputConfig", "KeyboardLayoutSnapshot", "RuntimeOutputMode", "RuntimeOutputTransform", "RuntimeOutputSubpixel", "WireDecorationNode", "RuntimeWindowAction", "RuntimeDebugConfigUpdate", "RuntimeKeyBindingConfigUpdate", "RuntimeEnvUpdates", "RuntimeWorkspaceConfigUpdate", "RuntimeWorkspaceActivateRequestSnapshot", "WireRuntimeHandler", "WireWindowAction"];
     private static readonly Dictionary<string, string> Custom = new(StringComparer.Ordinal)
     {
         ["WireDecorationChild"] = "WireDecorationNode", // MVP: node children only
@@ -183,6 +184,7 @@ internal static class BindingGenerator
             {
                 // These immutable leaf models are compared when devices change.
                 string declaration = name is "RuntimeInputDeviceSnapshot" or "RuntimeInputDeviceKindSnapshot"
+                    or "OutputModeSnapshot" or "OutputPositionSnapshot"
                     or "KeyboardLayoutSnapshot" or "RuntimeInputDeviceConfig" or "RuntimeKeyboardInputConfig"
                     or "RuntimePointerInputConfig" or "RuntimeTouchpadInputConfig" ? "record" : "class";
                 lines.AddRange([$"public {declaration} {name}", "{"]);
