@@ -14,7 +14,7 @@
 初回起動の `preload()` は同期処理です。managed configuration の初期化・検証・切り替えも
 反映時点の同期処理ですが、reload の C# コンパイルは compositor thread で実行しません。
 
-## Native transport ABI v17
+## Native transport ABI v18
 
 Rust ↔ .NET の実行時通信は、操作別 `SWM*` unmanaged export に移行しました。
 JSON invoke、requestId、ExternalRuntimeRequest/Response は廃止しています。
@@ -119,7 +119,7 @@ native response allocation が一回であることは回帰テストでも検�
 | window.composition | 一部（WindowBorder、Box、Label、Button、Image、ClientWindow） | AppIcon、ManagedWindow、ShaderEffect、FontWeight、動的な子要素 |
 | window.decoration / event | 一部（装飾方針、評価、プレビュー、クリック、open、initial configure、first commit、focus、start close、close） | アニメーション描画、実セッションでの装飾切り替え |
 | window の操作と要求 | 一部（移動・リサイズ通知、最大化・最小化・全画面・activate 要求への応答、close、focus などの発行） | 重なり順、リアクティブ更新 |
-| signals / scheduler / runtime | 一部（ウィンドウ単位のキャッシュ、終了期限の SchedulerTick と次回実行時刻） | 依存関係、差分更新、再描画抑制、汎用タイマー |
+| signals / scheduler / runtime | 一部（ウィンドウ単位のキャッシュ、終了期限と汎用タイマーの SchedulerTick、次回実行時刻） | 依存関係、差分更新、再描画抑制 |
 | animation / effect | 未対応 | 座標・サイズ・変形、補間、シェーダー、背景・ウィンドウ効果 |
 | layer / popup | 未対応 | レイヤーの生成・変更・破棄と作成済み効果の評価、ポップアップ効果 |
 | debug | 一部（DebugConfig の enable / commit 時反映） | 動的変更、設定解除 |
@@ -357,3 +357,21 @@ public WindowDecorationModeSnapshot DecorationPolicy(
 
 `context.Protocol` と `context.Reason` でプロトコルや判定理由を参照できます。
 判定は Open や FirstCommit を発生させません。ウィンドウ操作のないスナップショットを渡します。
+
+### 周期タイマー
+
+ABI v18 から `config.Scheduler.CreatePoll` でタイマーを登録できます。
+
+```csharp
+config.Scheduler.CreatePoll(500, poll =>
+{
+    Console.WriteLine(poll.NowMs);
+    poll.Cancel();
+}, invalidateRuntime: false);
+```
+
+間隔は正の有限値をミリ秒で指定し、小数部を切り捨てて最低 1 ms とします。
+`SchedulerTick` の時刻が期限に達すると登録順に呼び出します。遅れたときも一回だけ実行し、
+その時刻から次の期限を決めます。`NowMs` は直近の発火バッチの compositor 時刻です。
+既定では実行後にランタイム全体を更新対象とし、`invalidateRuntime: false` で抑制できます。
+`Cancel()` は複数回呼べます。reload に成功すると旧世代のタイマーは破棄され、失敗時は継続します。

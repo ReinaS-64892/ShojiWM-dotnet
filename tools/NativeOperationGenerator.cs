@@ -86,6 +86,9 @@ internal static class NativeOperationGenerator
         new("WorkspaceActivate", new("WorkspaceActivate", "SwmWorkspaceActivateInput", [
             new("AbiRuntimeWorkspaceActivateRequestSnapshot", "Event", "ReadRuntimeWorkspaceActivateRequestSnapshot(input.Event, 0)"),
         ]), Handler),
+        new("SchedulerTick", new("SchedulerTick", "SwmSchedulerTickInput", [
+            new("AbiSchedulerTickSnapshot", "Tick", "ReadSchedulerTickSnapshot(input.Tick, 0)"),
+        ]), Handler),
         new("DeviceState", Devices, Handler),
         new("ReadConfiguration", Devices, new("ReadConfiguration", "ConfigurationResult", "ConfigurationSnapshot", [
             new("WireProcessEntrySlice", "Entries", "WriteWireProcessEntrySlice(v.Entries, w, 0)"),
@@ -164,7 +167,7 @@ internal static class NativeOperationGenerator
             if (operation.Result == Handler || operation.Name is "EvaluatePreview" or "Evaluate" or "EvaluateCached" or "InvokeKeyBinding")
             {
                 string id = operation.Name switch {
-                    "WindowClosed" => "null",
+                    "SchedulerTick" or "WindowClosed" => "null",
                     "WindowMaximize" or "WindowMinimize" or "WindowActivate" or "WindowFullscreen" or
                     "Evaluate" or "EvaluatePreview" => "request.Snapshot.Id",
                     "InvokeKeyBinding" or "PointerMove" or "GestureSwipe" or "WorkspaceActivate" or "DeviceState" => "null",

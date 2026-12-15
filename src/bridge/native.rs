@@ -251,7 +251,31 @@ pub struct WireInputSettings {
     pub global: Option<shojiwm_lib::runtime_input::RuntimeInputDeviceConfig>,
     pub devices: Vec<WireDeviceSetting>,
 }
+#[derive(Debug)]
+pub struct WirePoll {
+    pub id: u64,
+    pub interval_ms: f64,
+}
+pub struct SchedulerTickSnapshot {
+    pub now_ms: f64,
+    pub due: Vec<u64>,
+}
+#[repr(C)]
+pub struct SwmSchedulerTickInput {
+    tick: AbiSchedulerTickSnapshot,
+}
+impl SchedulerTickSnapshot {
+    pub fn borrowed(&self) -> Result<(Writer, SwmSchedulerTickInput), String> {
+        borrowed(|w| {
+            Ok(SwmSchedulerTickInput {
+                tick: encode_SchedulerTickSnapshot(self, w)?,
+            })
+        })
+    }
+}
+
 pub struct WireUpdates {
+    pub polls: Vec<WirePoll>,
     pub events: Option<shojiwm_lib::ssd::RuntimeEventConfigUpdate>,
     pub pointer: Option<shojiwm_lib::runtime_pointer::RuntimePointerConfigUpdate>,
     pub cursor: Option<shojiwm_lib::cursor::RuntimeCursorConfigUpdate>,
@@ -264,6 +288,7 @@ pub struct WireUpdates {
 
 #[derive(Debug, Default)]
 pub struct ConfigUpdates {
+    pub polls: Vec<WirePoll>,
     pub cursor: Option<shojiwm_lib::cursor::RuntimeCursorConfigUpdate>,
     pub delta: RuntimeConfigDelta,
     pub env: Option<RuntimeEnvUpdates>,
@@ -275,6 +300,7 @@ impl ConfigUpdates {
             return Ok(None);
         };
         Ok(Some(Box::new(Self {
+            polls: updates.polls,
             env: updates.env,
             cursor: updates.cursor,
             delta: RuntimeConfigDelta {

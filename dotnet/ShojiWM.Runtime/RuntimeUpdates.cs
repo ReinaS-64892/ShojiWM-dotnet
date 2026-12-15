@@ -5,6 +5,7 @@ namespace ShojiWM.Runtime;
 
 internal sealed class WireUpdates
 {
+    public List<WirePoll> Polls { get; init; } = [];
     public List<WireProcessLaunch> Processes { get; init; } = [];
     public RuntimeWorkspaceConfigUpdate? Workspace { get; set; }
     public List<WireOutputSetting>? Displays { get; set; }
@@ -24,8 +25,9 @@ internal sealed partial class RuntimeUpdates : IRuntimeEnvironment, ICursor, IPo
     private WireUpdates? pending;
     private ImmutableDictionary<string, string?> inherited = ImmutableDictionary<string, string?>.Empty;
     internal readonly record struct State(ImmutableDictionary<string, string?> Values,
-        RuntimeCursorConfigUpdate? Cursor, RuntimePointerConfigUpdate? Pointer, Listeners Events);
-    internal State Committed { get; set; } = new(ImmutableDictionary<string, string?>.Empty, null, null, new());
+        RuntimeCursorConfigUpdate? Cursor, RuntimePointerConfigUpdate? Pointer, Listeners Events,
+        ImmutableDictionary<ulong, Registration> Polls);
+    internal State Committed { get; set; } = new(ImmutableDictionary<string, string?>.Empty, null, null, new(), ImmutableDictionary<ulong, Registration>.Empty);
     private ImmutableDictionary<string, string?> Values => Committed.Values;
     private ImmutableDictionary<string, string?>? edits;
     internal void Inherit(RuntimeUpdates previous) => inherited = previous.inherited.SetItems(previous.Values);
@@ -173,12 +175,13 @@ internal sealed partial class RuntimeUpdates : IRuntimeEnvironment, ICursor, IPo
         {
             owner.Committed = new(owner.edits ?? owner.Values,
                 owner.pending?.Cursor ?? owner.Committed.Cursor,
-                owner.pending?.Pointer ?? owner.Committed.Pointer, owner.Events);
+                owner.pending?.Pointer ?? owner.Committed.Pointer, owner.Events, owner.Polls);
             return owner.pending;
         }
         public void Dispose()
         {
             owner.active = false;
+            owner.polls = null;
             owner.subscriptions = null;
             owner.edits = null;
             owner.pending = null;

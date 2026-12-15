@@ -1082,6 +1082,11 @@
           "name": "Events",
           "rust": "events",
           "type": "RuntimeEventConfigUpdate?"
+        },
+        {
+          "name": "Polls",
+          "rust": "polls",
+          "type": "List<WirePoll>"
         }
       ]
     },
@@ -1947,6 +1952,38 @@
           "name": "Mode",
           "rust": "mode",
           "type": "WindowDecorationModeSnapshot"
+        }
+      ]
+    },
+    {
+      "name": "WirePoll",
+      "semantic": "super::native::WirePoll",
+      "fields": [
+        {
+          "name": "Id",
+          "rust": "id",
+          "type": "ulong"
+        },
+        {
+          "name": "IntervalMs",
+          "rust": "interval_ms",
+          "type": "double"
+        }
+      ]
+    },
+    {
+      "name": "SchedulerTickSnapshot",
+      "semantic": "super::native::SchedulerTickSnapshot",
+      "fields": [
+        {
+          "name": "NowMs",
+          "rust": "now_ms",
+          "type": "double"
+        },
+        {
+          "name": "Due",
+          "rust": "due",
+          "type": "List<ulong>"
         }
       ]
     }

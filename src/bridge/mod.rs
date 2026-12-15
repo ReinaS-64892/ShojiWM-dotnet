@@ -6,4 +6,5 @@ mod host;
 mod native;
 mod native_generated;
 mod process;
+mod scheduler;
 pub(crate) mod source;

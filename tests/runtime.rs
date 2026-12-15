@@ -305,7 +305,7 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
     );
     assert!(matches!(
         runtime.request(0.0, RuntimeRequest::SchedulerTick).unwrap(),
-        RuntimeReply::Unhandled
+        RuntimeReply::SchedulerTick(tick) if !tick.dirty && tick.next_poll_in_ms.is_none()
     ));
     assert!(matches!(runtime.request(0.0, key("missing")).unwrap(),
         RuntimeReply::KeyBinding(reply) if !reply.invoked && reply.actions.is_empty()));
@@ -332,6 +332,22 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
     );
     assert!(
         matches!(&actions[0].launch, RuntimeProcessLaunch::Command { command } if command == &["terminal", "two words"])
+    );
+    assert!(matches!(runtime.request(2000.25, key("tap")).unwrap(),
+        RuntimeReply::KeyBinding(reply) if reply.invoked && reply.next_poll_in_ms == Some(10)));
+    assert!(
+        matches!(runtime.request(2007.75, RuntimeRequest::SchedulerTick).unwrap(),
+        RuntimeReply::SchedulerTick(tick) if !tick.dirty && tick.next_poll_in_ms == Some(3))
+    );
+    assert!(matches!(runtime.request(1999., key("missing")).unwrap(),
+        RuntimeReply::KeyBinding(reply) if reply.next_poll_in_ms == Some(3)));
+    assert!(
+        matches!(runtime.request(2010.25, RuntimeRequest::SchedulerTick).unwrap(),
+        RuntimeReply::SchedulerTick(tick) if tick.dirty && tick.runtime_dirty && tick.next_poll_in_ms == Some(50)
+        && tick.actions.len() == 1 && tick.actions[0].action == WaylandWindowAction::Focus)
+    );
+    assert!(
+        matches!(host.pop(), Some(HostMessage::Env(env)) if env.operations[0].value.as_deref() == Some("2010.25"))
     );
     for failure in [
         "constructor",
@@ -392,6 +408,12 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
         }
         assert!(host.pop().is_none());
     }
+    // Failed reloads preserve polls. A late tick runs a poll only once.
+    assert!(
+        matches!(runtime.request(2300., RuntimeRequest::SchedulerTick).unwrap(),
+        RuntimeReply::SchedulerTick(tick) if !tick.dirty && tick.next_poll_in_ms == Some(50)
+        && tick.actions.len() == 1 && tick.actions[0].action == WaylandWindowAction::Close)
+    );
     settings("after", "");
     reload(runtime.as_mut(), &host).unwrap();
     assert!(matches!(host.pop(), Some(HostMessage::Workspace(config)) if config.groups.is_empty()));
@@ -408,6 +430,10 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
     assert!(matches!(host.pop(), Some(HostMessage::Process(update)) if update.entries.is_empty()));
     assert!(matches!(host.pop(), Some(HostMessage::Debug(update)) if update.fps_counter));
     assert!(host.pop().is_none());
+    assert!(
+        matches!(runtime.request(2400., RuntimeRequest::SchedulerTick).unwrap(),
+        RuntimeReply::SchedulerTick(tick) if tick.next_poll_in_ms.is_none() && tick.actions.is_empty())
+    );
     let tree = evaluate(runtime.as_mut(), &window);
     assert_eq!(label(&tree), Some("after"));
     exercise_policy(runtime.as_mut(), &window, false);
@@ -666,6 +692,7 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
         "handler",
         "key",
         "workspace",
+        "poll",
         "move-end",
         "swipe",
         "disable",

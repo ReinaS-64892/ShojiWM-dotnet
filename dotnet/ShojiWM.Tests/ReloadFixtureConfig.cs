@@ -184,7 +184,18 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
                 Trace("key");
                 lastWindow?.Focus();
             });
-            config.Key.Bind("tap", "Super", () => { }, KeyPhase.Release);
+            config.Key.Bind("tap", "Super", () => {
+                IPoll? other = null;
+                config.Scheduler.CreatePoll(10.8, poll => {
+                    Trace("poll");
+                    other!.Cancel();
+                    lastWindow?.Focus();
+                    config.Env.Set("CLOCK", poll.NowMs.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    poll.Cancel();
+                    config.Scheduler.CreatePoll(50, _ => lastWindow?.Close(), invalidateRuntime: false);
+                });
+                other = config.Scheduler.CreatePoll(10, _ => throw new Exception("cancelled poll ran"));
+            }, KeyPhase.Release);
             config.Key.Bind("wheel", "Super+WheelScrollUp", () => {
                 config.Env.Set("SHOJI_TEST_SHARED", "wheel");
                 config.Cursor.Reload();

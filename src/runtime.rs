@@ -427,6 +427,9 @@ impl ConfigRuntime for DotNetRuntime {
     ) -> Result<RuntimeReply, RuntimeError> {
         self.ensure_running()?;
         let now = now_ms as u64;
+        if self.enabled {
+            self.evaluator()?.begin_turn(now_ms)?;
+        }
         // As with the TS runtime, post() only records the latest snapshots.
         // Flush them before dispatch, including on an otherwise idle scheduler tick.
         if self.enabled && self.devices_dirty {
@@ -470,13 +473,12 @@ impl ConfigRuntime for DotNetRuntime {
                     .invoke_handler(window_id, handler_id, now)?,
             )),
             RuntimeRequest::Decoration(DecorationRequest::StartClose { window_id }) => {
-                let mut result = self.evaluator()?.start_close(window_id, now)?;
+                let result = self.evaluator()?.start_close(window_id, now)?;
                 if let Some(duration) = result.close_animation_duration_ms.filter(|ms| *ms > 0) {
                     self.close_deadlines
                         .entry(window_id.into())
                         .or_insert(Some(now.saturating_add(duration)));
                 }
-                result.next_poll_in_ms = self.next_close_poll(now);
                 RuntimeReply::Handler(Box::new(result))
             }
             RuntimeRequest::Decoration(DecorationRequest::Closed { window_id }) => {
@@ -497,10 +499,8 @@ impl ConfigRuntime for DotNetRuntime {
             RuntimeRequest::Input(InputRequest::KeyBinding { binding_id }) => {
                 RuntimeReply::KeyBinding(self.evaluator()?.invoke_key_binding(binding_id)?)
             }
-            RuntimeRequest::SchedulerTick
-                if !self.device_actions.is_empty() || self.next_close_poll(now).is_some() =>
-            {
-                let mut tick = shojiwm_lib::ssd::DecorationSchedulerTick::default();
+            RuntimeRequest::SchedulerTick if self.enabled => {
+                let mut tick = self.evaluator()?.tick()?;
                 for (id, deadline) in &mut self.close_deadlines {
                     if deadline.is_some_and(|at| at <= now) {
                         // Keep a tombstone until Closed so a duplicate StartClose
@@ -516,7 +516,6 @@ impl ConfigRuntime for DotNetRuntime {
                         });
                     }
                 }
-                tick.next_poll_in_ms = self.next_close_poll(now);
                 RuntimeReply::SchedulerTick(tick)
             }
             // Old .NET implementation used DecorationEvaluator's defaults here.
@@ -540,10 +539,33 @@ impl ConfigRuntime for DotNetRuntime {
                 actions.splice(..0, self.device_actions.drain(..));
             }
         }
+        if self.enabled {
+            let next = self
+                .evaluator()?
+                .next_poll()?
+                .into_iter()
+                .chain(self.next_close_poll(now))
+                .min();
+            let delay = match &mut reply {
+                RuntimeReply::Evaluation(r) => Some(&mut r.next_poll_in_ms),
+                RuntimeReply::CachedEvaluation(r) => Some(&mut r.next_poll_in_ms),
+                RuntimeReply::Handler(r) => Some(&mut r.next_poll_in_ms),
+                RuntimeReply::WindowMove(r) => Some(&mut r.next_poll_in_ms),
+                RuntimeReply::WindowResize(r) => Some(&mut r.next_poll_in_ms),
+                RuntimeReply::WindowStateRequest(r) => Some(&mut r.next_poll_in_ms),
+                RuntimeReply::PointerHook(r) => Some(&mut r.next_poll_in_ms),
+                RuntimeReply::KeyBinding(r) => Some(&mut r.next_poll_in_ms),
+                RuntimeReply::SchedulerTick(r) => Some(&mut r.next_poll_in_ms),
+                _ => None,
+            };
+            if let Some(delay) = delay {
+                *delay = next;
+            }
+        }
         Ok(reply)
     }
 
-    fn post(&mut self, _now_ms: f64, event: RuntimeEvent) {
+    fn post(&mut self, now_ms: f64, event: RuntimeEvent) {
         if self.stopped {
             return;
         }
@@ -552,12 +574,12 @@ impl ConfigRuntime for DotNetRuntime {
         match event {
             RuntimeEvent::PointerMove(event) if self.enabled => {
                 if let Some(evaluator) = &self.evaluator {
-                    self.pointer.post(evaluator, Hook::Move(event));
+                    self.pointer.post(evaluator, now_ms, Hook::Move(event));
                 }
             }
             RuntimeEvent::GestureSwipe(event) if self.enabled => {
                 if let Some(evaluator) = &self.evaluator {
-                    self.pointer.post(evaluator, Hook::Swipe(event));
+                    self.pointer.post(evaluator, now_ms, Hook::Swipe(event));
                 }
             }
             RuntimeEvent::DisplayState(state) if state != self.displays => {

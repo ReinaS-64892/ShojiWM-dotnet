@@ -11,7 +11,7 @@ use std::{
     sync::{OnceLock, mpsc},
     thread::{self, JoinHandle},
 };
-const ABI_VERSION: u32 = 17;
+const ABI_VERSION: u32 = 18;
 type Initialize = extern "system" fn(ArenaString) -> SwmStatusResult;
 type Shutdown = extern "system" fn() -> SwmStatusResult;
 #[derive(Clone, Copy)]
@@ -35,6 +35,7 @@ struct DotNetExports {
     pointer_move: extern "system" fn(SwmPointerMoveInput) -> SwmInvokeHandlerResult,
     gesture_swipe: extern "system" fn(SwmGestureSwipeInput) -> SwmInvokeHandlerResult,
     workspace_activate: extern "system" fn(SwmWorkspaceActivateInput) -> SwmInvokeHandlerResult,
+    scheduler_tick: extern "system" fn(SwmSchedulerTickInput) -> SwmInvokeHandlerResult,
     device_state: extern "system" fn(SwmDeviceStateInput) -> SwmInvokeHandlerResult,
     read_configuration: extern "system" fn(SwmDeviceStateInput) -> SwmReadConfigurationResult,
     invoke_key_binding: extern "system" fn(ArenaString) -> SwmInvokeKeyBindingResult,
@@ -123,7 +124,7 @@ fn find_hostfxr() -> Result<PathBuf, String> {
 
 fn bootstrap(path: &Path) -> Result<DotNetExports, String> {
     if std::mem::size_of::<usize>() != 8 {
-        return Err("native ABI v17 requires 64-bit pointers".into());
+        return Err("native ABI v18 requires 64-bit pointers".into());
     }
     let path = component_path(path)?;
     let loaded = BOOTSTRAP.get_or_init(|| {
@@ -174,6 +175,7 @@ fn bootstrap(path: &Path) -> Result<DotNetExports, String> {
         let pointer_move = *loader.get_function_with_unmanaged_callers_only::<fn(SwmPointerMoveInput) -> SwmInvokeHandlerResult>(name, pdcstr!("SWMPointerMove")).map_err(|e| e.to_string())?;
         let gesture_swipe = *loader.get_function_with_unmanaged_callers_only::<fn(SwmGestureSwipeInput) -> SwmInvokeHandlerResult>(name, pdcstr!("SWMGestureSwipe")).map_err(|e| e.to_string())?;
         let workspace_activate = *loader.get_function_with_unmanaged_callers_only::<fn(SwmWorkspaceActivateInput) -> SwmInvokeHandlerResult>(name, pdcstr!("SWMWorkspaceActivate")).map_err(|e| e.to_string())?;
+        let scheduler_tick = *loader.get_function_with_unmanaged_callers_only::<fn(SwmSchedulerTickInput) -> SwmInvokeHandlerResult>(name, pdcstr!("SWMSchedulerTick")).map_err(|e| e.to_string())?;
         let device_state = *loader.get_function_with_unmanaged_callers_only::<fn(SwmDeviceStateInput) -> SwmInvokeHandlerResult>(name, pdcstr!("SWMDeviceState")).map_err(|e| e.to_string())?;
         let read_configuration = *loader.get_function_with_unmanaged_callers_only::<fn(SwmDeviceStateInput) -> SwmReadConfigurationResult>(name, pdcstr!("SWMReadConfiguration")).map_err(|e| e.to_string())?;
         let invoke_key_binding = *loader.get_function_with_unmanaged_callers_only::<fn(ArenaString) -> SwmInvokeKeyBindingResult>(name, pdcstr!("SWMInvokeKeyBinding")).map_err(|e| e.to_string())?;
@@ -186,7 +188,7 @@ fn bootstrap(path: &Path) -> Result<DotNetExports, String> {
         let abort_assembly = *loader.get_function_with_unmanaged_callers_only::<fn() -> SwmStatusResult>(name, pdcstr!("SWMAbortAssembly")).map_err(|e| e.to_string())?;
         let drain_preload = *loader.get_function_with_unmanaged_callers_only::<fn() -> SwmStatusResult>(name, pdcstr!("SWMDrainPreload")).map_err(|e| e.to_string())?;
         let shutdown_assemblies = *loader.get_function_with_unmanaged_callers_only::<fn() -> SwmStatusResult>(name, pdcstr!("SWMShutdownAssemblies")).map_err(|e| e.to_string())?;
-        Ok((path.clone(), DotNetExports { initialize, shutdown, arena_free, evaluate, evaluate_preview, evaluate_candidate_preview, evaluate_cached, invoke_handler, decoration_policy, window_move, window_resize, window_maximize, window_minimize, window_fullscreen, window_activate, pointer_move, gesture_swipe, workspace_activate, device_state, read_configuration, invoke_key_binding, start_close, window_closed, prepare_assembly, lifecycle_enable, lifecycle_disable, commit_assembly, abort_assembly, drain_preload, shutdown_assemblies }))
+        Ok((path.clone(), DotNetExports { initialize, shutdown, arena_free, evaluate, evaluate_preview, evaluate_candidate_preview, evaluate_cached, invoke_handler, decoration_policy, window_move, window_resize, window_maximize, window_minimize, window_fullscreen, window_activate, pointer_move, gesture_swipe, workspace_activate, scheduler_tick, device_state, read_configuration, invoke_key_binding, start_close, window_closed, prepare_assembly, lifecycle_enable, lifecycle_disable, commit_assembly, abort_assembly, drain_preload, shutdown_assemblies }))
     });
     match loaded {
         Ok((active, api)) if active == &path => Ok(*api),
@@ -540,6 +542,15 @@ impl InProcessDotNetHost {
         request: WorkspaceActivateRequest,
     ) -> Result<HandlerResponse, BridgeError> {
         self.on_runtime_thread(move |host| host.workspace_activate(request))
+    }
+    pub fn scheduler_tick(
+        &mut self,
+        tick: SchedulerTickSnapshot,
+    ) -> Result<HandlerResponse, BridgeError> {
+        self.on_runtime_thread(move |host| {
+            let (_owner, input) = tick.borrowed()?;
+            (host.api.scheduler_tick)(input).decode(host.api.arena_free)
+        })
     }
     pub fn device_state(
         &mut self,

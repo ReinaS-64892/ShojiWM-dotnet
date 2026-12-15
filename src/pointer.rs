@@ -16,11 +16,12 @@ pub(crate) enum Hook {
 #[derive(Default)]
 struct Pending {
     event: Option<Hook>,
+    now_ms: f64,
     stopped: bool,
 }
 
 impl Pending {
-    fn push(&mut self, event: Hook) {
+    fn push(&mut self, now_ms: f64, event: Hook) {
         // Match the TS runtime's single pending sample. A pointer move must
         // never displace the final swipe notification.
         if matches!(event, Hook::Move(_))
@@ -34,6 +35,7 @@ impl Pending {
         {
             return;
         }
+        self.now_ms = now_ms;
         self.event = Some(event);
     }
 }
@@ -45,7 +47,7 @@ pub(crate) struct PointerWorker {
 }
 
 impl PointerWorker {
-    pub fn post(&mut self, evaluator: &DotNetDecorationEvaluator, event: Hook) {
+    pub fn post(&mut self, evaluator: &DotNetDecorationEvaluator, now_ms: f64, event: Hook) {
         if self.worker.is_none() {
             let evaluator = evaluator.clone();
             let pending = self.pending.clone();
@@ -54,7 +56,7 @@ impl PointerWorker {
                 .spawn(move || {
                     let (queue, signal) = &*pending;
                     loop {
-                        let event = {
+                        let (now_ms, event) = {
                             let mut slot = signal
                                 .wait_while(queue.lock().unwrap(), |p| {
                                     !p.stopped && p.event.is_none()
@@ -63,9 +65,9 @@ impl PointerWorker {
                             if slot.stopped {
                                 return;
                             }
-                            slot.event.take().unwrap()
+                            (slot.now_ms, slot.event.take().unwrap())
                         };
-                        if let Err(error) = evaluator.post_pointer_hook(event) {
+                        if let Err(error) = evaluator.post_pointer_hook(now_ms, event) {
                             tracing::warn!(%error, "asynchronous C# pointer hook failed");
                         }
                     }
@@ -78,7 +80,7 @@ impl PointerWorker {
                 }
             }
         }
-        self.pending.0.lock().unwrap().push(event);
+        self.pending.0.lock().unwrap().push(now_ms, event);
         self.pending.1.notify_one();
     }
 }

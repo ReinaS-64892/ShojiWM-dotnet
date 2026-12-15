@@ -71,6 +71,7 @@ impl Drop for PendingAssembly {
 
 #[derive(Debug, Default)]
 struct RuntimeState {
+    scheduler: super::scheduler::Scheduler,
     has_workspace_config: bool,
     has_input_config: bool,
     layout: Option<shojiwm_lib::keyboard_layout::KeyboardLayoutSnapshot>,
@@ -176,7 +177,8 @@ impl DotNetDecorationEvaluator {
                 updates.delta.input_config = Some(Default::default());
             }
             state.has_input_config = has_input_config;
-            self.publish(*updates);
+            state.scheduler = Default::default();
+            self.publish(&mut state, *updates);
             state.windows.clear();
             pending.completed.store(true, Ordering::Release);
         }
@@ -230,6 +232,30 @@ impl DotNetDecorationEvaluator {
         }
     }
 
+    pub(crate) fn begin_turn(&self, now_ms: f64) -> Result<(), DecorationEvaluationError> {
+        self.lock()?.scheduler.advance(now_ms);
+        Ok(())
+    }
+
+    pub(crate) fn next_poll(&self) -> Result<Option<u64>, DecorationEvaluationError> {
+        Ok(self.lock()?.scheduler.delay())
+    }
+
+    pub(crate) fn tick(
+        &self,
+    ) -> Result<shojiwm_lib::ssd::DecorationSchedulerTick, DecorationEvaluationError> {
+        let mut state = self.lock()?;
+        let mut tick = shojiwm_lib::ssd::DecorationSchedulerTick::default();
+        if let Some(due) = state.scheduler.due() {
+            let response = self.use_host(&mut state, |host| host.scheduler_tick(due))?;
+            self.publish_callback(&mut state, response.updates)?;
+            tick.runtime_dirty = response.invoked;
+            tick.dirty = tick.runtime_dirty;
+            tick.actions = response.actions;
+        }
+        Ok(tick)
+    }
+
     pub fn sync_devices(
         &self,
         now: u64,
@@ -243,7 +269,7 @@ impl DotNetDecorationEvaluator {
         if let Some(updates) = &response.updates {
             state.has_input_config |= updates.delta.input_config.is_some();
         }
-        self.publish_callback(response.updates)?;
+        self.publish_callback(&mut state, response.updates)?;
         Ok(response.actions)
     }
 
@@ -364,7 +390,8 @@ impl DotNetDecorationEvaluator {
         Ok(())
     }
 
-    fn publish(&self, updates: ConfigUpdates) {
+    fn publish(&self, state: &mut RuntimeState, updates: ConfigUpdates) {
+        state.scheduler.apply(updates.polls);
         // The environment must be applied before any services or spawn actions.
         if let Some(env) = updates.env {
             self.runtime_host.send(HostMessage::Env(env));
@@ -377,11 +404,12 @@ impl DotNetDecorationEvaluator {
 
     fn publish_callback(
         &self,
+        state: &mut RuntimeState,
         updates: Option<Box<ConfigUpdates>>,
     ) -> Result<(), DecorationEvaluationError> {
         if let Some(mut updates) = updates {
             self.validate_updates(&mut updates.delta)?;
-            self.publish(*updates);
+            self.publish(state, *updates);
         }
         Ok(())
     }
@@ -417,7 +445,7 @@ impl DotNetDecorationEvaluator {
                 host.window_activate(WindowEventRequest(window.clone(), event.clone()))
             }
         })?;
-        self.publish_callback(response.updates)?;
+        self.publish_callback(&mut state, response.updates)?;
         let invoked = response.invoked;
         let actions = response.actions;
         Ok(match request {
@@ -459,7 +487,11 @@ impl DotNetDecorationEvaluator {
         self.dispatch_hook(&mut state, event, false)
     }
 
-    pub(crate) fn post_pointer_hook(&self, event: Hook) -> Result<(), DecorationEvaluationError> {
+    pub(crate) fn post_pointer_hook(
+        &self,
+        now_ms: f64,
+        event: Hook,
+    ) -> Result<(), DecorationEvaluationError> {
         // Async motion is lossy when a synchronous request owns the host.
         let Ok(mut state) = self.state.try_lock() else {
             return Ok(());
@@ -467,6 +499,7 @@ impl DotNetDecorationEvaluator {
         if state.host.is_none() {
             return Ok(());
         }
+        state.scheduler.advance(now_ms);
         let result = self.dispatch_hook(&mut state, event, true)?;
         self.runtime_host
             .send(HostMessage::PointerHookResult(result));
@@ -488,8 +521,9 @@ impl DotNetDecorationEvaluator {
                 host.gesture_swipe(GestureSwipeRequest(snapshot, asynchronous))
             }
         })?;
-        self.publish_callback(response.updates)?;
+        self.publish_callback(state, response.updates)?;
         Ok(DecorationPointerMoveAsyncInvocation {
+            next_poll_in_ms: state.scheduler.delay(),
             invoked: response.invoked,
             actions: response.actions,
             ..Default::default()
@@ -503,7 +537,7 @@ impl DotNetDecorationEvaluator {
         let mut state = self.lock()?;
         let request = WorkspaceActivateRequest(event.clone());
         let response = self.use_host(&mut state, |host| host.workspace_activate(request))?;
-        self.publish_callback(response.updates)?;
+        self.publish_callback(&mut state, response.updates)?;
         Ok(DecorationHandlerInvocation {
             invoked: response.invoked,
             actions: response.actions,
@@ -517,7 +551,7 @@ impl DotNetDecorationEvaluator {
     ) -> Result<shojiwm_lib::ssd::DecorationKeyBindingInvocation, DecorationEvaluationError> {
         let mut state = self.lock()?;
         let response = self.use_host(&mut state, |host| host.invoke_key_binding(id.to_owned()))?;
-        self.publish_callback(response.updates)?;
+        self.publish_callback(&mut state, response.updates)?;
         Ok(response.invocation)
     }
     pub fn preload(&self) -> Result<(), DecorationEvaluationError> {
@@ -535,7 +569,7 @@ impl DotNetDecorationEvaluator {
         updates.delta.debug_config = response.debug_config;
         state.has_workspace_config = updates.delta.workspace_config.is_some();
         state.has_input_config = updates.delta.input_config.is_some();
-        self.publish(*updates);
+        self.publish(&mut state, *updates);
         Ok(DecorationHandlerInvocation {
             actions: response.actions,
             ..Default::default()
@@ -543,6 +577,7 @@ impl DotNetDecorationEvaluator {
     }
     fn evaluation_result(
         &self,
+        state: &mut RuntimeState,
         live: bool,
         response: EvaluationResponse,
     ) -> Result<DecorationEvaluationResult, DecorationEvaluationError> {
@@ -550,7 +585,7 @@ impl DotNetDecorationEvaluator {
             DecorationEvaluationError::RuntimeProtocol("missing composition tree".into())
         })?;
         if live {
-            self.publish_callback(response.updates)?;
+            self.publish_callback(state, response.updates)?;
         }
         Ok(DecorationEvaluationResult {
             node,
@@ -574,7 +609,7 @@ impl DotNetDecorationEvaluator {
             context: Self::context(&state, now_ms),
         };
         let response = self.use_host(&mut state, |host| host.evaluate(request))?;
-        let result = self.evaluation_result(true, response)?;
+        let result = self.evaluation_result(&mut state, true, response)?;
         state
             .windows
             .insert(snapshot.id.clone(), (snapshot.clone(), result.clone()));
@@ -592,7 +627,7 @@ impl DotNetDecorationEvaluator {
             context: Self::context(&state, now_ms),
         };
         let response = self.use_host(&mut state, |host| host.evaluate_preview(request))?;
-        let result = self.evaluation_result(true, response)?;
+        let result = self.evaluation_result(&mut state, true, response)?;
         Ok(result)
     }
     fn render_candidate_preview(
@@ -608,7 +643,7 @@ impl DotNetDecorationEvaluator {
         };
         let response =
             self.use_host(&mut state, |host| host.evaluate_candidate_preview(request))?;
-        let result = self.evaluation_result(false, response)?;
+        let result = self.evaluation_result(&mut state, false, response)?;
         Ok(result)
     }
     fn render_cached(
@@ -623,7 +658,7 @@ impl DotNetDecorationEvaluator {
             context: Self::context(&state, now_ms),
         };
         let response = self.use_host(&mut state, |host| host.evaluate_cached(request))?;
-        let result = self.evaluation_result(true, response)?;
+        let result = self.evaluation_result(&mut state, true, response)?;
         state
             .windows
             .insert(snapshot.id.clone(), (snapshot.clone(), result.clone()));
@@ -730,7 +765,7 @@ impl DecorationEvaluator for DotNetDecorationEvaluator {
         };
         let response = self.use_host(&mut state, |host| host.invoke_handler(request))?;
         let node = Self::decode_response_tree(response.node, false)?;
-        self.publish_callback(response.updates)?;
+        self.publish_callback(&mut state, response.updates)?;
         if let Some(node) = &node {
             if let Some((_, cached)) = state.windows.get_mut(window_id) {
                 cached.node = node.clone();
@@ -751,7 +786,7 @@ impl DecorationEvaluator for DotNetDecorationEvaluator {
     ) -> Result<DecorationHandlerInvocation, DecorationEvaluationError> {
         let mut state = self.lock()?;
         let response = self.use_host(&mut state, |host| host.start_close(window_id.to_owned()))?;
-        self.publish_callback(response.updates)?;
+        self.publish_callback(&mut state, response.updates)?;
         Ok(DecorationHandlerInvocation {
             invoked: response.invoked,
             close_animation_duration_ms: Some(response.close_duration_ms),
@@ -770,7 +805,7 @@ impl DecorationEvaluator for DotNetDecorationEvaluator {
         state.windows.remove(window_id);
         let response =
             self.use_host(&mut state, |host| host.window_closed(window_id.to_owned()))?;
-        self.publish_callback(response.updates)
+        self.publish_callback(&mut state, response.updates)
     }
 }
 
