@@ -9,18 +9,23 @@ internal sealed class WireUpdates
     public RuntimeWorkspaceConfigUpdate? Workspace { get; set; }
     public List<WireOutputSetting>? Displays { get; set; }
     public WireInputSettings? Input { get; set; }
+    public RuntimeCursorConfigUpdate? Cursor { get; set; }
+    public RuntimePointerConfigUpdate? Pointer { get; set; }
     public RuntimeEnvUpdates? Env { get; set; }
 }
 
 // Changes are local to one callback until its result is ready. Neither the
 // configuration nor a candidate assembly changes the CLR's process environment.
-internal sealed class RuntimeUpdates : IRuntimeEnvironment
+internal sealed class RuntimeUpdates : IRuntimeEnvironment, ICursor, IPointer
 {
     private readonly int thread = Environment.CurrentManagedThreadId;
     private bool active;
     private WireUpdates? pending;
     private ImmutableDictionary<string, string?> inherited = ImmutableDictionary<string, string?>.Empty;
-    internal ImmutableDictionary<string, string?> Values { get; set; } = ImmutableDictionary<string, string?>.Empty;
+    internal readonly record struct State(ImmutableDictionary<string, string?> Values,
+        RuntimeCursorConfigUpdate? Cursor, RuntimePointerConfigUpdate? Pointer);
+    internal State Committed { get; set; } = new(ImmutableDictionary<string, string?>.Empty, null, null);
+    private ImmutableDictionary<string, string?> Values => Committed.Values;
     private ImmutableDictionary<string, string?>? edits;
     internal void Inherit(RuntimeUpdates previous) => inherited = previous.inherited.SetItems(previous.Values);
 
@@ -71,6 +76,64 @@ internal sealed class RuntimeUpdates : IRuntimeEnvironment
         names.Sort(StringComparer.Ordinal);
     }
 
+    public void Configure(string theme, int size = 24)
+    {
+        CheckActive();
+        ArgumentException.ThrowIfNullOrWhiteSpace(theme);
+        if (theme.Contains('\0')) throw new ArgumentException("Invalid cursor theme", nameof(theme));
+        if (size is < 1 or > 512) throw new ArgumentOutOfRangeException(nameof(size));
+        SetCursor(theme.Trim(), (uint)size, false);
+    }
+
+    public void Reload()
+    {
+        CheckActive();
+        var cursor = pending?.Cursor ?? Committed.Cursor;
+        if (cursor is not null) SetCursor(cursor.Theme, cursor.Size, true);
+        else {
+            var theme = Get("XCURSOR_THEME")?.Trim();
+            SetCursor(string.IsNullOrEmpty(theme) ? "default" : theme,
+                uint.TryParse(Get("XCURSOR_SIZE"), out var size) && size is >= 1 and <= 512 ? size : 24, true);
+        }
+    }
+
+    private void SetCursor(string theme, uint size, bool reload)
+    {
+        Set("XCURSOR_THEME", theme);
+        Set("XCURSOR_SIZE", size.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Publish(["XCURSOR_THEME", "XCURSOR_SIZE"]);
+        pending!.Cursor = new() { Theme = theme, Size = size, Reload = reload };
+    }
+
+    public void BindWindowMoveModifier(string modifier) => BindModifier(modifier, true);
+    public void BindWindowResizeModifier(string modifier) => BindModifier(modifier, false);
+    private void BindModifier(string modifier, bool move)
+    {
+        CheckActive();
+        ArgumentNullException.ThrowIfNull(modifier);
+        var parts = modifier.Split('+', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        // Reject invalid changes before committing local state. Keep aliases in
+        // sync with shojiwm_lib::runtime_pointer::parse_runtime_pointer_modifier.
+        var seen = new HashSet<string>();
+        foreach (var part in parts) {
+            var key = part.ToLowerInvariant() switch {
+                "ctrl" or "control" => "ctrl",
+                "alt" or "mod1" => "alt",
+                "shift" => "shift",
+                "super" or "logo" or "meta" or "win" or "mod4" => "logo",
+                _ => throw new ArgumentException($"Unknown modifier '{part}'", nameof(modifier))
+            };
+            if (!seen.Add(key)) throw new ArgumentException($"Duplicate modifier '{part}'", nameof(modifier));
+        }
+        var normalized = string.Join('+', parts);
+        ArgumentException.ThrowIfNullOrEmpty(normalized, nameof(modifier));
+        var current = pending?.Pointer ?? Committed.Pointer;
+        (pending ??= new()).Pointer = new() {
+            WindowMoveModifier = move ? normalized : current?.WindowMoveModifier,
+            WindowResizeModifier = move ? current?.WindowResizeModifier : normalized
+        };
+    }
+
     internal void SetDisplays(List<WireOutputSetting> displays)
     {
         CheckActive();
@@ -107,7 +170,9 @@ internal sealed class RuntimeUpdates : IRuntimeEnvironment
         }
         internal WireUpdates? Complete()
         {
-            if (owner.edits is not null) owner.Values = owner.edits;
+            owner.Committed = new(owner.edits ?? owner.Values,
+                owner.pending?.Cursor ?? owner.Committed.Cursor,
+                owner.pending?.Pointer ?? owner.Committed.Pointer);
             return owner.pending;
         }
         public void Dispose()

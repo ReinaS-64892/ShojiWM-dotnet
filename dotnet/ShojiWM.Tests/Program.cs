@@ -142,6 +142,33 @@ Test("handler IDs cannot invoke another window's delegate", () =>
     Check(response.Invoked == false && response.Actions.Count == 0);
 });
 
+Test("cursor and pointer settings survive aborted callbacks", () =>
+{
+    var updates = new RuntimeUpdates();
+    using (var call = updates.Begin()) {
+        updates.Configure("original", 512);
+        updates.BindWindowMoveModifier("Mod4");
+        call.Complete();
+    }
+    using (updates.Begin()) {
+        updates.Configure("discard", 1);
+        updates.BindWindowMoveModifier("Alt");
+    }
+    using (var call = updates.Begin()) {
+        Failure(() => updates.Configure("  "));
+        Failure(() => updates.Configure("bad\0theme"));
+        Failure(() => updates.Configure("test", 0));
+        Failure(() => updates.BindWindowMoveModifier(" + "));
+        Failure(() => updates.BindWindowMoveModifier("Super+Logo"));
+        Failure(() => updates.BindWindowMoveModifier("Ctrl+F1"));
+        updates.Reload();
+        updates.BindWindowResizeModifier("Control + Mod1");
+        var result = call.Complete()!;
+        Check(result.Cursor is { Theme: "original", Size: 512, Reload: true });
+        Check(result.Pointer is { WindowMoveModifier: "Mod4", WindowResizeModifier: "Control+Mod1" });
+    }
+});
+
 Test("environment edits are local, ordered and discarded on abort", () =>
 {
     var env = new RuntimeUpdates();

@@ -14,7 +14,7 @@
 初回起動の `preload()` は同期処理です。managed configuration の初期化・検証・切り替えも
 反映時点の同期処理ですが、reload の C# コンパイルは compositor thread で実行しません。
 
-## Native transport ABI v12
+## Native transport ABI v13
 
 Rust ↔ .NET の実行時通信は、操作別 `SWM*` unmanaged export に移行しました。
 JSON invoke、requestId、ExternalRuntimeRequest/Response は廃止しています。
@@ -115,7 +115,7 @@ native response allocation が一回であることは回帰テストでも検�
 | workspace | 対応（グループ設定、Activate 通知、再設定、ウィンドウ操作） | 実セッションでの切り替え確認 |
 | input | 対応（共通・機器別設定、追加・変更・削除通知、配列変更） | 実機での入力確認 |
 | output | 対応（拡張・ミラー・無効化、設定と変更通知） | 実機でのモード変更確認 |
-| cursor / pointer | 未対応 | 設定、移動・スワイプの同期処理と非同期応答、購読解除 |
+| cursor / pointer | 一部（テーマ、サイズ、再読込、移動・リサイズの修飾キー） | 移動・スワイプの同期処理と非同期応答、購読解除 |
 | window.composition | 一部（WindowBorder、Box、Label、Button、Image、ClientWindow） | AppIcon、ManagedWindow、ShaderEffect、FontWeight、動的な子要素 |
 | window.decoration / event | 一部（評価、プレビュー、クリック、終了通知） | 装飾方針、open、initial configure、first commit、focus、start close |
 | window の操作と要求 | 一部（close、focus、最大化・最小化・全画面などの発行） | move、resize、最大化・最小化・全画面・activate 要求への応答、重なり順 |
@@ -252,3 +252,19 @@ config.Output.Configure(state => new Dictionary<string, OutputConfig?> {
 upstream は辞書の指定項目だけを更新します。以前の設定を削除するには
 対象の名前に null を指定します。`config.Output.Changed` は追加・変更・削除を通知し、
 `config.Output.Reconfigure()` は明示的に再評価と再送を行います。
+
+### カーソルとポインターの修飾キー
+
+ABI v13 から、`Configure(IConfigBuilder config)` や実行中のコールバックで指定できます。
+
+```csharp
+config.Cursor.Configure("Adwaita", 32);
+config.Pointer.BindWindowMoveModifier("Super");
+config.Pointer.BindWindowResizeModifier("Super+Shift");
+config.Key.Bind("cursor-reload", "Super+F5", config.Cursor.Reload);
+```
+
+サイズは 1〜512、既定は 24 です。`Reload()` は現在のテーマとサイズを再適用します。
+未設定時は `XCURSOR_THEME` と `XCURSOR_SIZE` を参照し、既定値は `default` と 24 です。
+設定と再読込のどちらでも、両環境変数を公開してからカーソルを更新します。
+修飾キーは実行中に片方だけ変更できます。設定ファイルの reload で省略した割り当ては解除されます。

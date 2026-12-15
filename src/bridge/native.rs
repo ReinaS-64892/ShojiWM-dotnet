@@ -232,6 +232,8 @@ pub struct WireInputSettings {
     pub devices: Vec<WireDeviceSetting>,
 }
 pub struct WireUpdates {
+    pub pointer: Option<shojiwm_lib::runtime_pointer::RuntimePointerConfigUpdate>,
+    pub cursor: Option<shojiwm_lib::cursor::RuntimeCursorConfigUpdate>,
     pub displays: Option<Vec<outputs::WireOutputSetting>>,
     pub input: Option<WireInputSettings>,
     pub workspace: Option<shojiwm_lib::runtime_workspace::RuntimeWorkspaceConfigUpdate>,
@@ -241,6 +243,7 @@ pub struct WireUpdates {
 
 #[derive(Debug, Default)]
 pub struct ConfigUpdates {
+    pub cursor: Option<shojiwm_lib::cursor::RuntimeCursorConfigUpdate>,
     pub delta: RuntimeConfigDelta,
     pub env: Option<RuntimeEnvUpdates>,
 }
@@ -252,7 +255,9 @@ impl ConfigUpdates {
         };
         Ok(Some(Box::new(Self {
             env: updates.env,
+            cursor: updates.cursor,
             delta: RuntimeConfigDelta {
+                pointer_config: updates.pointer,
                 display_config: updates.displays.map(outputs::display_config).transpose()?,
                 workspace_config: updates.workspace,
                 input_config: updates.input.map(|input| {

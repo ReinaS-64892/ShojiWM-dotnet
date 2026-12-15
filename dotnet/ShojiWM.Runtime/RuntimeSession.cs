@@ -28,10 +28,10 @@ public sealed class RuntimeSession : IDisposable
     {
         WindowEntry? previous = null;
         if (windowId is not null) windows.TryGetValue(windowId, out previous);
-        var values = registrations.Updates.Values;
+        var checkpoint = registrations.Updates.Committed;
         try { return renderAndEncode(this, request); }
         catch {
-            registrations.Updates.Values = values;
+            registrations.Updates.Committed = checkpoint;
             if (windowId is null) throw;
             if (previous is null) windows.Remove(windowId);
             else windows[windowId] = previous;
@@ -142,7 +142,7 @@ public sealed class RuntimeSession : IDisposable
             if (!enabled) {
                 var builder = new ConfigurationBuilder();
                 builder.Updates.Inherit(registrations.Updates);
-                using var changes = builder.Updates.Begin();
+                using var changes = builder.Updates.Begin(new() { Pointer = new() });
                 try { current.Configure(builder); }
                 finally { builder.Finish(); }
                 registrations = builder;

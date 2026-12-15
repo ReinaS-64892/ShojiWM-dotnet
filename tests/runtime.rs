@@ -160,8 +160,16 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
     let Some(HostMessage::Env(env)) = host.pop() else {
         panic!("missing initial environment")
     };
-    assert_eq!(env.publish, ["SHOJI_TEST_SHARED"]);
-    assert_eq!(env.operations.len(), 2);
+    assert_eq!(
+        env.publish,
+        ["SHOJI_TEST_SHARED", "XCURSOR_SIZE", "XCURSOR_THEME"]
+    );
+    assert_eq!(env.operations.len(), 4);
+    assert_eq!(env.operations[2].value.as_deref(), Some("test"));
+    assert_eq!(env.operations[3].value.as_deref(), Some("32"));
+    assert!(
+        matches!(host.pop(), Some(HostMessage::Cursor(cursor)) if cursor.theme == "test" && cursor.size == 32 && !cursor.reload)
+    );
     assert_eq!(env.operations[0].key, "SHOJI_TEST_SHARED");
     assert_eq!(env.operations[0].value.as_deref(), Some("設定"));
     assert_eq!(env.operations[1].key, "SHOJI_TEST_REMOVED");
@@ -182,6 +190,9 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
     let Some(HostMessage::KeyBindings(keys)) = host.pop() else {
         panic!("missing initial bindings")
     };
+    assert!(
+        matches!(host.pop(), Some(HostMessage::Pointer(pointer)) if pointer.window_move_modifier.as_deref() == Some("Super+Shift") && pointer.window_resize_modifier.as_deref() == Some("Alt"))
+    );
     assert_eq!(keys.entries.len(), 3);
     let tap = keys.entries.iter().find(|key| key.id == "tap").unwrap();
     assert_eq!(
@@ -305,7 +316,13 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
     assert!(matches!(runtime.request(0.0, key("wheel")).unwrap(),
         RuntimeReply::KeyBinding(reply) if reply.invoked));
     assert!(
-        matches!(host.pop(), Some(HostMessage::Env(env)) if env.operations.len() == 1 && env.operations[0].value.as_deref() == Some("wheel"))
+        matches!(host.pop(), Some(HostMessage::Env(env)) if env.operations.len() == 3 && env.operations[0].value.as_deref() == Some("wheel") && env.publish == ["XCURSOR_SIZE", "XCURSOR_THEME"])
+    );
+    assert!(
+        matches!(host.pop(), Some(HostMessage::Cursor(cursor)) if cursor.theme == "test" && cursor.size == 32 && cursor.reload)
+    );
+    assert!(
+        matches!(host.pop(), Some(HostMessage::Pointer(pointer)) if pointer.window_move_modifier.as_deref() == Some("Super+Shift") && pointer.window_resize_modifier.as_deref() == Some("Ctrl"))
     );
     let Some(HostMessage::ProcessActions(actions)) = host.pop() else {
         panic!("missing spawn")
@@ -318,7 +335,15 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
     assert!(
         matches!(&actions[0].launch, RuntimeProcessLaunch::Command { command } if command == &["terminal", "two words"])
     );
-    for failure in ["constructor", "enable", "render", "tree", "key"] {
+    for failure in [
+        "constructor",
+        "enable",
+        "render",
+        "tree",
+        "key",
+        "size",
+        "pointer",
+    ] {
         settings("rejected", failure);
         assert!(
             reload(runtime.as_mut(), &host).is_err(),
@@ -375,6 +400,9 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
     assert!(!activate(runtime.as_mut(), "main", None).invoked);
     assert!(
         matches!(host.pop(), Some(HostMessage::KeyBindings(update)) if update.entries.len() == 1 && update.entries[0].id == "new")
+    );
+    assert!(
+        matches!(host.pop(), Some(HostMessage::Pointer(pointer)) if pointer.window_move_modifier.is_none() && pointer.window_resize_modifier.is_none())
     );
     assert!(matches!(host.pop(), Some(HostMessage::Process(update)) if update.entries.is_empty()));
     assert!(matches!(host.pop(), Some(HostMessage::Debug(update)) if update.fps_counter));
@@ -500,6 +528,7 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
     assert!(
         matches!(host.pop(), Some(HostMessage::KeyBindings(update)) if update.entries.is_empty())
     );
+    assert!(matches!(host.pop(), Some(HostMessage::Pointer(_))));
     let Some(HostMessage::Input(input)) = host.pop() else {
         panic!("missing input config")
     };
@@ -752,6 +781,7 @@ public sealed class Config : IWindowConfig {{
     assert!(
         matches!(host.pop(), Some(HostMessage::KeyBindings(update)) if update.entries.is_empty())
     );
+    assert!(matches!(host.pop(), Some(HostMessage::Pointer(_))));
     assert!(matches!(host.pop(), Some(HostMessage::Process(update)) if update.entries.is_empty()));
     assert!(host.pop().is_none(), "duplicate reload notification");
     assert_eq!(label(&evaluate(runtime.as_mut(), &window)), Some("after"));
@@ -791,6 +821,7 @@ public sealed class Config : IWindowConfig {{
     assert!(
         matches!(host.pop(), Some(HostMessage::KeyBindings(update)) if update.entries.is_empty())
     );
+    assert!(matches!(host.pop(), Some(HostMessage::Pointer(_))));
     assert!(matches!(host.pop(), Some(HostMessage::Process(update)) if update.entries.is_empty()));
     // Cancel a real blocked compiler, including its MSBuild Exec descendant.
     fs::remove_file(&pid).unwrap();

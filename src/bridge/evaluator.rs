@@ -311,9 +311,7 @@ impl DotNetDecorationEvaluator {
                 self.resolve_cwd(cwd)?;
             }
         }
-        for action in &mut delta.process_actions {
-            self.resolve_cwd(&mut action.cwd)?;
-        }
+        self.validate_updates(delta)?;
         if let Some(bindings) = &delta.key_binding_config {
             for entry in &bindings.entries {
                 entry.compile().map_err(|error| {
@@ -325,6 +323,29 @@ impl DotNetDecorationEvaluator {
             }
         }
         Ok(updates)
+    }
+
+    fn validate_updates(
+        &self,
+        delta: &mut shojiwm_lib::runtime_api::RuntimeConfigDelta,
+    ) -> Result<(), DecorationEvaluationError> {
+        if let Some(pointer) = &delta.pointer_config {
+            for modifier in [
+                &pointer.window_move_modifier,
+                &pointer.window_resize_modifier,
+            ]
+            .into_iter()
+            .flatten()
+            {
+                shojiwm_lib::runtime_pointer::parse_runtime_pointer_modifier(modifier).map_err(
+                    |error| DecorationEvaluationError::RuntimeProtocol(error.to_string()),
+                )?;
+            }
+        }
+        for action in &mut delta.process_actions {
+            self.resolve_cwd(&mut action.cwd)?;
+        }
+        Ok(())
     }
 
     fn resolve_cwd(&self, cwd: &mut Option<String>) -> Result<(), DecorationEvaluationError> {
@@ -346,6 +367,9 @@ impl DotNetDecorationEvaluator {
         if let Some(env) = updates.env {
             self.runtime_host.send(HostMessage::Env(env));
         }
+        if let Some(cursor) = updates.cursor {
+            self.runtime_host.send(HostMessage::Cursor(cursor));
+        }
         updates.delta.publish(&self.runtime_host);
     }
 
@@ -354,9 +378,7 @@ impl DotNetDecorationEvaluator {
         updates: Option<Box<ConfigUpdates>>,
     ) -> Result<(), DecorationEvaluationError> {
         if let Some(mut updates) = updates {
-            for action in &mut updates.delta.process_actions {
-                self.resolve_cwd(&mut action.cwd)?;
-            }
+            self.validate_updates(&mut updates.delta)?;
             self.publish(*updates);
         }
         Ok(())

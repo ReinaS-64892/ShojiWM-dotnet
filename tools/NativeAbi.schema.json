@@ -1067,6 +1067,16 @@
           "name": "Displays",
           "rust": "displays",
           "type": "List<WireOutputSetting>?"
+        },
+        {
+          "name": "Cursor",
+          "rust": "cursor",
+          "type": "RuntimeCursorConfigUpdate?"
+        },
+        {
+          "name": "Pointer",
+          "rust": "pointer",
+          "type": "RuntimePointerConfigUpdate?"
         }
       ]
     },
@@ -1434,6 +1444,43 @@
           "name": "Subpixel",
           "rust": "subpixel",
           "type": "RuntimeOutputSubpixel?"
+        }
+      ]
+    },
+    {
+      "name": "RuntimeCursorConfigUpdate",
+      "semantic": "shojiwm_lib::cursor::RuntimeCursorConfigUpdate",
+      "fields": [
+        {
+          "name": "Theme",
+          "rust": "theme",
+          "type": "string"
+        },
+        {
+          "name": "Size",
+          "rust": "size",
+          "type": "uint"
+        },
+        {
+          "name": "Reload",
+          "rust": "reload",
+          "type": "bool"
+        }
+      ]
+    },
+    {
+      "name": "RuntimePointerConfigUpdate",
+      "semantic": "shojiwm_lib::runtime_pointer::RuntimePointerConfigUpdate",
+      "fields": [
+        {
+          "name": "WindowMoveModifier",
+          "rust": "window_move_modifier",
+          "type": "string?"
+        },
+        {
+          "name": "WindowResizeModifier",
+          "rust": "window_resize_modifier",
+          "type": "string?"
         }
       ]
     }

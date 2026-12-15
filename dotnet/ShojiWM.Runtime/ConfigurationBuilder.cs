@@ -22,6 +22,8 @@ internal sealed class ConfigurationBuilder : IConfigBuilder, IKeyBindings
         Registry = new(Updates);
         Workspaces = new(Updates);
     }
+    public ICursor Cursor => Updates;
+    public IPointer Pointer => Updates;
     public IRuntimeEnvironment Env => Updates;
     public IProcesses Process => Registry;
 

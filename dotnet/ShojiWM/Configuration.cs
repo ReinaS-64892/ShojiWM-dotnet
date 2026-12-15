@@ -8,6 +8,8 @@ public interface IConfigBuilder
     IInputDevices Input { get; }
     IWorkspaces Workspace { get; }
     IProcesses Process { get; }
+    ICursor Cursor { get; }
+    IPointer Pointer { get; }
     IRuntimeEnvironment Env { get; }
 }
 
@@ -17,6 +19,18 @@ public interface IKeyBindings
 {
     /// Register a shortcut, replacing any previous registration with the same ID.
     void Bind(string id, string shortcut, Action handler, KeyPhase on = KeyPhase.Press);
+}
+
+public interface ICursor
+{
+    void Configure(string theme, int size = 24);
+    void Reload();
+}
+
+public interface IPointer
+{
+    void BindWindowMoveModifier(string modifier);
+    void BindWindowResizeModifier(string modifier);
 }
 
 public interface IRuntimeEnvironment
