@@ -17,6 +17,7 @@ use super::{
 };
 use shojiwm_lib::runtime_api::{RuntimeConfigDelta, RuntimeHost};
 use shojiwm_lib::runtime_input::RuntimeInputDeviceSnapshot;
+use shojiwm_lib::runtime_process::{RuntimeProcessAction, RuntimeProcessEntry};
 use shojiwm_lib::ssd::{
     DecorationCachedEvaluationResult, DecorationEvaluationError, DecorationEvaluationResult,
     DecorationEvaluator, DecorationHandlerInvocation, DecorationTree, ManagedWindowState,
@@ -28,6 +29,7 @@ use shojiwm_lib::ssd::{
 pub struct DotNetDecorationEvaluator {
     component: PathBuf,
     config: PathBuf,
+    config_dir: PathBuf,
     state: Arc<Mutex<RuntimeState>>,
     pending: Option<Arc<PendingAssembly>>,
     // Drops after pending cleanup and the state/host, so config dependencies
@@ -49,6 +51,7 @@ impl Drop for PendingAssembly {
         if !self.completed.load(Ordering::Acquire) {
             let owner = DotNetDecorationEvaluator {
                 component: PathBuf::new(),
+                config_dir: PathBuf::new(),
                 config: PathBuf::new(),
                 state: self.state.clone(),
                 generation: None,
@@ -86,12 +89,21 @@ impl DotNetDecorationEvaluator {
     pub fn new(component: PathBuf, config: PathBuf) -> Self {
         Self {
             component,
+            config_dir: config
+                .parent()
+                .unwrap_or(std::path::Path::new("."))
+                .to_owned(),
             config,
             state: Arc::new(Mutex::new(RuntimeState::default())),
             generation: None,
             pending: None,
             runtime_host: RuntimeHost::detached(),
         }
+    }
+
+    pub(crate) fn with_config_dir(mut self, dir: PathBuf) -> Self {
+        self.config_dir = dir;
+        self
     }
 
     pub fn with_host(mut self, host: RuntimeHost) -> Self {
@@ -246,7 +258,17 @@ impl DotNetDecorationEvaluator {
         &self,
         state: &mut RuntimeState,
     ) -> Result<RuntimeConfigDelta, DecorationEvaluationError> {
-        let delta = self.use_host(state, |host| host.read_configuration())?;
+        let mut delta = self.use_host(state, |host| host.read_configuration())?;
+        if let Some(config) = &mut delta.process_config {
+            for entry in &mut config.entries {
+                let (RuntimeProcessEntry::Once { cwd, .. }
+                | RuntimeProcessEntry::Service { cwd, .. }) = entry;
+                self.resolve_cwd(cwd)?;
+            }
+        }
+        for action in &mut delta.process_actions {
+            self.resolve_cwd(&mut action.cwd)?;
+        }
         if let Some(bindings) = &delta.key_binding_config {
             for entry in &bindings.entries {
                 entry.compile().map_err(|error| {
@@ -260,12 +282,44 @@ impl DotNetDecorationEvaluator {
         Ok(delta)
     }
 
+    fn resolve_cwd(&self, cwd: &mut Option<String>) -> Result<(), DecorationEvaluationError> {
+        if let Some(path) = cwd {
+            *path = self
+                .config_dir
+                .join(&*path)
+                .into_os_string()
+                .into_string()
+                .map_err(|_| {
+                    DecorationEvaluationError::RuntimeProtocol("process cwd must be UTF-8".into())
+                })?;
+        }
+        Ok(())
+    }
+
+    fn publish_processes(
+        &self,
+        mut actions: Vec<RuntimeProcessAction>,
+    ) -> Result<(), DecorationEvaluationError> {
+        for action in &mut actions {
+            self.resolve_cwd(&mut action.cwd)?;
+        }
+        if !actions.is_empty() {
+            self.runtime_host
+                .send(shojiwm_lib::runtime_api::HostMessage::ProcessActions(
+                    actions,
+                ));
+        }
+        Ok(())
+    }
+
     pub(crate) fn invoke_key_binding(
         &self,
         id: &str,
     ) -> Result<shojiwm_lib::ssd::DecorationKeyBindingInvocation, DecorationEvaluationError> {
         let mut state = self.lock()?;
-        self.use_host(&mut state, |host| host.invoke_key_binding(id.to_owned()))
+        let response = self.use_host(&mut state, |host| host.invoke_key_binding(id.to_owned()))?;
+        self.publish_processes(response.processes)?;
+        Ok(response.invocation)
     }
     pub fn preload(&self) -> Result<(), DecorationEvaluationError> {
         let mut state = self.lock()?;
@@ -287,11 +341,16 @@ impl DotNetDecorationEvaluator {
         })
     }
     fn evaluation_result(
+        &self,
+        live: bool,
         response: EvaluationResponse,
     ) -> Result<DecorationEvaluationResult, DecorationEvaluationError> {
         let node = Self::decode_response_tree(Some(response.node), true)?.ok_or_else(|| {
             DecorationEvaluationError::RuntimeProtocol("missing composition tree".into())
         })?;
+        if live {
+            self.publish_processes(response.processes)?;
+        }
         Ok(DecorationEvaluationResult {
             node,
             transform: WindowTransform::default(),
@@ -314,7 +373,7 @@ impl DotNetDecorationEvaluator {
             context: Self::context(&state, now_ms),
         };
         let response = self.use_host(&mut state, |host| host.evaluate(request))?;
-        let result = Self::evaluation_result(response)?;
+        let result = self.evaluation_result(true, response)?;
         state
             .windows
             .insert(snapshot.id.clone(), (snapshot.clone(), result.clone()));
@@ -332,7 +391,7 @@ impl DotNetDecorationEvaluator {
             context: Self::context(&state, now_ms),
         };
         let response = self.use_host(&mut state, |host| host.evaluate_preview(request))?;
-        let result = Self::evaluation_result(response)?;
+        let result = self.evaluation_result(false, response)?;
         Ok(result)
     }
     fn render_candidate_preview(
@@ -348,7 +407,7 @@ impl DotNetDecorationEvaluator {
         };
         let response =
             self.use_host(&mut state, |host| host.evaluate_candidate_preview(request))?;
-        let result = Self::evaluation_result(response)?;
+        let result = self.evaluation_result(false, response)?;
         Ok(result)
     }
     fn render_cached(
@@ -363,7 +422,7 @@ impl DotNetDecorationEvaluator {
             context: Self::context(&state, now_ms),
         };
         let response = self.use_host(&mut state, |host| host.evaluate_cached(request))?;
-        let result = Self::evaluation_result(response)?;
+        let result = self.evaluation_result(true, response)?;
         state
             .windows
             .insert(snapshot.id.clone(), (snapshot.clone(), result.clone()));
@@ -460,6 +519,7 @@ impl DecorationEvaluator for DotNetDecorationEvaluator {
         };
         let response = self.use_host(&mut state, |host| host.invoke_handler(request))?;
         let node = Self::decode_response_tree(response.node, false)?;
+        self.publish_processes(response.processes)?;
         if let Some(node) = &node {
             if let Some((_, cached)) = state.windows.get_mut(window_id) {
                 cached.node = node.clone();

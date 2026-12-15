@@ -14,7 +14,7 @@
 初回起動の `preload()` は同期処理です。managed configuration の初期化・検証・切り替えも
 反映時点の同期処理ですが、reload の C# コンパイルは compositor thread で実行しません。
 
-## Native transport ABI v7
+## Native transport ABI v8
 
 Rust ↔ .NET の実行時通信は、操作別 `SWM*` unmanaged export に移行しました。
 JSON invoke、requestId、ExternalRuntimeRequest/Response は廃止しています。
@@ -111,7 +111,7 @@ native response allocation が一回であることは回帰テストでも検�
 |---|---|---|
 | 起動・終了・reload | 一部（enable、disable、失敗時の旧世代維持、開発時監視） | 既定設定の探索、世代間の persist / restore |
 | key | 一部（世代単位の登録・置換・削除、press / release、ホイール、呼び出し） | 実行中の再登録とリアクティブ更新 |
-| process / env | 未対応 | once、service、spawn、環境変数の変更、再読み込み時の重複防止 |
+| process / env | 一部（once、service、spawn、個別の環境変数） | 共通の環境変数、実セッションでの再起動ポリシー検証 |
 | workspace | 未対応 | グループと初期設定、Activate 要求とウィンドウ操作 |
 | output / input | 一部（RenderContext のスナップショット） | 設定反映、追加・削除・変更通知、キーボード配列変更 |
 | cursor / pointer | 未対応 | 設定、移動・スワイプの同期処理と非同期応答、購読解除 |
@@ -143,7 +143,7 @@ native response allocation が一回であることは回帰テストでも検�
 ```csharp
 public void Configure(IConfigBuilder config)
 {
-    config.Key.Bind("terminal", "Super+T", () => Console.WriteLine("terminal"));
+    config.Key.Bind("terminal", "Super+T", () => config.Process.Spawn(ProcessSpec.Exec("kitty")));
     config.Key.Bind("overview", "Super", ShowOverview, KeyPhase.Release);
 }
 ```
@@ -152,3 +152,18 @@ public void Configure(IConfigBuilder config)
 ABI v7 で `SWMReadConfiguration` と `SWMInvokeKeyBinding` を追加しました。
 Rust は候補のショートカットを upstream のパーサーで検証し、commit 後に全登録を
 `RuntimeHost` へ通知します。空の一覧は旧登録を削除します。失敗した候補の登録は公開しません。
+
+## プロセス管理
+
+`Configure` で `config.Process.Once("setup", ProcessSpec.Exec("setup-tool", "--init"))` や
+`config.Process.Service("bar", ProcessSpec.Exec("waybar"))` を登録できます。
+同じ ID の最後の登録が有効です。既定では Once はセッションごとに一度、
+Service は終了時に再起動し、設定が変わらない reload では維持されます。
+実際の起動と監視は upstream が担当します。
+
+`ProcessSpec.Exec` は引数をそのまま渡し、`ProcessSpec.Shell` はシェルを使います。
+`with { WorkingDirectory = "work", Environment = new Dictionary<string, string> { ["LANG"] = "ja_JP.UTF-8" } }`
+で個別設定できます。相対パスの基準は元の csproj または DLL があるディレクトリです。
+`Spawn` は設定初期化、ライブ描画、キーやボタンのコールバックから呼び出せます。
+プレビュー中の要求は破棄し、reload 候補の初期化で発生した要求は commit まで保留します。
+ABI v8 で設定・描画・キー・ボタンの結果にプロセス情報を追加したため、Rust と .NET の両方を再ビルドしてください。

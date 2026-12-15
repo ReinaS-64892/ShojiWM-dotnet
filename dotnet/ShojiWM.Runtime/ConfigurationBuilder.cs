@@ -7,6 +7,8 @@ internal sealed class ConfigurationBuilder : IConfigBuilder, IKeyBindings
     private readonly SortedDictionary<string, (RuntimeKeyBindingEntry Entry, Action Handler)> bindings = new(StringComparer.Ordinal);
     private bool registering = true;
     public IKeyBindings Key => this;
+    internal ProcessRegistry Registry { get; } = new();
+    public IProcesses Process => Registry;
 
     public void Bind(string id, string shortcut, Action handler, KeyPhase on = KeyPhase.Press)
     {
@@ -24,7 +26,7 @@ internal sealed class ConfigurationBuilder : IConfigBuilder, IKeyBindings
         bindings[id] = (new() { Id = id, Shortcut = normalized, On = phase }, handler);
     }
 
-    public void Finish() => registering = false;
+    public void Finish() { registering = false; Registry.Finish(); }
     public RuntimeKeyBindingConfigUpdate Snapshot() => new() { Entries = bindings.Values.Select(b => b.Entry).ToList() };
 
     public bool Invoke(string id)

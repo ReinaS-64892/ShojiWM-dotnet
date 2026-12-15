@@ -4,6 +4,7 @@ namespace ShojiWM;
 public interface IConfigBuilder
 {
     IKeyBindings Key { get; }
+    IProcesses Process { get; }
 }
 
 public enum KeyPhase { Press, Release }

@@ -18,14 +18,17 @@ internal static class NativeOperationGenerator
     ]);
     private static Input StringInput(string name) => new(name, "ArenaString", [new("ArenaString", "", "ReadString(input)")]);
 
+    private static readonly Field Processes = new("WireProcessLaunchSlice", "Processes", "WriteWireProcessLaunchSlice(v.Processes, w, 0)");
     private static readonly Result Evaluation = new("Evaluate", "EvaluateResult", "EvaluationResult", [
         new("AbiWireDecorationNode*", "Node", "w.Put(WriteWireDecorationNode(v.Node, w, 0))"),
         new("RuntimeWindowActionSlice", "Actions", "WriteRuntimeWindowActionSlice(v.Actions, w, 0)"),
+        Processes,
     ]);
     private static readonly Result Handler = new("InvokeHandler", "InvokeHandlerResult", "HandlerInvocationResult", [
         new("AbiWireDecorationNode*", "Node", "v.Node is {} node ? w.Put(WriteWireDecorationNode(node, w, 0)) : null"),
         new("RuntimeWindowActionSlice", "Actions", "WriteRuntimeWindowActionSlice(v.Actions, w, 0)"),
         new("byte", "Invoked", "(byte)(v.Invoked ? 1 : 0)"),
+        Processes,
     ]);
     private static readonly Result Enable = new("LifecycleEnable", "EnableResult", "LifecycleEnableResult", [
         new("RuntimeWindowActionSlice", "Actions", "WriteRuntimeWindowActionSlice(v.Actions, w, 0)"),
@@ -49,11 +52,14 @@ internal static class NativeOperationGenerator
             new("SwmEvaluationContext", "Context", "ReadContext(input.Context)"),
         ]), Handler),
         new("ReadConfiguration", null, new("ReadConfiguration", "ConfigurationResult", "ConfigurationSnapshot", [
+            new("WireProcessEntrySlice", "Entries", "WriteWireProcessEntrySlice(v.Entries, w, 0)"),
+            Processes,
             new("AbiRuntimeKeyBindingConfigUpdate", "KeyBindings", "WriteRuntimeKeyBindingConfigUpdate(v.KeyBindings, w, 0)"),
         ])),
         new("InvokeKeyBinding", StringInput("InvokeKeyBinding"), new("InvokeKeyBinding", "KeyInvocationResult", "KeyBindingResult", [
             new("RuntimeWindowActionSlice", "Actions", "WriteRuntimeWindowActionSlice(v.Actions, w, 0)"),
             new("byte", "Invoked", "(byte)(v.Invoked ? 1 : 0)"),
+            Processes,
         ])),
         new("WindowClosed", StringInput("WindowClosed"), null),
         new("PrepareAssembly", StringInput("PrepareAssembly"), null),

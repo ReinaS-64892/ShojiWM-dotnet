@@ -26,7 +26,7 @@ internal static class NativeAbiGenerator
     {
         var schema = JsonSerializer.Deserialize<Schema>(File.ReadAllText(Path.Combine(root, "tools/NativeAbi.schema.json")), new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
         var enums = schema.Enums.Select(x => x.Name).ToHashSet();
-        var slices = new HashSet<string> { "string", "WaylandOutputEntry", "RuntimeInputEntry", "RuntimeWindowAction" };
+        var slices = new HashSet<string> { "string", "WaylandOutputEntry", "RuntimeInputEntry", "RuntimeWindowAction", "WireProcessEntry", "WireProcessLaunch" };
         string Base(string t) => t.TrimEnd('?');
         bool Optional(string t) => t.EndsWith('?');
         bool List(string t) => Base(t).StartsWith("List<");

@@ -17,14 +17,24 @@ public sealed record EvaluateCandidatePreviewRequest(WaylandWindowSnapshot Snaps
 public sealed record EvaluateCachedRequest(WaylandWindowSnapshot? Snapshot, string WindowId, EvaluationContext Context);
 public sealed record InvokeHandlerRequest(string WindowId, string HandlerId, EvaluationContext Context);
 public sealed record InvokeKeyBindingRequest(string BindingId);
-public sealed record KeyBindingResult(bool Invoked, IReadOnlyList<RuntimeWindowAction> Actions);
-public sealed record ConfigurationSnapshot(RuntimeKeyBindingConfigUpdate KeyBindings);
+public sealed record KeyBindingResult(bool Invoked, IReadOnlyList<RuntimeWindowAction> Actions)
+{
+    internal IReadOnlyList<WireProcessLaunch> Processes { get; init; } = [];
+}
+internal sealed record ConfigurationSnapshot(RuntimeKeyBindingConfigUpdate KeyBindings,
+    IReadOnlyList<WireProcessEntry> Entries, IReadOnlyList<WireProcessLaunch> Processes);
 public sealed record WindowClosedRequest(string WindowId);
 public sealed record PrepareAssemblyRequest(string ConfigPath);
 public sealed record LifecycleEnableRequest(string Reason);
 public sealed record LifecycleDisableRequest(string Reason);
 
-public sealed record EvaluationResult(WireDecorationNode Node, IReadOnlyList<RuntimeWindowAction> Actions);
-public sealed record HandlerInvocationResult(bool Invoked, WireDecorationNode? Node, IReadOnlyList<RuntimeWindowAction> Actions);
+public sealed record EvaluationResult(WireDecorationNode Node, IReadOnlyList<RuntimeWindowAction> Actions)
+{
+    internal IReadOnlyList<WireProcessLaunch> Processes { get; init; } = [];
+}
+public sealed record HandlerInvocationResult(bool Invoked, WireDecorationNode? Node, IReadOnlyList<RuntimeWindowAction> Actions)
+{
+    internal IReadOnlyList<WireProcessLaunch> Processes { get; init; } = [];
+}
 public sealed record LifecycleEnableResult(IReadOnlyList<RuntimeWindowAction> Actions, RuntimeDebugConfigUpdate? DebugConfig);
 public sealed record AssemblyCommitResult(RuntimeDebugConfigUpdate? DebugConfig);

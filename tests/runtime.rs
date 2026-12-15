@@ -176,7 +176,32 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
             .iter()
             .any(|key| key.shortcut == "Super+WheelScrollUp")
     );
+    use shojiwm_lib::runtime_process::{
+        RuntimeProcessEntry, RuntimeProcessLaunch, RuntimeProcessReloadPolicy,
+        RuntimeProcessRestartPolicy, RuntimeProcessRunPolicy,
+    };
+    let Some(HostMessage::Process(processes)) = host.pop() else {
+        panic!("missing process config")
+    };
+    assert_eq!(processes.entries.len(), 2);
+    assert!(
+        matches!(&processes.entries[0], RuntimeProcessEntry::Service {
+        id, launch: RuntimeProcessLaunch::Shell { command }, restart: RuntimeProcessRestartPolicy::OnFailure,
+        reload: RuntimeProcessReloadPolicy::AlwaysRestart, ..
+    } if id == "daemon" && command == "printf test")
+    );
+    assert!(matches!(&processes.entries[1], RuntimeProcessEntry::Once {
+        id, launch: RuntimeProcessLaunch::Command { command }, cwd: Some(cwd), env,
+        run_policy: RuntimeProcessRunPolicy::OncePerConfigVersion
+    } if id == "session" && command == &["once", "日本語"] && env["DEMO"] == "値" && Path::new(cwd) == config_dir.join("subdir")));
     assert!(matches!(host.pop(), Some(HostMessage::Debug(update)) if !update.fps_counter));
+    let Some(HostMessage::ProcessActions(startup)) = host.pop() else {
+        panic!("missing startup")
+    };
+    assert_eq!(startup.len(), 1);
+    assert!(
+        matches!(&startup[0].launch, RuntimeProcessLaunch::Command { command } if command == &["startup"])
+    );
     assert!(host.pop().is_none());
     let rect = shojiwm_lib::ssd::WindowPositionSnapshot {
         x: 0.5,
@@ -255,6 +280,19 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
         RuntimeReply::Unhandled
     ));
 
+    assert!(matches!(runtime.request(0.0, key("wheel")).unwrap(),
+        RuntimeReply::KeyBinding(reply) if reply.invoked));
+    let Some(HostMessage::ProcessActions(actions)) = host.pop() else {
+        panic!("missing spawn")
+    };
+    assert_eq!(actions.len(), 1);
+    assert_eq!(
+        actions[0].cwd.as_deref().map(Path::new),
+        Some(config_dir.join("work").as_path())
+    );
+    assert!(
+        matches!(&actions[0].launch, RuntimeProcessLaunch::Command { command } if command == &["terminal", "two words"])
+    );
     for failure in ["constructor", "enable", "render", "tree", "key"] {
         settings("rejected", failure);
         assert!(
@@ -277,6 +315,7 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
     assert!(
         matches!(host.pop(), Some(HostMessage::KeyBindings(update)) if update.entries.len() == 1 && update.entries[0].id == "new")
     );
+    assert!(matches!(host.pop(), Some(HostMessage::Process(update)) if update.entries.is_empty()));
     assert!(matches!(host.pop(), Some(HostMessage::Debug(update)) if update.fps_counter));
     assert!(host.pop().is_none());
     let tree = evaluate(runtime.as_mut(), &window);
@@ -294,6 +333,13 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
         matches!(runtime.request(0.0, request_handler(&new_handler)).unwrap(), RuntimeReply::Handler(reply) if reply.invoked)
     );
 
+    let Some(HostMessage::ProcessActions(actions)) = host.pop() else {
+        panic!("button did not spawn")
+    };
+    assert_eq!(actions.len(), 1);
+    assert!(
+        matches!(&actions[0].launch, RuntimeProcessLaunch::Shell { command } if command == "button")
+    );
     // Owned event snapshots survive generation changes and are delivered in the
     // next managed request without retaining borrowed Rust values.
     let output = shojiwm_lib::ssd::WaylandOutputSnapshot {
@@ -343,6 +389,7 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
     assert!(
         matches!(host.pop(), Some(HostMessage::KeyBindings(update)) if update.entries.is_empty())
     );
+    assert!(matches!(host.pop(), Some(HostMessage::Process(update)) if update.entries.is_empty()));
     assert!(matches!(host.pop(), Some(HostMessage::Debug(_))));
     assert!(matches!(runtime.request(0.0, key("new")).unwrap(),
         RuntimeReply::KeyBinding(reply) if !reply.invoked));
@@ -501,6 +548,7 @@ public sealed class Config : IWindowConfig {{
     assert!(
         matches!(host.pop(), Some(HostMessage::KeyBindings(update)) if update.entries.is_empty())
     );
+    assert!(matches!(host.pop(), Some(HostMessage::Process(update)) if update.entries.is_empty()));
     assert!(host.pop().is_none(), "duplicate reload notification");
     assert_eq!(label(&evaluate(runtime.as_mut(), &window)), Some("after"));
     // Saving a broken source must report the error without a reload key.
@@ -539,6 +587,7 @@ public sealed class Config : IWindowConfig {{
     assert!(
         matches!(host.pop(), Some(HostMessage::KeyBindings(update)) if update.entries.is_empty())
     );
+    assert!(matches!(host.pop(), Some(HostMessage::Process(update)) if update.entries.is_empty()));
     // Cancel a real blocked compiler, including its MSBuild Exec descendant.
     fs::remove_file(&pid).unwrap();
     fs::write(&gate, "hold").unwrap();

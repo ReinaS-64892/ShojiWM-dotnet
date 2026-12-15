@@ -15,6 +15,7 @@ public sealed class RuntimeSession : IDisposable
     private readonly string generationId = Guid.NewGuid().ToString("N");
     private bool enabled;
     private ConfigurationBuilder registrations = new();
+    private IReadOnlyList<WireProcessLaunch> startup = [];
 
     private IWindowConfig RequireConfig() => config ?? throw new ObjectDisposedException(nameof(RuntimeSession));
 
@@ -35,34 +36,39 @@ public sealed class RuntimeSession : IDisposable
 
     public EvaluationResult Evaluate(EvaluateRequest request)
     {
+        using var processes = registrations.Registry.Begin();
         actions.Clear();
-        try { return new(Render(ValidateSnapshot(request.Snapshot, request.WindowId), request.Context, false), [.. actions]); }
+        try { return new(Render(ValidateSnapshot(request.Snapshot, request.WindowId), request.Context, false), [.. actions]) { Processes = processes.Actions }; }
         finally { actions.Clear(); }
     }
     public EvaluationResult EvaluatePreview(EvaluatePreviewRequest request)
     {
+        using var processes = registrations.Registry.Begin();
         actions.Clear();
         try { return new(Render(ValidateSnapshot(request.Snapshot, request.WindowId), request.Context, true), [.. actions]); }
         finally { actions.Clear(); }
     }
     public EvaluationResult EvaluateCandidatePreview(EvaluateCandidatePreviewRequest request)
     {
+        using var processes = registrations.Registry.Begin();
         actions.Clear();
         try { return new(Render(ValidateSnapshot(request.Snapshot, request.WindowId), request.Context, true), [.. actions]); }
         finally { actions.Clear(); }
     }
     public EvaluationResult EvaluateCached(EvaluateCachedRequest request)
     {
+        using var processes = registrations.Registry.Begin();
         actions.Clear();
         try {
             var snapshot = request.Snapshot ??
                 (windows.TryGetValue(request.WindowId, out var cached) ? cached.Snapshot : null)
                 ?? throw new InvalidOperationException("evaluate requires a snapshot or a known windowId");
-            return new(Render(ValidateSnapshot(snapshot, request.WindowId), request.Context, false), [.. actions]);
+            return new(Render(ValidateSnapshot(snapshot, request.WindowId), request.Context, false), [.. actions]) { Processes = processes.Actions };
         } finally { actions.Clear(); }
     }
     public HandlerInvocationResult InvokeHandler(InvokeHandlerRequest request)
     {
+        using var processes = registrations.Registry.Begin();
         actions.Clear();
         try {
             RequireConfig();
@@ -70,20 +76,21 @@ public sealed class RuntimeSession : IDisposable
                 var handler = entry.Handlers.Values.FirstOrDefault(handler => handler.Id == request.HandlerId);
                 if (handler.Callback is not null) {
                     handler.Callback();
-                    return new(true, Render(entry.Snapshot, request.Context, false), [.. actions]);
+                    return new(true, Render(entry.Snapshot, request.Context, false), [.. actions]) { Processes = processes.Actions };
                 }
             }
             return new(false, null, []);
         } finally { actions.Clear(); }
     }
-    internal ConfigurationSnapshot ReadConfiguration() => new(registrations.Snapshot());
+    internal ConfigurationSnapshot ReadConfiguration() => new(registrations.Snapshot(), registrations.Registry.Entries, startup);
     internal KeyBindingResult InvokeKeyBinding(InvokeKeyBindingRequest request)
     {
         RequireConfig();
+        using var processes = registrations.Registry.Begin();
         actions.Clear();
         try {
             var invoked = enabled && registrations.Invoke(request.BindingId);
-            return new(invoked, [.. actions]);
+            return new(invoked, [.. actions]) { Processes = processes.Actions };
         } finally { actions.Clear(); }
     }
 
@@ -100,11 +107,13 @@ public sealed class RuntimeSession : IDisposable
             var current = RequireConfig();
             if (!enabled) {
                 var builder = new ConfigurationBuilder();
+                using var processes = builder.Registry.Begin();
                 try { current.Configure(builder); }
                 finally { builder.Finish(); }
                 registrations = builder;
                 enabled = true;
                 current.OnEnable(request.Reason);
+                startup = processes.Actions;
             }
             return new([.. actions], current.DebugConfig);
         } finally { actions.Clear(); }
@@ -142,7 +151,7 @@ public sealed class RuntimeSession : IDisposable
     private void Disable(string reason)
     {
         try { if (enabled) config?.OnDisable(reason); }
-        finally { enabled = false; registrations.Clear(); windows.Clear(); actions.Clear(); }
+        finally { enabled = false; startup = []; registrations.Clear(); windows.Clear(); actions.Clear(); }
     }
     public void Dispose()
     {

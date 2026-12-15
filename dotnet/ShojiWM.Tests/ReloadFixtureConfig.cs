@@ -43,9 +43,12 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
     }
 
     private WaylandWindow? lastWindow;
+    private IProcesses? processes;
 
     public void Configure(IConfigBuilder config)
     {
+        processes = config.Process;
+        if (text == "rejected") config.Process.Spawn(ProcessSpec.Exec("must-not-escape"));
         if (failure == "key") config.Key.Bind("invalid", "Super", () => { });
         if (text == "initial") {
             config.Key.Bind("操作", "Alt+F1", () => throw new Exception("replaced binding"));
@@ -54,7 +57,15 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
                 lastWindow?.Focus();
             });
             config.Key.Bind("tap", "Super", () => { }, KeyPhase.Release);
-            config.Key.Bind("wheel", "Super+WheelScrollUp", () => { });
+            config.Key.Bind("wheel", "Super+WheelScrollUp", () =>
+                config.Process.Spawn(ProcessSpec.Exec("terminal", "two words") with { WorkingDirectory = "work" }));
+            config.Process.Once("session", ProcessSpec.Exec("old"));
+            config.Process.Once("session", ProcessSpec.Exec("once", "日本語") with {
+                WorkingDirectory = "subdir",
+                Environment = new Dictionary<string, string> { ["DEMO"] = "値" }
+            }, RunPolicy.OncePerConfigVersion);
+            config.Process.Service("daemon", ProcessSpec.Shell("printf test"), RestartPolicy.OnFailure, ReloadPolicy.AlwaysRestart);
+            config.Process.Spawn(ProcessSpec.Exec("startup"));
         }
         if (text == "after") config.Key.Bind("new", "Super+F3", () => lastWindow?.Close());
     }
@@ -90,6 +101,7 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
     public CompositionNode RenderWindow(WaylandWindow window, RenderContext context)
     {
         Trace("render");
+        if (context.IsPreview) processes?.Spawn(ProcessSpec.Exec("preview"));
         if (failure == "tree") return new WindowBorder();
         if (failure == "render") throw new InvalidOperationException("fixture render failure");
         if (window.Title == "reject-native-render")
@@ -101,6 +113,7 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
         var label = text == "environment" ? $"displays:{context.Displays.Count};inputs:{context.Inputs.Count}" : text;
         return new WindowBorder { Children = [new Label { Text = label }, new ClientWindow(), new Button { OnClick = () => {
             Trace("handler");
+            if (text == "after") processes?.Spawn(ProcessSpec.Shell("button"));
             if (AppDomain.CurrentDomain.GetData("ShojiWM.TestCleanup") is Action cleanup) {
                 AppDomain.CurrentDomain.SetData("ShojiWM.TestCleanup", null);
                 cleanup();

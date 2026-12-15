@@ -1,4 +1,7 @@
+#[path = "processes.rs"]
+pub mod processes;
 use super::{arena::*, native_generated::*};
+use shojiwm_lib::runtime_process::{RuntimeProcessAction, RuntimeProcessConfigUpdate};
 use shojiwm_lib::{
     runtime_api::RuntimeConfigDelta,
     runtime_debug::RuntimeDebugConfigUpdate,
@@ -66,6 +69,7 @@ pub struct SwmInvokeHandlerInput {
 pub struct EvaluateResult {
     pub node: *const AbiWireDecorationNode,
     pub actions: Slice<AbiRuntimeWindowAction>,
+    pub processes: Slice<AbiWireProcessLaunch>,
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -73,10 +77,13 @@ pub struct InvokeHandlerResult {
     pub node: *const AbiWireDecorationNode,
     pub actions: Slice<AbiRuntimeWindowAction>,
     pub invoked: u8,
+    pub processes: Slice<AbiWireProcessLaunch>,
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct ConfigurationResult {
+    pub entries: Slice<AbiWireProcessEntry>,
+    pub processes: Slice<AbiWireProcessLaunch>,
     pub key_bindings: AbiRuntimeKeyBindingConfigUpdate,
 }
 #[repr(C)]
@@ -84,6 +91,7 @@ pub struct ConfigurationResult {
 pub struct KeyInvocationResult {
     pub actions: Slice<AbiRuntimeWindowAction>,
     pub invoked: u8,
+    pub processes: Slice<AbiWireProcessLaunch>,
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -150,12 +158,14 @@ impl std::fmt::Display for BridgeError {
 pub struct EvaluationResponse {
     pub node: WireDecorationNode,
     pub actions: Vec<RuntimeWindowAction>,
+    pub processes: Vec<RuntimeProcessAction>,
 }
 #[derive(Debug)]
 pub struct HandlerResponse {
     pub node: Option<WireDecorationNode>,
     pub actions: Vec<RuntimeWindowAction>,
     pub invoked: bool,
+    pub processes: Vec<RuntimeProcessAction>,
 }
 #[derive(Debug)]
 pub struct EnableResponse {
@@ -209,6 +219,7 @@ impl DecodePayload for EvaluateResult {
         Ok(EvaluationResponse {
             node: decode_WireDecorationNode(node, r, 0)?,
             actions: r.array(self.actions, decode_RuntimeWindowAction, 0)?,
+            processes: processes::actions(r, self.processes)?,
         })
     }
 }
@@ -218,6 +229,7 @@ impl DecodePayload for InvokeHandlerResult {
         Ok(HandlerResponse {
             node: r.optional(self.node, decode_WireDecorationNode, 0)?,
             actions: r.array(self.actions, decode_RuntimeWindowAction, 0)?,
+            processes: processes::actions(r, self.processes)?,
             invoked: decode_bool(self.invoked)?,
         })
     }
@@ -225,7 +237,14 @@ impl DecodePayload for InvokeHandlerResult {
 impl DecodePayload for ConfigurationResult {
     type Owned = RuntimeConfigDelta;
     fn decode(self, r: &mut Reader) -> Result<Self::Owned, String> {
+        let entries = r.array(
+            self.entries,
+            |item, r, depth| decode_WireProcessEntry(item, r, depth)?.entry(),
+            0,
+        )?;
         Ok(RuntimeConfigDelta {
+            process_config: Some(RuntimeProcessConfigUpdate { entries }),
+            process_actions: processes::actions(r, self.processes)?,
             key_binding_config: Some(decode_RuntimeKeyBindingConfigUpdate(
                 self.key_bindings,
                 r,
@@ -235,13 +254,20 @@ impl DecodePayload for ConfigurationResult {
         })
     }
 }
+pub struct KeyResponse {
+    pub invocation: shojiwm_lib::ssd::DecorationKeyBindingInvocation,
+    pub processes: Vec<RuntimeProcessAction>,
+}
 impl DecodePayload for KeyInvocationResult {
-    type Owned = shojiwm_lib::ssd::DecorationKeyBindingInvocation;
+    type Owned = KeyResponse;
     fn decode(self, r: &mut Reader) -> Result<Self::Owned, String> {
-        Ok(Self::Owned {
-            actions: r.array(self.actions, decode_RuntimeWindowAction, 0)?,
-            invoked: decode_bool(self.invoked)?,
-            ..Default::default()
+        Ok(KeyResponse {
+            processes: processes::actions(r, self.processes)?,
+            invocation: shojiwm_lib::ssd::DecorationKeyBindingInvocation {
+                actions: r.array(self.actions, decode_RuntimeWindowAction, 0)?,
+                invoked: decode_bool(self.invoked)?,
+                ..Default::default()
+            },
         })
     }
 }
@@ -525,14 +551,18 @@ mod tests {
         assert_eq!(size_of::<SwmCommitAssemblyResult>(), 40);
         assert_eq!(size_of::<SwmStatusResult>(), 32);
         assert_eq!(offset_of!(SwmStatusResult, error), 24);
-        assert_eq!(size_of::<EvaluateResult>(), 24);
+        assert_eq!(size_of::<EvaluateResult>(), 40);
+        assert_eq!(offset_of!(EvaluateResult, processes), 24);
         assert_eq!(offset_of!(EvaluateResult, actions), 8);
-        assert_eq!(size_of::<InvokeHandlerResult>(), 32);
+        assert_eq!(size_of::<InvokeHandlerResult>(), 48);
+        assert_eq!(offset_of!(InvokeHandlerResult, processes), 32);
         assert_eq!(offset_of!(InvokeHandlerResult, invoked), 24);
         assert_eq!(size_of::<SwmReadConfigurationResult>(), 40);
         assert_eq!(size_of::<SwmInvokeKeyBindingResult>(), 40);
-        assert_eq!(size_of::<ConfigurationResult>(), 16);
-        assert_eq!(size_of::<KeyInvocationResult>(), 24);
+        assert_eq!(size_of::<ConfigurationResult>(), 48);
+        assert_eq!(offset_of!(ConfigurationResult, processes), 16);
+        assert_eq!(size_of::<KeyInvocationResult>(), 40);
+        assert_eq!(offset_of!(KeyInvocationResult, processes), 24);
         assert_eq!(offset_of!(KeyInvocationResult, invoked), 16);
         assert_eq!(size_of::<EnableResult>(), 24);
         assert_eq!(offset_of!(EnableResult, debug_config), 16);
@@ -610,6 +640,10 @@ mod tests {
                 length: 6,
             };
             root.write(EvaluateResult {
+                processes: Slice {
+                    ptr: std::ptr::null(),
+                    length: 0,
+                },
                 node,
                 actions: Slice {
                     ptr: std::ptr::null(),
@@ -630,6 +664,10 @@ mod tests {
         let root = ptr.cast::<InvokeHandlerResult>();
         unsafe {
             root.write(InvokeHandlerResult {
+                processes: Slice {
+                    ptr: std::ptr::null(),
+                    length: 0,
+                },
                 node: std::ptr::null(),
                 actions: Slice {
                     ptr: std::ptr::null(),

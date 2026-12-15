@@ -32,6 +32,10 @@ internal static unsafe class ArenaTests
     public static void Basics()
     {
         Check(IntPtr.Size == 8);
+        Check(Marshal.OffsetOf<EvaluateResult>(nameof(EvaluateResult.Processes)) == 24);
+        Check(Marshal.OffsetOf<InvokeHandlerResult>(nameof(InvokeHandlerResult.Processes)) == 32);
+        Check(Marshal.OffsetOf<KeyInvocationResult>(nameof(KeyInvocationResult.Processes)) == 24);
+        Check(Marshal.OffsetOf<ConfigurationResult>(nameof(ConfigurationResult.Processes)) == 16);
         Check(sizeof(ResultArena) == 16 && sizeof(ArenaString) == 16);
         Check(Alignment<ResultArena>() == 8 && Alignment<ArenaString>() == 8);
         Check(Alignment<SwmEvaluateResult>() == 8 && Alignment<EvaluateResult>() == 8);
@@ -50,9 +54,9 @@ internal static unsafe class ArenaTests
         Check(Marshal.OffsetOf<SwmInvokeHandlerInput>(nameof(SwmInvokeHandlerInput.Context)) == 32);
         Check(sizeof(SwmStatusResult) == 32 && sizeof(SwmInvokeHandlerResult) == 40 && sizeof(SwmLifecycleEnableResult) == 40 && sizeof(SwmCommitAssemblyResult) == 40);
         Check(sizeof(SwmReadConfigurationResult) == 40 && sizeof(SwmInvokeKeyBindingResult) == 40);
-        Check(sizeof(ConfigurationResult) == 16 && sizeof(KeyInvocationResult) == 24);
+        Check(sizeof(ConfigurationResult) == 48 && sizeof(KeyInvocationResult) == 40);
         Check(Marshal.OffsetOf<KeyInvocationResult>(nameof(KeyInvocationResult.Invoked)) == 16);
-        Check(sizeof(InvokeHandlerResult) == 32 && sizeof(EnableResult) == 24 && sizeof(CommitResult) == 8);
+        Check(sizeof(InvokeHandlerResult) == 48 && sizeof(EnableResult) == 24 && sizeof(CommitResult) == 8);
         Check(sizeof(uint) == 4 && sizeof(int) == 4 && sizeof(byte) == 1 && sizeof(ulong) == 8);
         Check(Marshal.OffsetOf<ResultArena>(nameof(ResultArena.Ptr)) == 0 && Marshal.OffsetOf<ResultArena>(nameof(ResultArena.Length)) == 8);
         Check(Marshal.OffsetOf<ArenaString>(nameof(ArenaString.Ptr)) == 0 && Marshal.OffsetOf<ArenaString>(nameof(ArenaString.Length)) == 8);
@@ -68,7 +72,7 @@ internal static unsafe class ArenaTests
         Check(Marshal.OffsetOf<SwmCommitAssemblyResult>(nameof(SwmCommitAssemblyResult.Value)) == 24);
         Check(Marshal.OffsetOf<SwmCommitAssemblyResult>(nameof(SwmCommitAssemblyResult.Error)) == 32);
         Check(sizeof(AbiDimension) == 24 && sizeof(AbiClickDescriptor) == 24 && sizeof(AbiFontFamily) == 16 && sizeof(AbiResizeHitArea) == 16);
-        Check(sizeof(SwmEvaluateResult) == 40 && sizeof(EvaluateResult) == 24);
+        Check(sizeof(SwmEvaluateResult) == 40 && sizeof(EvaluateResult) == 40);
         Check(Marshal.OffsetOf<SwmEvaluateResult>(nameof(SwmEvaluateResult.Arena)) == 8);
         Check(Marshal.OffsetOf<SwmEvaluateResult>(nameof(SwmEvaluateResult.Value)) == 24);
         Check(Marshal.OffsetOf<SwmEvaluateResult>(nameof(SwmEvaluateResult.Error)) == 32);

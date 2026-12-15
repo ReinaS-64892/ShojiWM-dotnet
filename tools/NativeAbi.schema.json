@@ -928,6 +928,84 @@
           "type": "List<RuntimeKeyBindingEntry>"
         }
       ]
+    },
+    {
+      "name": "WireProcessEnv",
+      "semantic": "super::native::processes::WireProcessEnv",
+      "fields": [
+        {
+          "name": "Key",
+          "rust": "key",
+          "type": "string"
+        },
+        {
+          "name": "Value",
+          "rust": "value",
+          "type": "string"
+        }
+      ]
+    },
+    {
+      "name": "WireProcessLaunch",
+      "semantic": "super::native::processes::WireProcessLaunch",
+      "fields": [
+        {
+          "name": "Shell",
+          "rust": "shell",
+          "type": "string?"
+        },
+        {
+          "name": "Arguments",
+          "rust": "arguments",
+          "type": "List<string>"
+        },
+        {
+          "name": "Cwd",
+          "rust": "cwd",
+          "type": "string?"
+        },
+        {
+          "name": "Env",
+          "rust": "env",
+          "type": "List<WireProcessEnv>"
+        }
+      ]
+    },
+    {
+      "name": "WireProcessEntry",
+      "semantic": "super::native::processes::WireProcessEntry",
+      "fields": [
+        {
+          "name": "Id",
+          "rust": "id",
+          "type": "string"
+        },
+        {
+          "name": "Launch",
+          "rust": "launch",
+          "type": "WireProcessLaunch"
+        },
+        {
+          "name": "Service",
+          "rust": "service",
+          "type": "bool"
+        },
+        {
+          "name": "Run",
+          "rust": "run",
+          "type": "RunPolicy"
+        },
+        {
+          "name": "Restart",
+          "rust": "restart",
+          "type": "RestartPolicy"
+        },
+        {
+          "name": "Reload",
+          "rust": "reload",
+          "type": "ReloadPolicy"
+        }
+      ]
     }
   ],
   "enums": [
@@ -1007,6 +1085,31 @@
       "values": [
         "Press",
         "Release"
+      ]
+    },
+    {
+      "name": "RunPolicy",
+      "semantic": "shojiwm_lib::runtime_process::RuntimeProcessRunPolicy",
+      "values": [
+        "OncePerSession",
+        "OncePerConfigVersion"
+      ]
+    },
+    {
+      "name": "RestartPolicy",
+      "semantic": "shojiwm_lib::runtime_process::RuntimeProcessRestartPolicy",
+      "values": [
+        "Never",
+        "OnFailure",
+        "OnExit"
+      ]
+    },
+    {
+      "name": "ReloadPolicy",
+      "semantic": "shojiwm_lib::runtime_process::RuntimeProcessReloadPolicy",
+      "values": [
+        "KeepIfUnchanged",
+        "AlwaysRestart"
       ]
     }
   ]

@@ -131,8 +131,12 @@ impl DotNetRuntime {
     }
 
     fn load_initial(&mut self, (directory, assembly): StagedConfig) -> Result<(), RuntimeError> {
+        let source = self.project().unwrap_or(self.config_path()?.to_owned());
+        let mut config_dir = std::path::absolute(source).map_err(|e| error(e.to_string()))?;
+        config_dir.pop();
         let evaluator =
             DotNetDecorationEvaluator::for_generation(self.component(), assembly, directory)
+                .with_config_dir(config_dir)
                 .with_host(self.context.host.clone());
         evaluator.preload()?;
         evaluator.set_display_state(self.displays.clone());

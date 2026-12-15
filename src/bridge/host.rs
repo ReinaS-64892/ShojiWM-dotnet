@@ -4,7 +4,7 @@ use super::{
     native::*,
 };
 use netcorehost::{hostfxr::Hostfxr, pdcstr, pdcstring::PdCString};
-use shojiwm_lib::{runtime_api::RuntimeConfigDelta, ssd::DecorationKeyBindingInvocation};
+use shojiwm_lib::runtime_api::RuntimeConfigDelta;
 use std::{
     marker::PhantomData,
     path::{Path, PathBuf},
@@ -12,7 +12,7 @@ use std::{
     sync::{OnceLock, mpsc},
     thread::{self, JoinHandle},
 };
-const ABI_VERSION: u32 = 7;
+const ABI_VERSION: u32 = 8;
 type Initialize = extern "system" fn(ArenaString) -> SwmStatusResult;
 type Shutdown = extern "system" fn() -> SwmStatusResult;
 #[derive(Clone, Copy)]
@@ -112,7 +112,7 @@ fn find_hostfxr() -> Result<PathBuf, String> {
 
 fn bootstrap(path: &Path) -> Result<DotNetExports, String> {
     if std::mem::size_of::<usize>() != 8 {
-        return Err("native ABI v7 requires 64-bit pointers".into());
+        return Err("native ABI v8 requires 64-bit pointers".into());
     }
     let path = component_path(path)?;
     let loaded = BOOTSTRAP.get_or_init(|| {
@@ -228,10 +228,7 @@ impl ManagedHost {
     fn read_configuration(&self) -> Result<RuntimeConfigDelta, BridgeError> {
         (self.api.read_configuration)().decode(self.api.arena_free)
     }
-    fn invoke_key_binding(
-        &self,
-        id: String,
-    ) -> Result<DecorationKeyBindingInvocation, BridgeError> {
+    fn invoke_key_binding(&self, id: String) -> Result<KeyResponse, BridgeError> {
         if id.len() > MAX_ARENA_SIZE {
             return Err(BridgeError::Semantic(
                 "binding id exceeds 8 MiB limit".into(),
@@ -395,10 +392,7 @@ impl InProcessDotNetHost {
     pub fn read_configuration(&mut self) -> Result<RuntimeConfigDelta, BridgeError> {
         self.on_runtime_thread(|host| host.read_configuration())
     }
-    pub fn invoke_key_binding(
-        &mut self,
-        id: String,
-    ) -> Result<DecorationKeyBindingInvocation, BridgeError> {
+    pub fn invoke_key_binding(&mut self, id: String) -> Result<KeyResponse, BridgeError> {
         self.on_runtime_thread(move |host| host.invoke_key_binding(id))
     }
     pub fn window_closed(&mut self, request: String) -> Result<(), BridgeError> {
