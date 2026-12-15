@@ -6,6 +6,8 @@ use serde_json::json;
 mod arena;
 #[path = "../../src/bridge/native.rs"]
 mod native;
+#[path = "../../src/bridge/effects.rs"]
+mod effects;
 #[path = "../../src/bridge/native_generated.rs"]
 mod native_generated;
 use std::{

@@ -539,7 +539,7 @@
         {
           "name": "Shader",
           "rust": "shader",
-          "type": "JsonElement?"
+          "type": "CompiledEffect?"
         },
         {
           "name": "Src",
@@ -2306,6 +2306,245 @@
           "type": "ManagedWindowScalarAnimationSnapshot?"
         }
       ]
+    },
+    {
+      "name": "ShaderUniform",
+      "semantic": "super::effects::WireUniform",
+      "fields": [
+        {
+          "name": "Name",
+          "rust": "name",
+          "type": "string"
+        },
+        {
+          "name": "Width",
+          "rust": "width",
+          "type": "int"
+        },
+        {
+          "name": "IsArray",
+          "rust": "is_array",
+          "type": "bool"
+        },
+        {
+          "name": "Values",
+          "rust": "values",
+          "type": "List<float>"
+        }
+      ],
+      "validate": true,
+      "resultOnly": true
+    },
+    {
+      "name": "ShaderTexture",
+      "semantic": "super::effects::WireTexture",
+      "fields": [
+        {
+          "name": "Name",
+          "rust": "name",
+          "type": "string"
+        },
+        {
+          "name": "Input",
+          "rust": "input",
+          "type": "EffectInput"
+        }
+      ],
+      "resultOnly": true
+    },
+    {
+      "name": "ShaderModule",
+      "semantic": "shojiwm_lib::ssd::bridge::WireShaderStageFields",
+      "fields": [
+        {
+          "name": "Path",
+          "rust": "path",
+          "type": "string"
+        },
+        {
+          "name": "Uniforms",
+          "rust": "uniforms",
+          "type": "List<ShaderUniform>"
+        },
+        {
+          "name": "Textures",
+          "rust": "textures",
+          "type": "List<ShaderTexture>"
+        }
+      ],
+      "decodeVia": "super::effects::ShaderModule",
+      "validate": true
+    },
+    {
+      "name": "StateTexture",
+      "semantic": "shojiwm_lib::ssd::bridge::WireStateTexture",
+      "fields": [
+        {
+          "name": "Kind",
+          "rust": "kind",
+          "type": "string"
+        },
+        {
+          "name": "Name",
+          "rust": "name",
+          "type": "string"
+        },
+        {
+          "name": "Scale",
+          "rust": "scale",
+          "type": "float"
+        },
+        {
+          "name": "Format",
+          "rust": "format",
+          "type": "string"
+        },
+        {
+          "name": "Resize",
+          "rust": "resize",
+          "type": "string"
+        }
+      ],
+      "resultOnly": true
+    },
+    {
+      "name": "EffectInput",
+      "semantic": "shojiwm_lib::ssd::bridge::WireEffectInput",
+      "fields": [
+        {
+          "name": "Source",
+          "rust": "source",
+          "type": "EffectSource"
+        },
+        {
+          "name": "Value",
+          "rust": "value",
+          "type": "string?"
+        },
+        {
+          "name": "Shader",
+          "rust": "shader",
+          "type": "ShaderModule?"
+        },
+        {
+          "name": "State",
+          "rust": "state",
+          "type": "StateTexture?"
+        }
+      ],
+      "decodeVia": "super::effects::EffectInput",
+      "validate": true
+    },
+    {
+      "name": "EffectStage",
+      "semantic": "shojiwm_lib::ssd::bridge::WireEffectStage",
+      "fields": [
+        {
+          "name": "Operation",
+          "rust": "operation",
+          "type": "EffectOperation"
+        },
+        {
+          "name": "Shader",
+          "rust": "shader",
+          "type": "ShaderModule?"
+        },
+        {
+          "name": "Radius",
+          "rust": "radius",
+          "type": "int?"
+        },
+        {
+          "name": "Passes",
+          "rust": "passes",
+          "type": "int?"
+        },
+        {
+          "name": "Amount",
+          "rust": "amount",
+          "type": "float?"
+        },
+        {
+          "name": "Name",
+          "rust": "name",
+          "type": "string?"
+        },
+        {
+          "name": "Input",
+          "rust": "input",
+          "type": "EffectInput?"
+        },
+        {
+          "name": "Mode",
+          "rust": "mode",
+          "type": "string?"
+        },
+        {
+          "name": "Effect",
+          "rust": "effect",
+          "type": "CompiledEffect?"
+        },
+        {
+          "name": "Target",
+          "rust": "target",
+          "type": "StateTexture?"
+        },
+        {
+          "name": "DependsOn",
+          "rust": "depends_on",
+          "type": "List<EffectInput>?"
+        }
+      ],
+      "decodeVia": "super::effects::EffectStage",
+      "validate": true
+    },
+    {
+      "name": "CompiledEffect",
+      "semantic": "shojiwm_lib::ssd::bridge::WireCompiledEffect",
+      "fields": [
+        {
+          "name": "Input",
+          "rust": "input",
+          "type": "EffectInput?"
+        },
+        {
+          "name": "Pipeline",
+          "rust": "pipeline",
+          "type": "List<EffectStage>"
+        },
+        {
+          "name": "CapturePadding",
+          "rust": "capture_padding",
+          "type": "int"
+        },
+        {
+          "name": "PreserveAlpha",
+          "rust": "preserve_alpha",
+          "type": "bool"
+        },
+        {
+          "name": "Refresh",
+          "rust": "refresh",
+          "type": "EffectRefresh"
+        },
+        {
+          "name": "DamagePadding",
+          "rust": "damage_padding",
+          "type": "int"
+        },
+        {
+          "name": "DirtyWhen",
+          "rust": "dirty_when",
+          "type": "bool"
+        },
+        {
+          "name": "ManualBase",
+          "rust": "manual_base",
+          "type": "EffectRefresh?"
+        }
+      ],
+      "decodeVia": "super::effects::CompiledEffect",
+      "validate": true
     }
   ],
   "enums": [
@@ -2587,6 +2826,43 @@
         "Add",
         "Sub",
         "Multiply"
+      ]
+    },
+    {
+      "name": "EffectSource",
+      "semantic": "super::effects::EffectSource",
+      "values": [
+        "Backdrop",
+        "XrayBackdrop",
+        "Window",
+        "Layer",
+        "Popup",
+        "Shader",
+        "Image",
+        "Named",
+        "State"
+      ]
+    },
+    {
+      "name": "EffectOperation",
+      "semantic": "super::effects::EffectOperation",
+      "values": [
+        "Shader",
+        "Blur",
+        "Noise",
+        "Save",
+        "Blend",
+        "Unit",
+        "RenderTo"
+      ]
+    },
+    {
+      "name": "EffectRefresh",
+      "semantic": "super::effects::EffectRefresh",
+      "values": [
+        "Damage",
+        "Always",
+        "Manual"
       ]
     }
   ]

@@ -2,6 +2,7 @@
 mod arena;
 pub(crate) mod assembly;
 mod composition;
+mod effects;
 pub(crate) mod evaluator;
 mod host;
 mod native;

@@ -8,7 +8,7 @@ namespace ShojiWM.Tools;
 internal static class NativeAbiGenerator
 {
     internal sealed record Field(string Name, string Rust, string Type);
-    internal sealed record Model(string Name, string Semantic, Field[] Fields);
+    internal sealed record Model(string Name, string Semantic, Field[] Fields, string? DecodeVia = null, bool Validate = false, bool ResultOnly = false);
     internal sealed record EnumModel(string Name, string Semantic, string[] Values);
     internal sealed record Schema(Model[] Models, EnumModel[] Enums);
     private static string FormatRust(string source)
@@ -31,7 +31,7 @@ internal static class NativeAbiGenerator
         bool Optional(string t) => t.EndsWith('?');
         bool List(string t) => Base(t).StartsWith("List<");
         string Item(string t) => Base(t)[5..^1];
-        string Label(string t) => t == "string" ? "String" : t == "byte" ? "Byte" : t;
+        string Label(string t) => t == "string" ? "String" : t == "byte" ? "Byte" : t == "float" ? "Float" : t;
         void ValidateType(string t)
         {
             if (Optional(t)) { ValidateType(Base(t)); return; }
@@ -91,7 +91,7 @@ internal static class NativeAbiGenerator
             rs.AppendLine($"#[repr(C)] #[derive(Clone, Copy)] pub struct Abi{m.Name} {{");
             foreach (var f in fields) { cs.AppendLine($"public {Cs(f.Type)} {f.Name};"); rs.AppendLine($"pub {f.Rust}: {Rs(f.Type)},"); }
             cs.AppendLine("}"); rs.AppendLine("}");
-            rs.AppendLine($"pub fn decode_{m.Name}(v: Abi{m.Name}, r: &mut Reader, depth: usize) -> Result<{m.Semantic}, String> {{ r.depth(depth)?; Ok({m.Semantic} {{");
+            rs.AppendLine($"pub fn decode_{m.Name}(v: Abi{m.Name}, r: &mut Reader, depth: usize) -> Result<{m.Semantic}, String> {{ r.depth(depth)?; Ok({m.DecodeVia ?? m.Semantic} {{");
             foreach (var f in m.Fields)
             {
                 string expr = Base(f.Type) == "JsonElement" ? "None" : RRead(f.Type, "v." + f.Rust);
@@ -99,9 +99,9 @@ internal static class NativeAbiGenerator
                 if (f.Type == "AnimationEasing") expr += ".into()";
                 rs.AppendLine($"{f.Rust}: {expr},");
             }
-            rs.AppendLine("}) }");
+            rs.AppendLine(m.DecodeVia is null ? "}) }" : "}.try_into()?) }");
             // Result-only models aren't encoded by Rust. No semantic foreign memory escapes.
-            if (!m.Name.StartsWith("Wire") && m.Name is not ("RuntimeWindowAction" or "AnimationEasing")
+            if (!m.ResultOnly && m.DecodeVia is null && !m.Name.StartsWith("Wire") && m.Name is not ("RuntimeWindowAction" or "AnimationEasing")
                 && !m.Name.EndsWith("AnimationSnapshot", StringComparison.Ordinal))
             {
                 rs.AppendLine($"pub fn encode_{m.Name}(v: &{m.Semantic}, w: &mut Writer) -> Result<Abi{m.Name}, String> {{ Ok(Abi{m.Name} {{");
@@ -113,6 +113,7 @@ internal static class NativeAbiGenerator
         foreach (var m in schema.Models)
         {
             cs.AppendLine($"internal static Abi{m.Name} Write{m.Name}({m.Name} v, ArenaWriter w, int depth) {{ CheckDepth(depth);");
+            if (m.Validate) cs.AppendLine("v.Validate();");
             foreach (var f in m.Fields.Where(f => Base(f.Type) == "JsonElement")) cs.AppendLine($"if (v.{f.Name} is not null) throw new NotSupportedException(\"{m.Name}.{f.Name} is unsupported by native ABI\");");
             cs.AppendLine($"return new Abi{m.Name} {{");
             foreach (var f in m.Fields.Where(f => Base(f.Type) != "JsonElement")) cs.AppendLine($"{f.Name} = {CWrite(f.Type, "v." + f.Name)},");

@@ -1,0 +1,150 @@
+using ShojiWM.Wire;
+
+namespace ShojiWM;
+
+public sealed class ShaderEffect : CompositionNode
+{
+    public required CompiledEffect Shader { get; init; }
+    public LayoutDirection Direction { get; init; } = LayoutDirection.Column;
+    protected override string Kind => "ShaderEffect";
+    protected override WireProps Props(Func<string, Action, string> register, string path) => new() {
+        Id = Id, Style = Style ?? new(), Shader = Shader,
+        Direction = Direction == LayoutDirection.Row ? "row" : "column",
+    };
+}
+
+public enum EffectRefresh { Damage, Always, Manual }
+public enum EffectSource { Backdrop, XrayBackdrop, Window, Layer, Popup, Shader, Image, Named, State }
+public enum EffectOperation { Shader, Blur, Noise, Save, Blend, Unit, RenderTo }
+
+public sealed class CompiledEffect
+{
+    public EffectInput? Input { get; init; }
+    public List<EffectStage> Pipeline { get; init; } = [];
+    public int CapturePadding { get; init; }
+    public bool PreserveAlpha { get; init; }
+    public EffectRefresh Refresh { get; init; }
+    public int DamagePadding { get; init; }
+    public bool DirtyWhen { get; init; }
+    public EffectRefresh? ManualBase { get; init; }
+
+    public void Validate()
+    {
+        if (ManualBase == EffectRefresh.Manual)
+            throw new ArgumentException("ManualBase must be Damage or Always");
+        if (Pipeline.Count == 0 && Input?.Source != EffectSource.Shader)
+            throw new ArgumentException("an empty pipeline requires a shader input");
+    }
+}
+
+public sealed class ShaderModule
+{
+    public required string Path { get; init; }
+    public List<ShaderUniform> Uniforms { get; init; } = [];
+    public List<ShaderTexture> Textures { get; init; } = [];
+
+    public void Validate()
+    {
+        ArgumentException.ThrowIfNullOrEmpty(Path);
+        if (Textures.Count > 7) throw new ArgumentException("at most seven shader textures are supported");
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var name in Uniforms.Select(u => u.Name).Concat(Textures.Select(t => t.Name)))
+            if (!names.Add(name)) throw new ArgumentException($"duplicate shader binding {name}");
+    }
+}
+
+public sealed class ShaderUniform
+{
+    public required string Name { get; init; }
+    public int Width { get; init; } = 1;
+    public bool IsArray { get; init; }
+    public required List<float> Values { get; init; }
+
+    public void Validate()
+    {
+        if (Width is < 1 or > 4 || Values.Count == 0 || Values.Count % Width != 0 || (!IsArray && Values.Count != Width))
+            throw new ArgumentException($"invalid shader uniform dimensions for {Name}");
+    }
+
+    public static ShaderUniform Value(string name, params float[] values) =>
+        new() { Name = name, Width = values.Length, Values = [.. values] };
+    public static ShaderUniform Array(string name, int width, params float[] values) =>
+        new() { Name = name, Width = width, IsArray = true, Values = [.. values] };
+}
+
+public sealed class ShaderTexture
+{
+    public required string Name { get; init; }
+    public required EffectInput Input { get; init; }
+}
+
+public sealed class StateTexture
+{
+    public string Kind { get; init; } = "state-texture";
+    public required string Name { get; init; }
+    public float Scale { get; init; } = 1;
+    public string Format { get; init; } = "rgba8";
+    public string Resize { get; init; } = "clear";
+}
+
+public sealed class EffectInput
+{
+    public required EffectSource Source { get; init; }
+    public string? Value { get; init; }
+    public ShaderModule? Shader { get; init; }
+    public StateTexture? State { get; init; }
+
+    public void Validate()
+    {
+        if (Source == EffectSource.Shader && Shader is null ||
+            Source == EffectSource.State && State is null ||
+            Source is EffectSource.Image or EffectSource.Named && string.IsNullOrEmpty(Value))
+            throw new ArgumentException($"missing input for {Source}");
+    }
+
+    public static EffectInput Backdrop() => new() { Source = EffectSource.Backdrop };
+    public static EffectInput XrayBackdrop() => new() { Source = EffectSource.XrayBackdrop };
+    public static EffectInput Window(string? include = null) => new() { Source = EffectSource.Window, Value = include };
+    public static EffectInput Layer(string? include = null) => new() { Source = EffectSource.Layer, Value = include };
+    public static EffectInput Popup(string? include = null) => new() { Source = EffectSource.Popup, Value = include };
+    public static EffectInput FromShader(ShaderModule shader) => new() { Source = EffectSource.Shader, Shader = shader };
+    public static EffectInput Image(string path) => new() { Source = EffectSource.Image, Value = path };
+    public static EffectInput Named(string name) => new() { Source = EffectSource.Named, Value = name };
+    public static EffectInput FromState(StateTexture state) => new() { Source = EffectSource.State, State = state };
+}
+
+public sealed class EffectStage
+{
+    public required EffectOperation Operation { get; init; }
+    public ShaderModule? Shader { get; init; }
+    public int? Radius { get; init; }
+    public int? Passes { get; init; }
+    public float? Amount { get; init; }
+    public string? Name { get; init; }
+    public EffectInput? Input { get; init; }
+    public string? Mode { get; init; }
+    public CompiledEffect? Effect { get; init; }
+    public StateTexture? Target { get; init; }
+    public List<EffectInput>? DependsOn { get; init; }
+
+    public void Validate()
+    {
+        if (Operation == EffectOperation.Shader && Shader is null ||
+            Operation == EffectOperation.Save && string.IsNullOrEmpty(Name) ||
+            Operation == EffectOperation.Blend && Input is null ||
+            Operation == EffectOperation.Unit && Effect is null ||
+            Operation == EffectOperation.RenderTo && (Target is null || Effect is null))
+            throw new ArgumentException($"missing parameters for {Operation}");
+    }
+
+    public static EffectStage FromShader(ShaderModule shader) => new() { Operation = EffectOperation.Shader, Shader = shader };
+    public static EffectStage DualKawaseBlur(int? radius = null, int? passes = null) =>
+        new() { Operation = EffectOperation.Blur, Radius = radius, Passes = passes };
+    public static EffectStage Noise(float? amount = null) => new() { Operation = EffectOperation.Noise, Amount = amount };
+    public static EffectStage Save(string name) => new() { Operation = EffectOperation.Save, Name = name };
+    public static EffectStage Blend(EffectInput input, string? mode = null, float? alpha = null) =>
+        new() { Operation = EffectOperation.Blend, Input = input, Mode = mode, Amount = alpha };
+    public static EffectStage Unit(CompiledEffect effect) => new() { Operation = EffectOperation.Unit, Effect = effect };
+    public static EffectStage RenderTo(StateTexture target, CompiledEffect effect, List<EffectInput>? dependsOn = null) =>
+        new() { Operation = EffectOperation.RenderTo, Target = target, Effect = effect, DependsOn = dependsOn };
+}

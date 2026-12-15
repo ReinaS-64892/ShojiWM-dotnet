@@ -51,6 +51,22 @@ Test("generated snapshot roundtrip and enum spellings", () =>
     Throws(() => Parse<WindowDecorationModeSnapshot>("7"));
 });
 
+Test("invalid shader descriptors fail before crossing the ABI", () =>
+{
+    string Reject(CompiledEffect effect) => Failure(() => AbiConvert.WriteEvaluate(new(
+        new ShaderEffect { Shader = effect }.ToWire((_, _) => ""), [])));
+    Check(Reject(new() { Pipeline = [EffectStage.FromShader(new() {
+        Path = "test.glsl", Uniforms = [ShaderUniform.Array("pairs", 2, 1, 2, 3)],
+    })] }).Contains("dimensions"));
+    Check(Reject(new() { Input = EffectInput.FromShader(new() {
+        Path = "test.glsl", Uniforms = [ShaderUniform.Value("a", 1), ShaderUniform.Value("a", 2)],
+    }) }).Contains("duplicate"));
+    Check(Reject(new() { Pipeline = [new() { Operation = EffectOperation.RenderTo }] }).Contains("RenderTo"));
+    var recursive = new CompiledEffect();
+    recursive.Pipeline.Add(EffectStage.Unit(recursive));
+    Check(Reject(recursive).Contains("depth"));
+});
+
 Test("window animations validate tracks before emitting actions", () =>
 {
     var actions = new List<RuntimeWindowAction>();

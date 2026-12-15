@@ -259,6 +259,35 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
         if (context.IsPreview) processes?.Spawn(ProcessSpec.Exec("preview"));
         if (failure == "tree") return new WindowBorder();
         if (failure == "render") throw new InvalidOperationException("fixture render failure");
+        if (window.Title.StartsWith("shader-", StringComparison.Ordinal)) {
+            var state = new StateTexture { Name = "history", Format = "rgba16f", Scale = .5f };
+            var intensity = window.Title == "shader-bright" ? .8f : .4f;
+            return new ShaderEffect {
+                Shader = new() {
+                    Input = EffectInput.FromShader(new() {
+                        Path = "source.glsl", Uniforms = [ShaderUniform.Value("level", intensity)],
+                    }),
+                    CapturePadding = 8, PreserveAlpha = true,
+                    Refresh = EffectRefresh.Manual, ManualBase = EffectRefresh.Damage, DamagePadding = 3,
+                    Pipeline = [
+                        EffectStage.DualKawaseBlur(10, 3),
+                        EffectStage.RenderTo(state, new() { Pipeline = [EffectStage.Noise()] }, [EffectInput.Window()]),
+                        EffectStage.Save("blurred"),
+                        EffectStage.FromShader(new() {
+                            Path = "glass.glsl",
+                            Uniforms = [
+                                ShaderUniform.Value("tint", intensity, .1f, .2f, 1),
+                                ShaderUniform.Array("points", 2, 1, 2, 3, 4),
+                            ],
+                            Textures = [new() { Name = "previous", Input = EffectInput.FromState(state) }],
+                        }),
+                        EffectStage.Blend(EffectInput.Named("blurred"), "screen", .5f),
+                        EffectStage.Unit(new() { Pipeline = [EffectStage.Noise(.05f)] }),
+                    ],
+                },
+                Children = [new ClientWindow()],
+            };
+        }
         if (window.Title == "reject-native-render")
             return new WindowBorder { Children = [
                 new Label { Text = "rejected", Style = new() { FontWeight = System.Text.Json.JsonSerializer.SerializeToElement(700) } },

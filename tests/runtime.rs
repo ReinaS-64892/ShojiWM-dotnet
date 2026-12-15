@@ -1072,6 +1072,61 @@ fn exercise_pointer_hooks(runtime: &mut dyn ConfigRuntime, host: &RuntimeHost, t
     );
 }
 
+fn exercise_shaders(runtime: &mut dyn ConfigRuntime, window: &WaylandWindowSnapshot) {
+    let mut changed = window.clone();
+    changed.title = "shader-dim".into();
+    let shader = evaluate(runtime, &changed);
+    let DecorationNodeKind::ShaderEffect(node) = shader.kind else {
+        panic!("expected shader effect")
+    };
+    use shojiwm_lib::ssd::{
+        EffectAlphaMode, EffectInput, EffectInvalidationPolicy, EffectStage,
+        ShaderUniformValue as Uniform,
+    };
+    assert_eq!(node.shader.alpha, EffectAlphaMode::Preserve);
+    assert_eq!(node.shader.capture_padding, 8);
+    assert!(matches!(
+        node.shader.invalidate,
+        EffectInvalidationPolicy::Manual {
+            dirty_when: false,
+            base: Some(_)
+        }
+    ));
+    let EffectInput::Shader(input) = node.shader.input else {
+        panic!("expected shader input")
+    };
+    assert_eq!(input.uniforms["level"], Uniform::Float(0.4));
+    let [
+        EffectStage::DualKawaseBlur(blur),
+        EffectStage::RenderTo {
+            target,
+            depends_on: Some(deps),
+            ..
+        },
+        EffectStage::Save(name),
+        EffectStage::Shader(stage),
+        EffectStage::Blend { alpha, .. },
+        EffectStage::Unit(_),
+    ] = node.shader.pipeline.as_slice()
+    else {
+        panic!("unexpected effect stages")
+    };
+    assert_eq!((blur.radius, blur.passes), (10, 3));
+    assert_eq!(deps.len(), 1);
+    assert_eq!(name, "blurred");
+    assert_eq!(*alpha, 0.5);
+    assert_eq!(stage.shader.path, "glass.glsl");
+    assert_eq!(
+        stage.textures["previous"],
+        EffectInput::State(target.clone())
+    );
+    assert_eq!(
+        stage.uniforms["points"],
+        Uniform::Vec2Array(vec![[1., 2.], [3., 4.]])
+    );
+    assert_eq!(stage.uniforms["tint"], Uniform::Vec4([0.4, 0.1, 0.2, 1.]));
+}
+
 fn exercise_window_lifecycle(
     runtime: &mut dyn ConfigRuntime,
     host: &RuntimeHost,
@@ -1134,6 +1189,7 @@ fn exercise_window_lifecycle(
     assert_eq!(result.managed_window.workspace.unwrap(), 3);
     assert!(result.managed_window.visible_outputs.unwrap().is_empty());
     assert_eq!(result.managed_window.transform.opacity, 0.75);
+    exercise_shaders(runtime, &window);
     let start = |window_id| RuntimeRequest::Decoration(DecorationRequest::StartClose { window_id });
     use shojiwm_lib::ssd::{
         ManagedWindowAnimationEasingSnapshot as Easing, ManagedWindowAnimationMode as Mode,
