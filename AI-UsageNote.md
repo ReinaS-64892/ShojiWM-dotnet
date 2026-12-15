@@ -1,9 +1,30 @@
 # AI による利用・実装メモ
 
+## 設定の探索と起動
+
+`--config`、環境変数 `SHOJI_CONFIG`、既定パスの順で設定を選びます。
+
+- `--dev` の既定はビルド元の `dotnet/ShojiWM.Example/ShojiWM.Example.csproj` です。
+- 通常起動では `$XDG_CONFIG_HOME/shojiwm/dotnet/Config.csproj` を優先し、なければ
+  同じディレクトリの `Config.dll` を読みます。`XDG_CONFIG_HOME` が絶対パスでなければ
+  `$HOME/.config` を使います。DLL 配置時は同じディレクトリの依存ファイルもコピーするため、
+  TS 版の設定とはディレクトリを分けています。
+
+開発時はリポジトリのルートで次のように起動できます。
+
+```sh
+dotnet build dotnet/ShojiWM.Runtime/ShojiWM.Runtime.csproj -c Release
+cargo run -- --dev
+```
+
+通常起動時は `--runtime-dir` で `ShojiWM.Runtime.dll` を含むディレクトリを指定できます。
+`--decoration-runtime` で bootstrap DLL を指定した場合はそちらを優先します。
+
 ## 非同期 reload
 
-設定プロジェクトを `--dotnet-project=/path/to/Config.csproj`、生成される assembly を
-`--config=/path/to/Config.dll` で指定すると、起動時と reload 時に C# をコンパイルします。
+`--config=/path/to/Config.csproj` を指定すると、起動時と reload 時に C# をコンパイルし、
+プロジェクトと同名の `Config.dll` を読みます。`AssemblyName` がプロジェクト名と異なる場合は
+`--dotnet-project=/path/to/Config.csproj --config=/path/to/Custom.dll` のように出力名も指定します。
 
 `Super+Shift+R` による reload は upstream の非同期 API を使います。
 コンパイルと DLL の退避はバックグラウンドで進み、その間も旧設定が応答します。
@@ -136,11 +157,11 @@ native response allocation が一回であることは回帰テストでも検�
 ## 開発時の自動 reload
 
 `--dev` 指定時は手動 reload に加えて、保存時にも再読み込みします。
-`--dotnet-project` を指定すると、プロジェクトのあるディレクトリ以下の
+設定が `.csproj` の場合や `--dotnet-project` 指定時は、プロジェクトのあるディレクトリ以下の
 `.cs`、`.csproj`、`.props`、`.targets`、`.resx` を監視します。
 `bin`、`obj`、`.git`、`.vs`、`node_modules`、`target` とシンボリックリンクは
 走査しません。外部の参照プロジェクトを変更した場合は手動で reload してください。
-プロジェクト指定がない場合は `--config` の DLL 本体だけを監視します。
+ビルド済み DLL を設定に使う場合は DLL 本体だけを監視します。
 
 250 ms 間隔でファイル名・更新時刻・サイズ・inode を比較し、変化が止まったら
 準備を始めます。コンパイル中や反映待ちの追加保存は次回の走査で検出します。
@@ -158,7 +179,7 @@ native response allocation が一回であることは回帰テストでも検�
 
 | 機能 | C# の対応 | 残る実装・検証 |
 |---|---|---|
-| 起動・終了・reload | 一部（enable、disable、失敗時の旧世代維持、開発時監視、世代間の persist / restore） | 既定設定の探索 |
+| 起動・終了・reload | 対応（既定設定の探索、enable、disable、失敗時の旧世代維持、開発時監視、世代間の persist / restore） | 実セッションでの切り替え確認 |
 | key | 一部（世代単位の登録・置換・削除、press / release、ホイール、呼び出し） | 実行中の再登録とリアクティブ更新 |
 | process / env | 一部（once、service、spawn、共通・個別の環境変数） | 実セッションでの再起動ポリシー検証 |
 | workspace | 対応（グループ設定、Activate 通知、再設定、ウィンドウ操作） | 実セッションでの切り替え確認 |

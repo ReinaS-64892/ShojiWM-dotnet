@@ -38,9 +38,38 @@ const EXTRA_ARGS: &[ArgSpec] = &[
     },
 ];
 
+// Keep the DLL deployment directory separate from the TypeScript config:
+// staging copies all of its dependencies recursively.
+fn installed_config(xdg: Option<PathBuf>, home: Option<PathBuf>) -> Option<PathBuf> {
+    let base = xdg.filter(|path| path.is_absolute()).or_else(|| {
+        home.filter(|path| path.is_absolute())
+            .map(|path| path.join(".config"))
+    })?;
+    let dir = base.join("shojiwm/dotnet");
+    let project = dir.join("Config.csproj");
+    Some(if project.is_file() {
+        project
+    } else {
+        dir.join("Config.dll")
+    })
+}
+
 impl RuntimeLauncher for DotNetLauncher {
     fn name(&self) -> &'static str {
         "dotnet"
+    }
+
+    fn default_config_path(&self, dev: bool) -> Option<PathBuf> {
+        if dev {
+            return Some(
+                PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                    .join("dotnet/ShojiWM.Example/ShojiWM.Example.csproj"),
+            );
+        }
+        installed_config(
+            std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from),
+            std::env::var_os("HOME").map(PathBuf::from),
+        )
     }
 
     fn extra_args(&self) -> &'static [ArgSpec] {
@@ -142,11 +171,21 @@ impl DotNetRuntime {
         self.context
             .config_path
             .as_deref()
-            .ok_or_else(|| error("dotnet requires --config /path/to/Config.dll or SHOJI_CONFIG"))
+            .ok_or_else(|| error("dotnet requires --config <DLL or CSPROJ> or SHOJI_CONFIG"))
     }
 
     fn project(&self) -> Option<PathBuf> {
-        self.context.extra.get("dotnet-project").map(PathBuf::from)
+        self.context
+            .extra
+            .get("dotnet-project")
+            .map(PathBuf::from)
+            .or_else(|| {
+                self.context
+                    .config_path
+                    .as_ref()
+                    .filter(|p| is_project(p))
+                    .cloned()
+            })
     }
 
     fn load_initial(&mut self, (directory, assembly): StagedConfig) -> Result<(), RuntimeError> {
@@ -168,6 +207,11 @@ impl DotNetRuntime {
 
 type StagedConfig = (Arc<GenerationDirectory>, PathBuf);
 
+fn is_project(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("csproj"))
+}
+
 fn stage_config(
     config: &Path,
     project: Option<&Path>,
@@ -176,9 +220,14 @@ fn stage_config(
     if let Some(project) = project {
         let directory = GenerationDirectory::create()?;
         source::build_project(project, directory.path(), stop)?;
+        let output = if is_project(config) {
+            project.with_extension("dll")
+        } else {
+            config.to_owned()
+        };
         let assembly = directory
             .path()
-            .join(config.file_name().ok_or("config has no filename")?);
+            .join(output.file_name().ok_or("config has no filename")?);
         if !assembly.is_file() {
             return Err(format!(
                 "build did not produce {} (match --config filename to AssemblyName)",
@@ -308,6 +357,13 @@ impl ConfigRuntime for DotNetRuntime {
         self.ensure_running()?;
         if self.evaluator.is_some() {
             return Ok(());
+        }
+        // RuntimeBoot normally supplies the default. Direct launcher users
+        // also get it, without probing the filesystem at construction time.
+        if self.context.config_path.is_none() {
+            self.context.config_path = self
+                .project()
+                .or_else(|| DotNetLauncher.default_config_path(self.context.dev));
         }
         let config = self.config_path()?.to_owned();
         let project = self.project();
@@ -728,7 +784,9 @@ mod tests {
     fn launcher_is_inert_and_uses_public_cli() {
         let launcher = DotNetLauncher;
         assert_eq!(launcher.name(), "dotnet");
-        assert_eq!(launcher.default_config_path(false), None);
+        let example = launcher.default_config_path(true).unwrap();
+        assert!(example.ends_with("dotnet/ShojiWM.Example/ShojiWM.Example.csproj"));
+        assert!(example.is_file());
         let args = CommonArgs::parse(
             &[
                 "--dotnet-project=Config.csproj".into(),
@@ -751,8 +809,40 @@ mod tests {
     }
 
     #[test]
+    fn installed_defaults_use_xdg_then_home_and_prefer_project_sources() {
+        let dir = GenerationDirectory::create().unwrap();
+        let home = dir.path().join("home");
+        let xdg = dir.path().join("xdg");
+        let config = xdg.join("shojiwm/dotnet");
+        std::fs::create_dir_all(&config).unwrap();
+        let dll = config.join("Config.dll");
+        std::fs::write(&dll, []).unwrap();
+        assert_eq!(
+            installed_config(Some(xdg.clone()), Some(home.clone())),
+            Some(dll)
+        );
+        let project = config.join("Config.csproj");
+        std::fs::write(&project, []).unwrap();
+        assert_eq!(
+            installed_config(Some(xdg), Some(home.clone())),
+            Some(project.clone())
+        );
+        assert_eq!(
+            installed_config(Some("relative".into()), Some(home.clone())),
+            Some(home.join(".config/shojiwm/dotnet/Config.dll"))
+        );
+        assert_eq!(installed_config(None, None), None);
+        let mut ctx = context();
+        ctx.config_path = Some(project.clone());
+        assert_eq!(DotNetRuntime::new(ctx).project(), Some(project));
+    }
+
+    #[test]
     fn missing_config_errors_fallback_and_shutdown_are_safe() {
-        let mut runtime = DotNetRuntime::new(context());
+        let dir = GenerationDirectory::create().unwrap();
+        let mut ctx = context();
+        ctx.config_path = Some(dir.path().join("missing.dll"));
+        let mut runtime = DotNetRuntime::new(ctx);
         assert!(runtime.enable().is_err());
         assert!(runtime.preload().is_err());
         assert!(matches!(

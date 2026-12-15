@@ -889,6 +889,46 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
     );
 }
 
+fn test_window() -> WaylandWindowSnapshot {
+    WaylandWindowSnapshot {
+        id: "1".into(),
+        title: "test".into(),
+        app_id: None,
+        position: Default::default(),
+        rect: Default::default(),
+        is_focused: true,
+        is_floating: true,
+        is_maximized: false,
+        is_fullscreen: false,
+        is_xwayland: false,
+        decoration: Default::default(),
+        size_constraints: Default::default(),
+        is_resizable: true,
+        is_transient: false,
+        parent_id: None,
+        icon: None,
+        interaction: Default::default(),
+    }
+}
+
+#[test]
+#[ignore = "requires .NET 10 SDK and the built development runtime"]
+fn dev_boot_builds_and_renders_default_config_without_overrides() {
+    use shojiwm_lib::runtime_api::{RuntimeBoot, cli::CommonArgs};
+    let args = CommonArgs {
+        dev: true,
+        ..Default::default()
+    };
+    let mut runtime =
+        RuntimeBoot::new(Box::new(DotNetLauncher), &args).launch(RuntimeHost::detached());
+    runtime.preload().unwrap();
+    runtime.enable().unwrap();
+    let result = runtime.evaluate_window(&test_window(), 0).unwrap();
+    assert_eq!(label(&result.node), Some("test · Wayland"));
+    assert!(handler(&result.node).is_some());
+    runtime.shutdown();
+}
+
 #[test]
 #[ignore = "requires .NET 10 SDK and SHOJI_TEST_DOTNET_RUNTIME"]
 fn project_build_reload_keeps_active_config_on_build_failure() {
@@ -938,25 +978,7 @@ public sealed class Config : IWindowConfig {{
     let mut runtime = DotNetLauncher.launch(context);
     runtime.preload().unwrap();
     runtime.enable().unwrap();
-    let window = WaylandWindowSnapshot {
-        id: "1".into(),
-        title: "test".into(),
-        app_id: None,
-        position: Default::default(),
-        rect: Default::default(),
-        is_focused: true,
-        is_floating: true,
-        is_maximized: false,
-        is_fullscreen: false,
-        is_xwayland: false,
-        decoration: Default::default(),
-        size_constraints: Default::default(),
-        is_resizable: true,
-        is_transient: false,
-        parent_id: None,
-        icon: None,
-        interaction: Default::default(),
-    };
+    let window = test_window();
     assert_eq!(label(&evaluate(runtime.as_mut(), &window)), Some("before"));
     exercise_policy(runtime.as_mut(), &window, false);
     fs::write(&source, "not valid C#").unwrap();
