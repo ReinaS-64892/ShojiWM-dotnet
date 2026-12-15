@@ -8,8 +8,11 @@ public sealed partial class RuntimeSession : IDisposable
 {
     private IWindowConfig? config;
     public RuntimeSession(IWindowConfig config) => this.config = config;
+    private sealed record RenderCache(object Inputs, RuntimeUpdates.Tracked<CompositionNode> Root,
+        RuntimeUpdates.Tracked<WireDecorationNode> Tree);
     private sealed record WindowEntry(WaylandWindowSnapshot Snapshot, Dictionary<string, (string Id, Action Callback)> Handlers,
-        bool InitialConfigured = false, bool Committed = false, bool Closing = false, ulong DurationMs = 0, RuntimeUpdates.Regions? Regions = null);
+        bool InitialConfigured = false, bool Committed = false, bool Closing = false, ulong DurationMs = 0, RuntimeUpdates.Regions? Regions = null,
+        RenderCache? Cache = null);
     private readonly Dictionary<string, WindowEntry> windows = [];
     private readonly List<RuntimeWindowAction> actions = [];
     private ulong nextHandlerId;
@@ -196,22 +199,40 @@ public sealed partial class RuntimeSession : IDisposable
         var current = RequireConfig();
         var context = new RenderContext(request.NowMs, preview, request.Displays, request.Inputs);
         var window = preview ? new WaylandWindow(snapshot, _ => { }) : ObserveWindow(snapshot, commit: true);
-        if (!preview) registrations.Updates.BeginRender();
-        var composition = current.RenderWindow(window, context) ?? throw new InvalidOperationException("config returned no composition");
-        var handlers = new Dictionary<string, (string Id, Action Callback)>();
+        var updates = registrations.Updates;
+        if (!preview) updates.BeginRender();
         windows.TryGetValue(snapshot.Id, out var previous);
+        var inputs = preview ? null : current.WindowRenderInputs(window, context);
+        var prior = reuse ? previous?.Cache : null;
+        var reuseRoot = inputs is not null && prior is not null &&
+            Equals(inputs, prior.Inputs) && prior.Root.TryReuse(updates);
+        CompositionNode RenderRoot() => current.RenderWindow(window, context)
+            ?? throw new InvalidOperationException("config returned no composition");
+        var tracked = inputs is null ? null : reuseRoot ? prior!.Root : updates.Track(RenderRoot);
+        var composition = tracked?.Value ?? RenderRoot();
+        var handlers = new Dictionary<string, (string Id, Action Callback)>();
         RuntimeUpdates.Regions? regions = null;
-        var tree = composition.ToWire((key, callback) => {
-            var id = previous is not null && previous.Handlers.TryGetValue(key, out var prior)
-                ? prior.Id : $"handler-{generationId}-{checked(++nextHandlerId)}";
+        WireDecorationNode BuildTree() => composition.ToWire((key, callback) => {
+            var id = previous is not null && previous.Handlers.TryGetValue(key, out var existing)
+                ? existing.Id : $"handler-{generationId}-{checked(++nextHandlerId)}";
             handlers.Add(key, (id, callback));
             return id;
         }, "root", (path, binding) => preview ? binding.Render() :
-            (regions ??= new(registrations.Updates)).Resolve(path, binding, reuse ? previous?.Regions : null));
+            (regions ??= new(updates)).Resolve(path, binding, reuse ? previous?.Regions : null));
+
+        RenderCache? cache = null;
+        if (reuseRoot && prior!.Tree.TryReuse(updates)) {
+            cache = prior;
+            handlers = previous!.Handlers;
+            regions = previous.Regions;
+        } else if (tracked is not null) {
+            cache = new(inputs!, tracked, updates.Track(BuildTree));
+        }
+        var tree = cache?.Tree.Value ?? BuildTree();
         var effects = current.EvaluateWindowEffects(window);
         if (!preview) {
             registrations.Updates.EndRender(snapshot.Id);
-            windows[snapshot.Id] = windows[snapshot.Id] with { Handlers = handlers, Regions = regions };
+            windows[snapshot.Id] = windows[snapshot.Id] with { Handlers = handlers, Regions = regions, Cache = cache };
         }
         return new(tree, [.. actions]) { WindowEffects = effects, ManagedWindow = composition is ManagedWindow root ? new(root) : null };
     }

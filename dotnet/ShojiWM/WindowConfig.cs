@@ -4,6 +4,9 @@ namespace ShojiWM;
 
 public interface IWindowConfig
 {
+    /// Return an immutable key covering non-signal inputs to RenderWindow and
+    /// its callbacks. Null keeps RenderWindow running on every evaluation.
+    object? WindowRenderInputs(WaylandWindow window, RenderContext context) => null;
     CompositionNode RenderWindow(WaylandWindow window, RenderContext context);
     WindowEffects? EvaluateWindowEffects(WaylandWindow window) => null;
     CompiledEffect? BackgroundEffect => null;

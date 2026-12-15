@@ -356,6 +356,33 @@ Test("reactive children retain handlers and isolate preview, failed publication 
     Check(config.Renders == 7);
 });
 
+Test("window render inputs separate root, child and effect dependencies", () =>
+{
+    var config = new ReactiveConfig();
+    using var session = new RuntimeSession(config);
+    session.LifecycleEnable(new("initial"));
+    var first = session.Evaluate(Evaluate()).Node;
+    var id = Nodes(first).Single(n => n.Kind == "Button").Props.OnClick!.Handler!.Id;
+    Check(ReferenceEquals(first, session.EvaluateCached(Cached()).Node));
+    Check(config.Roots == 1 && config.Renders == 1 && config.Effects == 2);
+    var childOnly = session.InvokeHandler(Invoke(id));
+    Check(config.Roots == 1 && config.Renders == 2 && config.Effects == 3);
+    Check(ReferenceEquals(childOnly.Node, session.EvaluateCached(Cached()).Node));
+    config.RootReadsCount = true;
+    var root = session.EvaluateCached(Cached());
+    Check(config.Roots == 2 && config.Renders == 2 && !root.ManagedWindow!.Visible);
+    Check(Failure(() => session.Publish<InvokeHandlerRequest, int>(snapshot.Id, Invoke(id), static (s, r) => {
+        s.InvokeHandler(r);
+        throw new InvalidOperationException("rejected");
+    })) == "rejected");
+    Check(ReferenceEquals(root.Node, session.EvaluateCached(Cached()).Node));
+    Check(config.Roots == 3 && config.Renders == 3);
+    var changed = session.InvokeHandler(Invoke(id));
+    Check(changed.ManagedWindow!.Visible && config.Roots == 4 && config.Renders == 4);
+    session.Evaluate(Evaluate());
+    Check(config.Roots == 5 && config.Renders == 5);
+});
+
 Test("signal effects run synchronously, switch inputs and roll back disposal", () =>
 {
     var updates = new RuntimeUpdates();
@@ -750,16 +777,32 @@ sealed class ReactiveConfig : IWindowConfig
     private ISignal<int> count = null!;
     public string Prefix = "a";
     public int Renders;
+    public int Roots;
+    public int Effects;
+    public bool RootReadsCount;
     public bool Visible = true;
+    public object WindowRenderInputs(WaylandWindow window, RenderContext context) => (Prefix, Visible, RootReadsCount);
+    public WindowEffects? EvaluateWindowEffects(WaylandWindow window)
+    {
+        Effects++;
+        _ = count.Value;
+        return null;
+    }
     public void Configure(IConfigBuilder config) => count = config.Signals.Create(0);
-    public CompositionNode RenderWindow(WaylandWindow window, RenderContext context) =>
-        new ManagedWindow { ReactiveChildren = Visible ? new(() => {
-            Renders++;
-            return [new Box { Children = [
-                new Label { Text = Prefix + count.Value },
-                new Button { OnClick = () => count.Value++ }
-            ] }];
-        }, Prefix) : null };
+    public CompositionNode RenderWindow(WaylandWindow window, RenderContext context)
+    {
+        Roots++;
+        return new ManagedWindow {
+            Visible = !RootReadsCount || count.Value % 2 == 0,
+            ReactiveChildren = Visible ? new(() => {
+                Renders++;
+                return [new Box { Children = [
+                    new Label { Text = Prefix + count.Value },
+                    new Button { OnClick = () => count.Value++ }
+                ] }];
+            }, Prefix) : null,
+        };
+    }
 }
 
 sealed class HandlerConfig : IWindowConfig

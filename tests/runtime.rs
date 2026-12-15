@@ -435,6 +435,7 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
         RuntimeReply::CachedEvaluation(reply) if label(reply.node_patches[0].replacement_node().unwrap()) == Some("count=2")));
     let rendered = || fs::read_to_string(&traces).unwrap();
     assert_eq!(rendered().matches("counter-label:").count(), 3);
+    assert_eq!(rendered().matches("counter-root:").count(), 1);
     assert_eq!(rendered().matches("counter-client:").count(), 1);
     let full = RuntimeRequest::Decoration(DecorationRequest::EvaluateCached {
         window_id: "5",
@@ -444,6 +445,7 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
     assert!(matches!(runtime.request(2011.5, full).unwrap(),
         RuntimeReply::CachedEvaluation(reply) if reply.node.is_some() && reply.node_patches.is_empty()));
     assert_eq!(rendered().matches("counter-label:").count(), 4);
+    assert_eq!(rendered().matches("counter-root:").count(), 2);
     assert_eq!(rendered().matches("counter-client:").count(), 2);
     runtime
         .request(

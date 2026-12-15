@@ -118,7 +118,7 @@ native response allocation が一回であることは回帰テストでも検�
 | window.composition | 一部（ManagedWindow、ShaderEffect、WindowBorder、Box、Label、Button、AppIcon、Image、ClientWindow、FontWeight、Fragment、キー付き子要素、ReactiveChildren） | プロパティ単位のリアクティブ更新 |
 | window.decoration / event | 一部（装飾方針、評価、プレビュー、クリック、ホバー、押下状態、open、initial configure、first commit、focus、start close、close） | アニメーション描画、実セッションでの装飾切り替え |
 | window の操作と要求 | 一部（移動・リサイズ通知、最大化・最小化・全画面・activate 要求への応答、close、focus などの発行） | リアクティブ更新 |
-| signals / scheduler / runtime | 一部（ウィンドウ単位の依存追跡・状態、派生値のキャッシュ、同期 effect、子要素の依存追跡、差分ノードの送信、SchedulerTick、次回実行時刻） | ルートの再評価とツリー全体の変換の抑制 |
+| signals / scheduler / runtime | 一部（ウィンドウ単位の依存追跡・状態、派生値のキャッシュ、同期 effect、ルート・子要素の依存追跡、差分ノードの送信、SchedulerTick、次回実行時刻） | C ABI のツリー転送量の削減 |
 | animation / effect | 一部（配置・変形、矩形・オフセット・透明度のアニメーション予約と取消、装飾シェーダー、背景・ウィンドウ効果） | 実画面での補間・描画確認 |
 | layer / popup | 一部（出力別の効果、ポップアップの不透明領域方針、レイヤー通知、作業領域、レイヤー効果のシグナル依存） | レイヤーのアニメーション、実画面での確認 |
 | debug | 一部（DebugConfig の enable / commit 時反映） | 動的変更、設定解除 |
@@ -444,7 +444,23 @@ return new WindowBorder {
 同じノードに空でない `Children` と `ReactiveChildren` を同時に指定することはできません。
 
 通常の全評価と強制再評価では再構築し、プレビューは本描画のキャッシュを更新しません。
-`RenderWindow` 自体と C ABI へのツリー変換は毎回実行します。
+
+### ルートの再構築を省く
+
+上の例で、シグナル以外に使う値がウィンドウ名だけなら、設定クラスに次を追加します。
+
+```csharp
+public object WindowRenderInputs(WaylandWindow window, RenderContext context) => window.Title;
+```
+
+キャッシュ評価とハンドラー実行時に、戻り値が前回と等しく、ルートで読んだシグナルにも
+変化がなければ `RenderWindow` を省きます。子要素だけの変更は引き続き反映されます。
+ツリー全体に変更がなければ C# 側の変換結果も再利用します。`EvaluateWindowEffects` は毎回実行します。
+
+戻り値には子要素や操作ハンドラーが参照するシグナル以外の入力も含めてください。
+すべてシグナルなら固定値の `true` を返せます。既定の `null` は毎回ルートを構築します。
+描画時にコマンドを発行する設定では、発行も省略されるため既定のまま使ってください。
+C ABI へのツリー転送は毎回実行します。
 compositor へ送る差分は従来どおり Rust 側で判定します。
 
 ## ManagedWindow による配置

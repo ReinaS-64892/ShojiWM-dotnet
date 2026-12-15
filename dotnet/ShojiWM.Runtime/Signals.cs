@@ -103,50 +103,58 @@ internal sealed partial class RuntimeUpdates : ISignals
         Graph = Graph with { Listeners = next is null ? listeners.Remove(source) : listeners.SetItem(source, next) };
     }
 
-    private sealed class Derived<T>(RuntimeUpdates owner, Func<T> compute) : IReadOnlySignal<T>
+    // A published result holds only the value and source versions. Keeping the
+    // evaluation delegate here would retain earlier render passes and handlers.
+    internal sealed class Tracked<T>(T value, (object Source, ulong Version)[]? dependencies)
     {
-        // Keep the cache on the computation so short-lived render expressions
-        // are never retained by the graph.
-        private (object Source, ulong Version)[]? dependencies;
-        private T cached = default!;
-        private bool computing;
+        internal T Value => value;
 
-        public T Value => Read(owner.reads);
-        public T Peek() => Read(null);
-
-        internal bool IsCurrent()
+        internal bool TryReuse(RuntimeUpdates owner, bool subscribe = true)
         {
             if (dependencies is null) return false;
             var values = owner.Graph.Values;
             foreach (var (source, version) in dependencies)
                 if (values.GetValueOrDefault(source).Version != version) return false;
+            if (subscribe && owner.reads is { } subscriber)
+                foreach (var (source, _) in dependencies) subscriber.Add(source);
             return true;
         }
+    }
 
-        private T Read(HashSet<object>? subscriber)
+    internal Tracked<T> Track<T>(Func<T> compute, bool subscribe = true)
+    {
+        var values = Graph.Values;
+        var saved = reads;
+        var inputs = reads = [];
+        try {
+            var result = compute();
+            if (subscribe) saved?.UnionWith(inputs);
+            // A write during computation can invalidate an earlier read.
+            return new(result, ReferenceEquals(values, Graph.Values)
+                ? inputs.Select(source => (source, values.GetValueOrDefault(source).Version)).ToArray()
+                : null);
+        } finally {
+            reads = saved;
+        }
+    }
+
+    private sealed class Derived<T>(RuntimeUpdates owner, Func<T> compute) : IReadOnlySignal<T>
+    {
+        private Tracked<T>? cached;
+        private bool computing;
+
+        public T Value => Read(true);
+        public T Peek() => Read(false);
+
+        private T Read(bool subscribe)
         {
             if (computing) throw new InvalidOperationException("Circular computed signal");
-            if (IsCurrent()) {
-                if (subscriber is not null)
-                    foreach (var (source, _) in dependencies!) subscriber.Add(source);
-                return cached;
-            }
-
-            var values = owner.Graph.Values;
-            var saved = owner.reads;
-            var inputs = owner.reads = [];
+            if (cached is not null && cached.TryReuse(owner, subscribe)) return cached.Value;
             computing = true;
             try {
-                var result = compute();
-                subscriber?.UnionWith(inputs);
-                // A write during computation can invalidate an earlier read.
-                if (ReferenceEquals(values, owner.Graph.Values)) {
-                    dependencies = inputs.Select(source => (source, values.GetValueOrDefault(source).Version)).ToArray();
-                    cached = result;
-                }
-                return result;
+                cached = owner.Track(compute, subscribe);
+                return cached.Value;
             } finally {
-                owner.reads = saved;
                 computing = false;
             }
         }
@@ -156,17 +164,17 @@ internal sealed partial class RuntimeUpdates : ISignals
     // map, and removed paths release their children and captured callbacks.
     internal sealed class Regions(RuntimeUpdates owner)
     {
-        private readonly Dictionary<string, (Reactive Binding, Derived<IReadOnlyList<CompositionNode>> Value)> entries = [];
+        private readonly Dictionary<string, (Reactive Binding, Tracked<IReadOnlyList<CompositionNode>> Value)> entries = [];
 
         internal IReadOnlyList<CompositionNode> Resolve(string path, Reactive binding, Regions? previous)
         {
             if (previous is not null && previous.entries.TryGetValue(path, out var prior)
                 && prior.Binding.Render.Method == binding.Render.Method
-                && Equals(prior.Binding.Inputs, binding.Inputs) && prior.Value.IsCurrent()) {
+                && Equals(prior.Binding.Inputs, binding.Inputs) && prior.Value.TryReuse(owner)) {
                 entries.Add(path, prior);
                 return prior.Value.Value;
             }
-            var next = new Derived<IReadOnlyList<CompositionNode>>(owner, binding.Render);
+            var next = owner.Track(binding.Render);
             entries.Add(path, (binding, next));
             return next.Value;
         }

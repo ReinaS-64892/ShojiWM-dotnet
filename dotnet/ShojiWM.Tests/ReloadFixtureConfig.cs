@@ -309,6 +309,9 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
         };
     }
 
+    public object? WindowRenderInputs(WaylandWindow window, RenderContext context) =>
+        window.Id == "5" ? window.Title : null;
+
     public CompositionNode RenderWindow(WaylandWindow window, RenderContext context)
     {
         Trace("render");
@@ -373,6 +376,7 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
         if (!context.IsPreview) lastWindow = window;
         var label = text == "environment" ? $"displays:{context.Displays.Count};inputs:{context.Inputs.Count}" : text;
         if (counterLabel is not null) {
+            if (window.Id == "5") Trace("counter-root");
             if (window.Id == "5") return new WindowBorder { Children = [
                 new Box { ReactiveChildren = new(() => {
                     Trace("counter-label");
