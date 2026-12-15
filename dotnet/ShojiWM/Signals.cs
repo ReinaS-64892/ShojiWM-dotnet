@@ -17,5 +17,6 @@ public interface ISignals
 {
     ISignal<T> Create<T>(T initial);
     IReadOnlySignal<T> Computed<T>(Func<T> compute);
+    IDisposable Effect(Action run);
     ISignal<T> WindowState<T>(WaylandWindow window, string key, Func<T> initialize);
 }

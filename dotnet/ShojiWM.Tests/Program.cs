@@ -325,6 +325,66 @@ Test("layer and window signals use independent IDs and roll back failed renders"
     }
 });
 
+Test("signal effects run synchronously, switch inputs and roll back disposal", () =>
+{
+    var updates = new RuntimeUpdates();
+    ISignal<bool> enabled;
+    ISignal<int> count;
+    IDisposable effect;
+    var observed = new List<int>();
+    using (var call = updates.Begin()) {
+        enabled = updates.Create(true);
+        count = updates.Create(1);
+        var doubled = updates.Computed(() => 2 * count.Value);
+        Check(doubled.Peek() == 2);
+        effect = updates.Effect(() => observed.Add(enabled.Value ? doubled.Value : count.Peek()));
+        Check(observed.SequenceEqual([2]));
+        count.Value = 2;
+        enabled.Value = false;
+        count.Value = 3;
+        Check(observed.SequenceEqual([2, 4, 2]));
+        call.Complete();
+    }
+    using (updates.Begin()) {
+        enabled.Value = true;
+        effect.Dispose();
+        count.Value = 4;
+        Check(observed.SequenceEqual([2, 4, 2, 6]));
+    }
+    using (var call = updates.Begin()) {
+        count.Value = 5;
+        enabled.Value = true;
+        effect.Dispose();
+        effect.Dispose();
+        count.Value = 6;
+        Check(observed.SequenceEqual([2, 4, 2, 6, 10]));
+        call.Complete();
+    }
+    Check(updates.Committed.Signals.Effects.IsEmpty && updates.Committed.Signals.Listeners.IsEmpty);
+});
+
+Test("effects release window inputs on close and skip disposed listeners", () =>
+{
+    var updates = new RuntimeUpdates();
+    var window = new WaylandWindow(snapshot, _ => { });
+    using var call = updates.Begin();
+    var local = updates.WindowState(window, "local", () => 0);
+    var shared = updates.Create(false);
+    var runs = 0;
+    IDisposable? second = null;
+    var first = updates.Effect(() => { if (shared.Value) second?.Dispose(); });
+    second = updates.Effect(() => { _ = shared.Value; runs++; });
+    updates.Effect(() => { _ = local.Value; runs++; });
+    shared.Value = true;
+    Check(runs == 2);
+    first.Dispose();
+    updates.ForgetWindow(window.Id);
+    local.Value = 1;
+    Check(runs == 2);
+    call.Complete();
+    Check(updates.Committed.Signals.Effects.IsEmpty && updates.Committed.Signals.Listeners.IsEmpty);
+});
+
 Test("computed signals cache nested conditional reads across renders and rollback", () =>
 {
     var updates = new RuntimeUpdates();

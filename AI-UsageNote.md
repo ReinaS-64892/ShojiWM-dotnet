@@ -118,7 +118,7 @@ native response allocation が一回であることは回帰テストでも検�
 | window.composition | 一部（ManagedWindow、ShaderEffect、WindowBorder、Box、Label、Button、AppIcon、Image、ClientWindow、FontWeight、Fragment、キー付き子要素） | ノード単位のリアクティブ更新 |
 | window.decoration / event | 一部（装飾方針、評価、プレビュー、クリック、ホバー、押下状態、open、initial configure、first commit、focus、start close、close） | アニメーション描画、実セッションでの装飾切り替え |
 | window の操作と要求 | 一部（移動・リサイズ通知、最大化・最小化・全画面・activate 要求への応答、close、focus などの発行） | リアクティブ更新 |
-| signals / scheduler / runtime | 一部（ウィンドウ単位の依存追跡・状態、差分ノードの送信、SchedulerTick、次回実行時刻） | ノード単位の依存追跡、派生値のキャッシュ、effect、再評価の抑制 |
+| signals / scheduler / runtime | 一部（ウィンドウ単位の依存追跡・状態、派生値のキャッシュ、同期 effect、差分ノードの送信、SchedulerTick、次回実行時刻） | ノード単位の依存追跡、再評価の抑制 |
 | animation / effect | 一部（配置・変形、矩形・オフセット・透明度のアニメーション予約と取消、装飾シェーダー、背景・ウィンドウ効果） | 実画面での補間・描画確認 |
 | layer / popup | 一部（出力別の効果、ポップアップの不透明領域方針、レイヤー通知、作業領域、レイヤー効果のシグナル依存） | レイヤーのアニメーション、実画面での確認 |
 | debug | 一部（DebugConfig の enable / commit 時反映） | 動的変更、設定解除 |
@@ -407,6 +407,12 @@ public void Configure(IConfigBuilder config)
 計算内で `Peek()` した値や通常の C# フィールドの変更は再計算の契機になりません。
 書き込み可能なシグナルの `Changed` には `+=` と `-=` で購読・解除できます。
 同じ値の判定は `EqualityComparer<T>.Default` を使います。
+
+`Configure` で `var effect = config.Signals.Effect(() => Console.WriteLine(title.Value));`
+と登録すると、登録時と依存するシグナルの変更時に同期実行されます。購読対象は毎回更新されます。
+描画ごとに登録すると購読が増えるため、設定世代で一度だけ登録してください。
+途中で解除するにはランタイムのコールバック内で `effect.Dispose()` を呼びます。
+更新失敗時に購読状態は戻りますが、ログ出力などの外部への副作用は残ります。
 
 `config.Signals.WindowState(window, "count", () => 0)` は同じウィンドウとキーに対し
 同じシグナルを返し、Close で破棄します。設定世代全体で使うシグナルは Configure 中に作成し、

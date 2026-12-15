@@ -16,6 +16,7 @@ internal sealed partial class RuntimeUpdates : ISignals
     internal sealed record SignalGraph
     {
         internal ImmutableDictionary<object, SignalValue> Values { get; init; } = ImmutableDictionary<object, SignalValue>.Empty;
+        internal ImmutableDictionary<Action, ImmutableHashSet<object>> Effects { get; init; } = ImmutableDictionary<Action, ImmutableHashSet<object>>.Empty;
         internal ImmutableDictionary<object, Action> Listeners { get; init; } = ImmutableDictionary<object, Action>.Empty;
         internal ImmutableDictionary<SignalTarget, ImmutableHashSet<object>> Reads { get; init; } = ImmutableDictionary<SignalTarget, ImmutableHashSet<object>>.Empty;
         internal ImmutableDictionary<object, ImmutableHashSet<SignalTarget>> Readers { get; init; } = ImmutableDictionary<object, ImmutableHashSet<SignalTarget>>.Empty;
@@ -44,7 +45,15 @@ internal sealed partial class RuntimeUpdates : ISignals
         {
             var keys = Local.Keys.Where(k => k.Window == id).ToArray();
             var sources = keys.Select(k => Local[k]).ToArray();
+            var effects = Effects;
+            if (sources.Length > 0) {
+                foreach (var (run, inputs) in Effects) {
+                    var remaining = inputs.Except(sources);
+                    effects = remaining.IsEmpty ? effects.Remove(run) : effects.SetItem(run, remaining);
+                }
+            }
             return WithReads(new(id), ImmutableHashSet<object>.Empty) with {
+                Effects = effects,
                 Local = Local.RemoveRange(keys),
                 Values = Values.RemoveRange(sources),
                 Listeners = Listeners.RemoveRange(sources)
@@ -141,6 +150,58 @@ internal sealed partial class RuntimeUpdates : ISignals
                 computing = false;
             }
         }
+    }
+
+    private sealed class SignalEffect(RuntimeUpdates owner, Action run) : IDisposable
+    {
+        private bool running;
+
+        internal void Start()
+        {
+            owner.Graph = owner.Graph with { Effects = owner.Graph.Effects.Add(Run, []) };
+            try { Run(); }
+            catch {
+                Dispose();
+                throw;
+            }
+        }
+
+        private void Run()
+        {
+            // A listener snapshot may still contain an already disposed effect.
+            if (running || !owner.Graph.Effects.ContainsKey(Run)) return;
+            var saved = owner.reads;
+            var inputs = owner.reads = [];
+            running = true;
+            try { run(); }
+            finally {
+                running = false;
+                owner.reads = saved;
+            }
+            if (!owner.Graph.Effects.TryGetValue(Run, out var previous)) return;
+            var next = inputs.ToImmutableHashSet();
+            foreach (var source in previous.Except(next)) owner.Listen(source, Run, false);
+            foreach (var source in next.Except(previous)) owner.Listen(source, Run, true);
+            var effects = owner.Graph.Effects;
+            owner.Graph = owner.Graph with { Effects = next.IsEmpty ? effects.Remove(Run) : effects.SetItem(Run, next) };
+        }
+
+        public void Dispose()
+        {
+            owner.CheckActive();
+            if (!owner.Graph.Effects.TryGetValue(Run, out var inputs)) return;
+            foreach (var source in inputs) owner.Listen(source, Run, false);
+            owner.Graph = owner.Graph with { Effects = owner.Graph.Effects.Remove(Run) };
+        }
+    }
+
+    public IDisposable Effect(Action run)
+    {
+        CheckActive();
+        ArgumentNullException.ThrowIfNull(run);
+        var effect = new SignalEffect(this, run);
+        effect.Start();
+        return effect;
     }
 
     public ISignal<T> Create<T>(T initial)
