@@ -2545,6 +2545,97 @@
       ],
       "decodeVia": "super::effects::CompiledEffect",
       "validate": true
+    },
+    {
+      "name": "EffectOutsets",
+      "semantic": "shojiwm_lib::ssd::bridge::WireEffectOutsets",
+      "fields": [
+        {
+          "name": "Left",
+          "rust": "left",
+          "type": "int"
+        },
+        {
+          "name": "Right",
+          "rust": "right",
+          "type": "int"
+        },
+        {
+          "name": "Top",
+          "rust": "top",
+          "type": "int"
+        },
+        {
+          "name": "Bottom",
+          "rust": "bottom",
+          "type": "int"
+        }
+      ],
+      "decodeVia": "super::effects::EffectOutsets"
+    },
+    {
+      "name": "WindowEffect",
+      "semantic": "shojiwm_lib::ssd::bridge::WireWindowEffectSlot",
+      "fields": [
+        {
+          "name": "Kind",
+          "rust": "kind",
+          "type": "string"
+        },
+        {
+          "name": "Effect",
+          "rust": "effect",
+          "type": "CompiledEffect"
+        },
+        {
+          "name": "Outsets",
+          "rust": "outsets",
+          "type": "EffectOutsets?"
+        },
+        {
+          "name": "Region",
+          "rust": "region",
+          "type": "string?"
+        }
+      ],
+      "resultOnly": true
+    },
+    {
+      "name": "WindowEffects",
+      "semantic": "shojiwm_lib::ssd::bridge::WireWindowEffectConfig",
+      "fields": [
+        {
+          "name": "Behind",
+          "rust": "behind",
+          "type": "WindowEffect?"
+        },
+        {
+          "name": "BehindRootSurface",
+          "rust": "behind_root_surface",
+          "type": "WindowEffect?"
+        },
+        {
+          "name": "InFront",
+          "rust": "in_front",
+          "type": "WindowEffect?"
+        },
+        {
+          "name": "Replace",
+          "rust": "replace",
+          "type": "WindowEffect?"
+        },
+        {
+          "name": "ReplaceSubsurfaces",
+          "rust": "replace_subsurfaces",
+          "type": "WindowEffect?"
+        },
+        {
+          "name": "BehindSubsurfaces",
+          "rust": "behind_subsurfaces",
+          "type": "WindowEffect?"
+        }
+      ],
+      "resultOnly": true
     }
   ],
   "enums": [

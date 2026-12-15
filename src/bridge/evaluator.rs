@@ -76,6 +76,7 @@ struct RuntimeState {
     notify: BTreeSet<String>,
     stale: BTreeSet<String>,
     scheduler: super::scheduler::Scheduler,
+    background: Option<shojiwm_lib::ssd::BackgroundEffectConfig>,
     has_workspace_config: bool,
     has_input_config: bool,
     layout: Option<shojiwm_lib::keyboard_layout::KeyboardLayoutSnapshot>,
@@ -172,8 +173,9 @@ impl DotNetDecorationEvaluator {
                 return Ok(());
             }
             let mut state = self.lock()?;
-            let mut updates = self.read_configuration(&mut state)?;
+            let (mut updates, background) = self.read_configuration(&mut state)?;
             let committed = self.use_host(&mut state, |host| host.commit_assembly())?;
+            state.background = background;
             updates.delta.debug_config = committed.debug_config;
             // Clear the outgoing generation's groups when its successor has no factory.
             let has_workspace_config = updates.delta.workspace_config.is_some();
@@ -393,15 +395,28 @@ impl DotNetDecorationEvaluator {
             inputs: state.inputs.clone(),
         }
     }
+    pub(crate) fn background_effect(
+        &self,
+    ) -> Result<Option<shojiwm_lib::ssd::BackgroundEffectConfig>, DecorationEvaluationError> {
+        Ok(self.lock()?.background.clone())
+    }
     fn read_configuration(
         &self,
         state: &mut RuntimeState,
-    ) -> Result<Box<ConfigUpdates>, DecorationEvaluationError> {
+    ) -> Result<
+        (
+            Box<ConfigUpdates>,
+            Option<shojiwm_lib::ssd::BackgroundEffectConfig>,
+        ),
+        DecorationEvaluationError,
+    > {
         let request = DeviceStateRequest {
             context: Self::context(state, 0),
             layout: state.layout.clone(),
         };
-        let mut updates = self.use_host(state, |host| host.read_configuration(request))?;
+        let config = self.use_host(state, |host| host.read_configuration(request))?;
+        let background = config.background.map(TryInto::try_into).transpose()?;
+        let mut updates = config.updates;
         let delta = &mut updates.delta;
         if let Some(config) = &mut delta.process_config {
             for entry in &mut config.entries {
@@ -421,7 +436,7 @@ impl DotNetDecorationEvaluator {
                 })?;
             }
         }
-        Ok(updates)
+        Ok((updates, background))
     }
 
     fn validate_updates(
@@ -644,7 +659,8 @@ impl DotNetDecorationEvaluator {
         let mut state = self.lock()?;
         let response =
             self.use_host(&mut state, |host| host.lifecycle_enable(reason.to_owned()))?;
-        let mut updates = self.read_configuration(&mut state)?;
+        let (mut updates, background) = self.read_configuration(&mut state)?;
+        state.background = background;
         updates.delta.debug_config = response.debug_config;
         state.has_workspace_config = updates.delta.workspace_config.is_some();
         state.has_input_config = updates.delta.input_config.is_some();
@@ -663,6 +679,7 @@ impl DotNetDecorationEvaluator {
         let node = Self::decode_response_tree(Some(response.node), true)?.ok_or_else(|| {
             DecorationEvaluationError::RuntimeProtocol("missing composition tree".into())
         })?;
+        let window_effects = response.window_effects.map(TryInto::try_into).transpose()?;
         if live {
             self.publish_callback(state, response.updates)?;
         }
@@ -671,7 +688,7 @@ impl DotNetDecorationEvaluator {
             node,
             transform: managed_window.transform,
             managed_window,
-            window_effects: None,
+            window_effects,
             dirty_node_ids: Vec::new(),
             next_poll_in_ms: None,
             actions: response.actions,
@@ -854,6 +871,8 @@ impl DecorationEvaluator for DotNetDecorationEvaluator {
         };
         let response = self.use_host(&mut state, |host| host.invoke_handler(request))?;
         let node = Self::decode_response_tree(response.node, false)?;
+        let window_effects: Option<shojiwm_lib::ssd::WindowEffectConfig> =
+            response.window_effects.map(TryInto::try_into).transpose()?;
         self.publish_callback(&mut state, response.updates)?;
         let managed_window = node
             .as_ref()
@@ -862,6 +881,7 @@ impl DecorationEvaluator for DotNetDecorationEvaluator {
             state.refreshed(window_id);
             if let Some((_, cached)) = state.windows.get_mut(window_id) {
                 cached.node = node.clone();
+                cached.window_effects = window_effects.clone();
                 cached.transform = managed.transform;
                 cached.managed_window = managed.clone();
             }
@@ -870,6 +890,7 @@ impl DecorationEvaluator for DotNetDecorationEvaluator {
             invoked: response.invoked,
             transform: managed_window.as_ref().map(|m| m.transform),
             managed_window,
+            window_effects,
             node,
             actions: response.actions,
             ..Default::default()

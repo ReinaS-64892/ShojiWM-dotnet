@@ -11,7 +11,7 @@ use std::{
     sync::{OnceLock, mpsc},
     thread::{self, JoinHandle},
 };
-const ABI_VERSION: u32 = 22;
+const ABI_VERSION: u32 = 23;
 type Initialize = extern "system" fn(ArenaString) -> SwmStatusResult;
 type Shutdown = extern "system" fn() -> SwmStatusResult;
 #[derive(Clone, Copy)]
@@ -124,7 +124,7 @@ fn find_hostfxr() -> Result<PathBuf, String> {
 
 fn bootstrap(path: &Path) -> Result<DotNetExports, String> {
     if std::mem::size_of::<usize>() != 8 {
-        return Err("native ABI v22 requires 64-bit pointers".into());
+        return Err("native ABI v23 requires 64-bit pointers".into());
     }
     let path = component_path(path)?;
     let loaded = BOOTSTRAP.get_or_init(|| {
@@ -272,7 +272,7 @@ impl ManagedHost {
     fn read_configuration(
         &self,
         request: DeviceStateRequest,
-    ) -> Result<Box<ConfigUpdates>, BridgeError> {
+    ) -> Result<ConfigurationResponse, BridgeError> {
         let (_owner, input) = request.borrowed()?;
         (self.api.read_configuration)(input).decode(self.api.arena_free)
     }
@@ -561,7 +561,7 @@ impl InProcessDotNetHost {
     pub fn read_configuration(
         &mut self,
         request: DeviceStateRequest,
-    ) -> Result<Box<ConfigUpdates>, BridgeError> {
+    ) -> Result<ConfigurationResponse, BridgeError> {
         self.on_runtime_thread(move |host| host.read_configuration(request))
     }
     pub fn invoke_key_binding(&mut self, id: String) -> Result<KeyResponse, BridgeError> {

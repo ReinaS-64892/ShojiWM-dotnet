@@ -253,6 +253,28 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
         if (failure == "disable") throw new InvalidOperationException("fixture disable failure");
     }
 
+    public CompiledEffect? BackgroundEffect => failure == "background"
+        ? new() { Pipeline = [EffectStage.Blend(EffectInput.Backdrop(), "invalid")] }
+        : text == "initial" ? new() { CapturePadding = 7, Pipeline = [EffectStage.Noise(.1f)] } : null;
+
+    public WindowEffects? EvaluateWindowEffects(WaylandWindow window)
+    {
+        if (failure == "effect")
+            return new() { Replace = new() { Effect = new() { Pipeline = [EffectStage.Blend(EffectInput.Window(), "invalid")] } } };
+        if (text != "initial" || window.Id != "1" || window.Title == "patch-label") return null;
+        var effect = new CompiledEffect {
+            Input = EffectInput.Window("root-surface"), Pipeline = [EffectStage.DualKawaseBlur()],
+        };
+        return new() {
+            Behind = new() { Effect = effect, Outsets = 6 },
+            InFront = new() { Effect = effect, Outsets = new() { Left = 3, Top = -1 } },
+            BehindRootSurface = new() { Effect = effect },
+            Replace = new() { Effect = effect },
+            ReplaceSubsurfaces = new() { Effect = effect },
+            BehindSubsurfaces = new() { Effect = effect },
+        };
+    }
+
     public CompositionNode RenderWindow(WaylandWindow window, RenderContext context)
     {
         Trace("render");

@@ -268,6 +268,19 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
     assert!(!fs::read_to_string(&traces).unwrap().contains("open-1:"));
     exercise_window_requests(runtime.as_mut(), &host, &window, &traces);
     exercise_window_lifecycle(runtime.as_mut(), &host, &window, &traces);
+    let background = |runtime: &mut dyn ConfigRuntime| {
+        let RuntimeReply::BackgroundEffect(effect) = runtime
+            .request(
+                0.,
+                RuntimeRequest::Effect(shojiwm_lib::runtime_api::EffectRequest::Background),
+            )
+            .unwrap()
+        else {
+            panic!("missing background reply")
+        };
+        effect.map(|value| value.effect.capture_padding)
+    };
+    assert_eq!(background(runtime.as_mut()), Some(7));
     let tree = evaluate(runtime.as_mut(), &window);
     assert_eq!(label(&tree), Some("initial"));
     let old_handler = handler(&tree).unwrap().to_string();
@@ -290,6 +303,7 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
         result
     };
     let patched = cached(&changed, false);
+    assert!(patched.window_effects.is_none());
     assert!(patched.node.is_none() && !patched.managed_window_only);
     assert_eq!(patched.dirty_node_ids, ["root.0"]);
     assert_eq!(patched.node_patches.len(), 1);
@@ -309,6 +323,19 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
         Some(old_handler.as_str())
     );
     assert!(full.node_patches.is_empty());
+    let effects = full.window_effects.unwrap();
+    let behind = effects.behind.unwrap();
+    assert_eq!(behind.outsets.right, 6);
+    assert!(matches!(
+        behind.effect.input,
+        shojiwm_lib::ssd::EffectInput::WindowSource(
+            shojiwm_lib::ssd::WindowSourceInclude::RootSurface
+        )
+    ));
+    let front = effects.in_front.unwrap();
+    assert_eq!((front.outsets.left, front.outsets.top), (3, 0));
+    assert!(effects.replace.is_some() && effects.behind_root_surface.is_some());
+    assert!(effects.replace_subsurfaces.is_some() && effects.behind_subsurfaces.is_some());
     exercise_pointer_hooks(runtime.as_mut(), &host, &traces);
     let mut rejected = window.clone();
     rejected.title = "reject-native-render".into();
@@ -326,7 +353,7 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
         .request(1235.0, request_handler(&old_handler))
         .unwrap();
     assert!(
-        matches!(reply, RuntimeReply::Handler(reply) if reply.invoked && reply.actions.len() == 1 && reply.actions[0].action == WaylandWindowAction::Close)
+        matches!(reply, RuntimeReply::Handler(reply) if reply.invoked && reply.window_effects.is_some() && reply.actions.len() == 1 && reply.actions[0].action == WaylandWindowAction::Close)
     );
     let cached = runtime
         .request(
@@ -420,6 +447,8 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
         "enable",
         "render",
         "tree",
+        "background",
+        "effect",
         "key",
         "size",
         "pointer",
@@ -433,6 +462,7 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
             host.pop().is_none(),
             "candidate config escaped before commit"
         );
+        assert_eq!(background(runtime.as_mut()), Some(7));
         assert!(matches!(runtime.request(0.0, key("操作")).unwrap(),
             RuntimeReply::KeyBinding(reply) if reply.invoked && reply.actions[0].action == WaylandWindowAction::Focus));
         assert_eq!(label(&evaluate(runtime.as_mut(), &window)), Some("initial"));
@@ -482,6 +512,7 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
     );
     settings("after", "");
     reload(runtime.as_mut(), &host).unwrap();
+    assert_eq!(background(runtime.as_mut()), None);
     assert!(matches!(host.pop(), Some(HostMessage::Workspace(config)) if config.groups.is_empty()));
     assert!(!activate(runtime.as_mut(), "main", None).invoked);
     assert!(

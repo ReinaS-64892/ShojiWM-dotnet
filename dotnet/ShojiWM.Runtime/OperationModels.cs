@@ -26,7 +26,7 @@ public sealed record KeyBindingResult(bool Invoked, IReadOnlyList<RuntimeWindowA
     internal WireUpdates? Updates { get; init; }
 }
 internal sealed record ConfigurationSnapshot(RuntimeKeyBindingConfigUpdate KeyBindings,
-    IReadOnlyList<WireProcessEntry> Entries, WireUpdates? Updates);
+    IReadOnlyList<WireProcessEntry> Entries, WireUpdates? Updates, CompiledEffect? BackgroundEffect);
 internal sealed record DecorationPolicyRequest(WaylandWindowSnapshot Snapshot, WindowDecorationPolicyContextSnapshot Context);
 internal sealed record WindowMoveRequest(string WindowId, WindowMoveEventSnapshot Event);
 internal sealed record WindowResizeRequest(string WindowId, WindowResizeEventSnapshot Event);
@@ -42,12 +42,14 @@ public sealed record LifecycleDisableRequest(string Reason);
 
 public sealed record EvaluationResult(WireDecorationNode Node, IReadOnlyList<RuntimeWindowAction> Actions)
 {
+    public WindowEffects? WindowEffects { get; init; }
     internal WireManagedWindow? ManagedWindow { get; init; }
     internal WireUpdates? Updates { get; init; }
 }
 public sealed record HandlerInvocationResult(bool Invoked, WireDecorationNode? Node, IReadOnlyList<RuntimeWindowAction> Actions)
 {
     internal WireUpdates? Updates { get; init; }
+    public WindowEffects? WindowEffects { get; init; }
     internal WireManagedWindow? ManagedWindow { get; init; }
     internal ulong CloseDurationMs { get; init; }
 }

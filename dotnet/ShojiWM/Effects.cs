@@ -148,3 +148,31 @@ public sealed class EffectStage
     public static EffectStage RenderTo(StateTexture target, CompiledEffect effect, List<EffectInput>? dependsOn = null) =>
         new() { Operation = EffectOperation.RenderTo, Target = target, Effect = effect, DependsOn = dependsOn };
 }
+
+public sealed class EffectOutsets
+{
+    public int Left { get; init; }
+    public int Right { get; init; }
+    public int Top { get; init; }
+    public int Bottom { get; init; }
+    public static implicit operator EffectOutsets(int size) =>
+        new() { Left = size, Right = size, Top = size, Bottom = size };
+}
+
+public sealed class WindowEffect
+{
+    public string Kind { get; init; } = "window-effect";
+    public required CompiledEffect Effect { get; init; }
+    public EffectOutsets? Outsets { get; init; }
+    public string? Region { get; init; }
+}
+
+public sealed class WindowEffects
+{
+    public WindowEffect? Behind { get; init; }
+    public WindowEffect? BehindRootSurface { get; init; }
+    public WindowEffect? InFront { get; init; }
+    public WindowEffect? Replace { get; init; }
+    public WindowEffect? ReplaceSubsurfaces { get; init; }
+    public WindowEffect? BehindSubsurfaces { get; init; }
+}

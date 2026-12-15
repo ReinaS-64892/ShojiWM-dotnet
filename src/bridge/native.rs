@@ -98,6 +98,7 @@ pub struct EvaluateResult {
     pub actions: Slice<AbiRuntimeWindowAction>,
     pub updates: *const AbiWireUpdates,
     pub managed_window: *const AbiWireManagedWindow,
+    pub window_effects: *const AbiWindowEffects,
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -108,12 +109,14 @@ pub struct InvokeHandlerResult {
     pub updates: *const AbiWireUpdates,
     pub close_duration_ms: u64,
     pub managed_window: *const AbiWireManagedWindow,
+    pub window_effects: *const AbiWindowEffects,
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct ConfigurationResult {
     pub entries: Slice<AbiWireProcessEntry>,
     pub updates: *const AbiWireUpdates,
+    pub background_effect: *const AbiCompiledEffect,
     pub key_bindings: AbiRuntimeKeyBindingConfigUpdate,
 }
 #[repr(C)]
@@ -195,6 +198,7 @@ pub struct EvaluationResponse {
     pub node: WireDecorationNode,
     pub actions: Vec<RuntimeWindowAction>,
     pub managed_window: Option<shojiwm_lib::ssd::ManagedWindowState>,
+    pub window_effects: Option<WireWindowEffectConfig>,
     pub updates: Option<Box<ConfigUpdates>>,
 }
 #[derive(Debug)]
@@ -204,6 +208,7 @@ pub struct HandlerResponse {
     pub actions: Vec<RuntimeWindowAction>,
     pub invoked: bool,
     pub managed_window: Option<shojiwm_lib::ssd::ManagedWindowState>,
+    pub window_effects: Option<WireWindowEffectConfig>,
     pub updates: Option<Box<ConfigUpdates>>,
 }
 #[derive(Debug)]
@@ -418,6 +423,7 @@ impl DecodePayload for EvaluateResult {
         Ok(EvaluationResponse {
             node: decode_WireDecorationNode(node, r, 0)?,
             actions: r.array(self.actions, decode_RuntimeWindowAction, 0)?,
+            window_effects: r.optional(self.window_effects, decode_WindowEffects, 0)?,
             managed_window: r
                 .optional(self.managed_window, decode_WireManagedWindow, 0)?
                 .map(Into::into),
@@ -432,6 +438,7 @@ impl DecodePayload for InvokeHandlerResult {
             close_duration_ms: self.close_duration_ms,
             node: r.optional(self.node, decode_WireDecorationNode, 0)?,
             actions: r.array(self.actions, decode_RuntimeWindowAction, 0)?,
+            window_effects: r.optional(self.window_effects, decode_WindowEffects, 0)?,
             managed_window: r
                 .optional(self.managed_window, decode_WireManagedWindow, 0)?
                 .map(Into::into),
@@ -440,8 +447,12 @@ impl DecodePayload for InvokeHandlerResult {
         })
     }
 }
+pub struct ConfigurationResponse {
+    pub updates: Box<ConfigUpdates>,
+    pub background: Option<WireCompiledEffect>,
+}
 impl DecodePayload for ConfigurationResult {
-    type Owned = Box<ConfigUpdates>;
+    type Owned = ConfigurationResponse;
     fn decode(self, r: &mut Reader) -> Result<Self::Owned, String> {
         let entries = r.array(
             self.entries,
@@ -455,7 +466,10 @@ impl DecodePayload for ConfigurationResult {
             r,
             0,
         )?);
-        Ok(updates)
+        Ok(ConfigurationResponse {
+            updates,
+            background: r.optional(self.background_effect, decode_CompiledEffect, 0)?,
+        })
     }
 }
 pub struct KeyResponse {
@@ -947,17 +961,20 @@ mod tests {
         assert_eq!(size_of::<SwmCommitAssemblyResult>(), 40);
         assert_eq!(size_of::<SwmStatusResult>(), 32);
         assert_eq!(offset_of!(SwmStatusResult, error), 24);
-        assert_eq!(size_of::<EvaluateResult>(), 40);
+        assert_eq!(size_of::<EvaluateResult>(), 48);
+        assert_eq!(offset_of!(EvaluateResult, window_effects), 40);
         assert_eq!(offset_of!(EvaluateResult, managed_window), 32);
         assert_eq!(offset_of!(EvaluateResult, updates), 24);
         assert_eq!(offset_of!(EvaluateResult, actions), 8);
-        assert_eq!(size_of::<InvokeHandlerResult>(), 56);
+        assert_eq!(size_of::<InvokeHandlerResult>(), 64);
+        assert_eq!(offset_of!(InvokeHandlerResult, window_effects), 56);
         assert_eq!(offset_of!(InvokeHandlerResult, managed_window), 48);
         assert_eq!(offset_of!(InvokeHandlerResult, updates), 32);
         assert_eq!(offset_of!(InvokeHandlerResult, invoked), 24);
         assert_eq!(size_of::<SwmReadConfigurationResult>(), 40);
         assert_eq!(size_of::<SwmInvokeKeyBindingResult>(), 40);
-        assert_eq!(size_of::<ConfigurationResult>(), 40);
+        assert_eq!(size_of::<ConfigurationResult>(), 48);
+        assert_eq!(offset_of!(ConfigurationResult, background_effect), 24);
         assert_eq!(offset_of!(ConfigurationResult, updates), 16);
         assert_eq!(size_of::<KeyInvocationResult>(), 32);
         assert_eq!(offset_of!(KeyInvocationResult, updates), 24);
@@ -1040,6 +1057,7 @@ mod tests {
             };
             root.write(EvaluateResult {
                 managed_window: std::ptr::null(),
+                window_effects: std::ptr::null(),
                 updates: std::ptr::null(),
                 node,
                 actions: Slice {
@@ -1063,6 +1081,7 @@ mod tests {
             root.write(InvokeHandlerResult {
                 close_duration_ms: 0,
                 managed_window: std::ptr::null(),
+                window_effects: std::ptr::null(),
                 updates: std::ptr::null(),
                 node: std::ptr::null(),
                 actions: Slice {

@@ -486,6 +486,11 @@ impl ConfigRuntime for DotNetRuntime {
                 self.evaluator()?.window_closed(window_id)?;
                 RuntimeReply::Done
             }
+            RuntimeRequest::Effect(shojiwm_lib::runtime_api::EffectRequest::Background)
+                if self.enabled =>
+            {
+                RuntimeReply::BackgroundEffect(self.evaluator()?.background_effect()?)
+            }
             RuntimeRequest::Window(event) => self.evaluator()?.window_request(event)?,
             RuntimeRequest::Workspace(WorkspaceRequest::Activate(event)) => {
                 RuntimeReply::Handler(Box::new(self.evaluator()?.workspace_activate(event)?))

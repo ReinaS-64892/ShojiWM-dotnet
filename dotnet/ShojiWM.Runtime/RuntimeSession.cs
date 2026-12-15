@@ -89,7 +89,7 @@ public sealed partial class RuntimeSession : IDisposable
                 if (handler.Callback is not null) {
                     handler.Callback();
                     var result = Render(entry.Snapshot, request.Context, false);
-                    return new(true, result.Node, result.Actions) { ManagedWindow = result.ManagedWindow, Updates = changes.Complete() };
+                    return new(true, result.Node, result.Actions) { ManagedWindow = result.ManagedWindow, WindowEffects = result.WindowEffects, Updates = changes.Complete() };
                 }
             }
             return new(false, null, []);
@@ -100,7 +100,8 @@ public sealed partial class RuntimeSession : IDisposable
         using var changes = registrations.Updates.Begin(startup);
         registrations.Inputs.Sync(request);
         registrations.Outputs.Sync(request);
-        return new(registrations.Snapshot(), registrations.Registry.Entries, changes.Complete());
+        var background = RequireConfig().BackgroundEffect;
+        return new(registrations.Snapshot(), registrations.Registry.Entries, changes.Complete(), background);
     }
 
     internal HandlerInvocationResult DeviceState(DeviceStateRequest request)
@@ -205,11 +206,12 @@ public sealed partial class RuntimeSession : IDisposable
             handlers.Add(key, (id, callback));
             return id;
         });
+        var effects = current.EvaluateWindowEffects(window);
         if (!preview) {
             registrations.Updates.EndRender(snapshot.Id);
             windows[snapshot.Id] = windows[snapshot.Id] with { Handlers = handlers };
         }
-        return new(tree, [.. actions]) { ManagedWindow = composition is ManagedWindow root ? new(root) : null };
+        return new(tree, [.. actions]) { WindowEffects = effects, ManagedWindow = composition is ManagedWindow root ? new(root) : null };
     }
     private void Disable(string reason)
     {

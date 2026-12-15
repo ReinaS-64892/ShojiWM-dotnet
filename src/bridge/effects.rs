@@ -223,3 +223,22 @@ impl TryFrom<CompiledEffect> for WireCompiledEffect {
         })
     }
 }
+
+pub struct EffectOutsets {
+    pub left: i32,
+    pub right: i32,
+    pub top: i32,
+    pub bottom: i32,
+}
+
+impl TryFrom<EffectOutsets> for WireEffectOutsets {
+    type Error = String;
+    fn try_from(v: EffectOutsets) -> Result<Self, String> {
+        Ok(Self::Edges {
+            left: Some(v.left),
+            right: Some(v.right),
+            top: Some(v.top),
+            bottom: Some(v.bottom),
+        })
+    }
+}

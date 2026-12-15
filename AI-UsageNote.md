@@ -14,7 +14,7 @@
 初回起動の `preload()` は同期処理です。managed configuration の初期化・検証・切り替えも
 反映時点の同期処理ですが、reload の C# コンパイルは compositor thread で実行しません。
 
-## Native transport ABI v22
+## Native transport ABI v23
 
 Rust ↔ .NET の実行時通信は、操作別 `SWM*` unmanaged export に移行しました。
 JSON invoke、requestId、ExternalRuntimeRequest/Response は廃止しています。
@@ -119,7 +119,7 @@ native response allocation が一回であることは回帰テストでも検�
 | window.decoration / event | 一部（装飾方針、評価、プレビュー、クリック、open、initial configure、first commit、focus、start close、close） | アニメーション描画、実セッションでの装飾切り替え |
 | window の操作と要求 | 一部（移動・リサイズ通知、最大化・最小化・全画面・activate 要求への応答、close、focus などの発行） | リアクティブ更新 |
 | signals / scheduler / runtime | 一部（ウィンドウ単位の依存追跡・状態、差分ノードの送信、SchedulerTick、次回実行時刻） | ノード単位の依存追跡、派生値のキャッシュ、effect、再評価の抑制 |
-| animation / effect | 一部（配置・変形、矩形・オフセット・透明度のアニメーション予約と取消、装飾シェーダー） | 実画面での補間確認、背景・ウィンドウ効果 |
+| animation / effect | 一部（配置・変形、矩形・オフセット・透明度のアニメーション予約と取消、装飾シェーダー、背景・ウィンドウ効果） | 実画面での補間・描画確認 |
 | layer / popup | 未対応 | レイヤーの生成・変更・破棄と作成済み効果の評価、ポップアップ効果 |
 | debug | 一部（DebugConfig の enable / commit 時反映） | 動的変更、設定解除 |
 | IPC | 未対応 | Unix ソケットの要求・応答、通知、reload と終了時の接続管理 |
@@ -481,3 +481,27 @@ GPU でのコンパイルと実画面の描画は統合テストの対象外で�
 Rust 側は `CompositionPatch::ShaderUniform` 相当の差分を compositor に渡します。
 型や配列長の変更、入れ子の効果の変更ではノードを置換します。
 C# から Rust への受け渡しでは引き続き装飾ツリー全体を評価します。
+
+## 背景とウィンドウ本体の効果
+
+ABI v23 から `IWindowConfig` に次のメンバーを実装できます。
+
+```csharp
+public CompiledEffect? BackgroundEffect => new() {
+    Pipeline = [EffectStage.Noise(.03f)],
+};
+
+public WindowEffects? EvaluateWindowEffects(WaylandWindow window) =>
+    window.IsFocused ? new() {
+        Behind = new() {
+            Effect = new() { Pipeline = [EffectStage.DualKawaseBlur()] },
+            Outsets = 8,
+        },
+    } : null;
+```
+
+背景は enable 時と reload 候補の検証時に読み取り、候補を破棄した場合は以前の設定を保持します。
+ウィンドウ本体には `Behind`、`BehindRootSurface`、`InFront`、`Replace`、
+`BehindSubsurfaces`、`ReplaceSubsurfaces` を指定できます。
+各効果の `Outsets` は一括または上下左右で指定できます。
+ウィンドウごとの評価では `RenderWindow` と同じ範囲でシグナルの依存を追跡します。
