@@ -309,6 +309,38 @@ Test("closed window state is released even if the listener or native result fail
     Check(config.Created == 3);
 });
 
+Test("reactive key bindings publish sorted snapshots and roll back discarded edits", () =>
+{
+    var updates = new RuntimeUpdates();
+    ISignal<string> shortcut;
+    IDisposable effect;
+    Check(Failure(() => updates.Unbind("a")).Contains("active"));
+    using (var call = updates.Begin()) {
+        shortcut = updates.Create("Alt+F1");
+        updates.Bind("z", "Super", () => { }, KeyPhase.Release);
+        effect = updates.Effect(() => updates.Bind("a", shortcut.Value, () => updates.Unbind("a")));
+        Check(call.Complete(includeKeyBindings: false)?.KeyBindings is null);
+    }
+    using (updates.Begin()) {
+        Check(updates.Unbind("z"));
+        updates.Bind("a", "Ctrl+T", () => throw new Exception());
+    }
+    using (var call = updates.Begin()) {
+        Check(updates.InvokeKey("a"));
+        Check(call.Complete()?.KeyBindings?.Entries is [{ Id: "z", On: RuntimeKeyBindingPhase.Release }]);
+    }
+    using (var call = updates.Begin()) {
+        shortcut.Value = " Ctrl ++ F2 ";
+        Check(call.Complete()?.KeyBindings?.Entries is [{ Id: "a", Shortcut: "Ctrl+F2" }, { Id: "z" }]);
+    }
+    using (var call = updates.Begin()) {
+        effect.Dispose();
+        shortcut.Value = "Alt+F3";
+        Check(!updates.Unbind("missing"));
+        Check(call.Complete()?.KeyBindings is null);
+    }
+});
+
 Test("layer and window signals use independent IDs and roll back failed renders", () =>
 {
     var updates = new RuntimeUpdates();

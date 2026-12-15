@@ -233,7 +233,18 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
             config.Process.Service("daemon", ProcessSpec.Shell("printf test"), RestartPolicy.OnFailure, ReloadPolicy.AlwaysRestart);
             config.Process.Spawn(ProcessSpec.Exec("startup"));
         }
-        if (text == "after") config.Key.Bind("new", "Super+F3", () => lastWindow?.Close());
+        if (text == "after") config.Key.Bind("new", "Super+F3", () => {
+            lastWindow?.Close();
+            config.Key.Bind("new", " Super + WheelScrollDown ", () => {
+                config.Key.Unbind("new");
+                config.Key.Unbind("bad");
+                lastWindow?.Focus();
+            });
+            config.Key.Bind("bad", "Alt+F4", () => {
+                config.Key.Unbind("new");
+                config.Key.Bind("invalid", "Super", () => { });
+            });
+        });
     }
 
     private SavedState saved = new(0, "初回");

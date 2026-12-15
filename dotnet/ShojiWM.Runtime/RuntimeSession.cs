@@ -114,7 +114,7 @@ public sealed partial class RuntimeSession : IDisposable
         registrations.Inputs.Sync(request);
         registrations.Outputs.Sync(request);
         var background = RequireConfig().BackgroundEffect;
-        return new(registrations.Snapshot(), registrations.Registry.Entries, changes.Complete(), background);
+        return new(registrations.Updates.KeySnapshot(), registrations.Registry.Entries, changes.Complete(includeKeyBindings: false), background);
     }
 
     internal HandlerInvocationResult DeviceState(DeviceStateRequest request)
@@ -166,7 +166,7 @@ public sealed partial class RuntimeSession : IDisposable
         using var changes = registrations.Updates.Begin();
         actions.Clear();
         try {
-            var invoked = enabled && registrations.Invoke(request.BindingId);
+            var invoked = enabled && registrations.Updates.InvokeKey(request.BindingId);
             return new(invoked, [.. actions]) { Updates = changes.Complete() };
         } finally { actions.Clear(); }
     }
@@ -204,7 +204,7 @@ public sealed partial class RuntimeSession : IDisposable
                 enabled = true;
                 current.OnEnable(new RuntimeEnableEvent(request.Reason, state));
                 builder.Workspaces.Reconfigure();
-                startup = changes.Complete();
+                startup = changes.Complete(includeKeyBindings: false);
             }
             return new([.. actions], current.DebugConfig);
         } finally { actions.Clear(); }

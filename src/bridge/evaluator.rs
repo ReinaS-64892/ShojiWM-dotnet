@@ -462,6 +462,13 @@ impl DotNetDecorationEvaluator {
             }
         }
         self.validate_updates(delta)?;
+        Ok((updates, background))
+    }
+
+    fn validate_updates(
+        &self,
+        delta: &mut shojiwm_lib::runtime_api::RuntimeConfigDelta,
+    ) -> Result<(), DecorationEvaluationError> {
         if let Some(bindings) = &delta.key_binding_config {
             for entry in &bindings.entries {
                 entry.compile().map_err(|error| {
@@ -472,13 +479,6 @@ impl DotNetDecorationEvaluator {
                 })?;
             }
         }
-        Ok((updates, background))
-    }
-
-    fn validate_updates(
-        &self,
-        delta: &mut shojiwm_lib::runtime_api::RuntimeConfigDelta,
-    ) -> Result<(), DecorationEvaluationError> {
         if let Some(pointer) = &delta.pointer_config {
             for modifier in [
                 &pointer.window_move_modifier,

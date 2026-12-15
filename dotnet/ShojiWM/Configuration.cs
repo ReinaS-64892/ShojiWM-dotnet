@@ -23,6 +23,7 @@ public interface IKeyBindings
 {
     /// Register a shortcut, replacing any previous registration with the same ID.
     void Bind(string id, string shortcut, Action handler, KeyPhase on = KeyPhase.Press);
+    bool Unbind(string id);
 }
 
 public interface ICursor

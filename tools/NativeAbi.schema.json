@@ -1097,6 +1097,11 @@
           "name": "DirtyLayerIds",
           "rust": "dirty_layer_ids",
           "type": "List<string>"
+        },
+        {
+          "name": "KeyBindings",
+          "rust": "key_bindings",
+          "type": "RuntimeKeyBindingConfigUpdate?"
         }
       ]
     },

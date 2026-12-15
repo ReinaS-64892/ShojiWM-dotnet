@@ -18,24 +18,28 @@ internal static unsafe class NativeAbiTests
         try { Check(result.Status == status); return result.Error == null ? "" : AbiConvert.ReadString(*result.Error); }
         finally { free(result.Arena); }
     }
+    [System.Runtime.InteropServices.UnmanagedCallersOnly]
+    private static byte Validate(ArenaString shortcut, byte release) => 1;
+
     public static void Run(string config, EvaluateRequest request)
     {
         delegate* unmanaged<uint> version = &NativeEntryPoint.GetAbiVersion;
-        delegate* unmanaged<ArenaString, SwmStatusResult> initialize = &NativeEntryPoint.SWMInitialize;
+        delegate* unmanaged<ArenaString, delegate* unmanaged<ArenaString, byte, byte>, SwmStatusResult> initialize = &NativeEntryPoint.SWMInitialize;
         delegate* unmanaged<SwmEvaluateInput, SwmEvaluateResult> evaluate = &NativeEntryPoint.SWMEvaluate;
         delegate* unmanaged<SwmStatusResult> shutdown = &NativeEntryPoint.SWMShutdown;
-        Check(version() == 27);
+        Check(version() == 28);
         var hostError = Consume(evaluate(default), 2);
         Check(hostError.Contains("System.InvalidOperationException") && hostError.Contains("NativeEntryPoint.CurrentHost"));
         Consume(shutdown(), 0);
         var path = Encoding.UTF8.GetBytes(config);
         fixed (byte* p = path) {
-            Consume(initialize(new() { Ptr = null, Length = 1 }), 2);
-            Consume(initialize(new() { Ptr = p, Length = -1 }), 2);
-            Consume(initialize(new() { Ptr = p, Length = path.Length }), 0);
+            Consume(initialize(new() { Ptr = p, Length = path.Length }, null), 2);
+            Consume(initialize(new() { Ptr = null, Length = 1 }, &Validate), 2);
+            Consume(initialize(new() { Ptr = p, Length = -1 }, &Validate), 2);
+            Consume(initialize(new() { Ptr = p, Length = path.Length }, &Validate), 0);
         }
         try {
-            fixed (byte* p = path) Check(Consume(initialize(new() { Ptr = p, Length = path.Length }), 2).Contains("already initialized"));
+            fixed (byte* p = path) Check(Consume(initialize(new() { Ptr = p, Length = path.Length }, &Validate), 2).Contains("already initialized"));
             Task.Run(() => {
                 delegate* unmanaged<SwmEvaluateInput, SwmEvaluateResult> call = &NativeEntryPoint.SWMEvaluate;
                 delegate* unmanaged<SwmStatusResult> stop = &NativeEntryPoint.SWMShutdown;
@@ -66,7 +70,7 @@ internal static unsafe class NativeAbiTests
             ArenaTests.Differential(request, baseline);
         } finally { Consume(shutdown(), 0); }
         Consume(evaluate(default), 2); Consume(shutdown(), 0);
-        fixed (byte* p = path) Consume(initialize(new() { Ptr = p, Length = path.Length }), 0);
+        fixed (byte* p = path) Consume(initialize(new() { Ptr = p, Length = path.Length }, &Validate), 0);
         Consume(shutdown(), 0);
     }
 }

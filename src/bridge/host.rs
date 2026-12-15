@@ -11,8 +11,40 @@ use std::{
     sync::{OnceLock, mpsc},
     thread::{self, JoinHandle},
 };
-const ABI_VERSION: u32 = 27;
-type Initialize = extern "system" fn(ArenaString) -> SwmStatusResult;
+const ABI_VERSION: u32 = 28;
+type ValidateShortcut = extern "system" fn(ArenaString, u8) -> u8;
+
+extern "system" fn validate_shortcut(shortcut: ArenaString, release: u8) -> u8 {
+    use shojiwm_lib::runtime_key_binding::{RuntimeKeyBindingEntry, RuntimeKeyBindingPhase};
+    if shortcut.ptr.is_null() || shortcut.length <= 0 || shortcut.length as usize > MAX_ARENA_SIZE {
+        return 0;
+    }
+    // The managed caller pins the UTF-8 buffer for this synchronous call.
+    let bytes = unsafe { std::slice::from_raw_parts(shortcut.ptr, shortcut.length as usize) };
+    let Ok(text) = std::str::from_utf8(bytes) else {
+        return 0;
+    };
+    if text.contains('\0') {
+        return 0;
+    }
+    let on = match release {
+        0 => RuntimeKeyBindingPhase::Press,
+        1 => RuntimeKeyBindingPhase::Release,
+        _ => return 0,
+    };
+    std::panic::catch_unwind(|| {
+        RuntimeKeyBindingEntry {
+            id: String::new(),
+            shortcut: text.into(),
+            on,
+        }
+        .compile()
+        .is_ok() as u8
+    })
+    .unwrap_or(0)
+}
+
+type Initialize = extern "system" fn(ArenaString, ValidateShortcut) -> SwmStatusResult;
 type Shutdown = extern "system" fn() -> SwmStatusResult;
 #[derive(Clone, Copy)]
 struct DotNetExports {
@@ -126,7 +158,7 @@ fn find_hostfxr() -> Result<PathBuf, String> {
 
 fn bootstrap(path: &Path) -> Result<DotNetExports, String> {
     if std::mem::size_of::<usize>() != 8 {
-        return Err("native ABI v27 requires 64-bit pointers".into());
+        return Err("native ABI v28 requires 64-bit pointers".into());
     }
     let path = component_path(path)?;
     let loaded = BOOTSTRAP.get_or_init(|| {
@@ -159,7 +191,7 @@ fn bootstrap(path: &Path) -> Result<DotNetExports, String> {
                 "ABI version mismatch: expected {ABI_VERSION}, got {version}"
             ));
         }
-        let initialize = *loader.get_function_with_unmanaged_callers_only::<fn(ArenaString) -> SwmStatusResult>(name, pdcstr!("SWMInitialize")).map_err(|e| e.to_string())?;
+        let initialize = *loader.get_function_with_unmanaged_callers_only::<fn(ArenaString, ValidateShortcut) -> SwmStatusResult>(name, pdcstr!("SWMInitialize")).map_err(|e| e.to_string())?;
         let shutdown = *loader.get_function_with_unmanaged_callers_only::<fn() -> SwmStatusResult>(name, pdcstr!("SWMShutdown")).map_err(|e| e.to_string())?;
         let arena_free = *loader.get_function_with_unmanaged_callers_only::<fn(ResultArena)>(name, pdcstr!("SWMArenaFree")).map_err(|e| e.to_string())?;
         let evaluate = *loader.get_function_with_unmanaged_callers_only::<fn(SwmEvaluateInput) -> SwmEvaluateResult>(name, pdcstr!("SWMEvaluate")).map_err(|e| e.to_string())?;
@@ -211,10 +243,13 @@ impl ManagedHost {
         if bytes.len() > MAX_ARENA_SIZE {
             return Err("config path too long".into());
         }
-        let result = (api.initialize)(ArenaString {
-            ptr: bytes.as_ptr(),
-            length: bytes.len() as i32,
-        });
+        let result = (api.initialize)(
+            ArenaString {
+                ptr: bytes.as_ptr(),
+                length: bytes.len() as i32,
+            },
+            validate_shortcut,
+        );
         let host = (result.status == 0).then(|| Self {
             api,
             owner_thread: PhantomData,

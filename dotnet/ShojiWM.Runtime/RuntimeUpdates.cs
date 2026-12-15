@@ -5,6 +5,7 @@ namespace ShojiWM.Runtime;
 
 internal sealed class WireUpdates
 {
+    public RuntimeKeyBindingConfigUpdate? KeyBindings { get; set; }
     public List<string> DirtyLayerIds { get; set; } = [];
     public List<string> DirtyWindowIds { get; set; } = [];
     public List<WirePoll> Polls { get; init; } = [];
@@ -30,6 +31,8 @@ internal sealed partial class RuntimeUpdates : IRuntimeEnvironment, ICursor, IPo
         RuntimeCursorConfigUpdate? Cursor, RuntimePointerConfigUpdate? Pointer, Listeners Events,
         ImmutableDictionary<ulong, Registration> Polls, SignalGraph Signals)
     {
+        internal ImmutableSortedDictionary<string, KeyRegistration> Bindings { get; init; } =
+            ImmutableSortedDictionary.Create<string, KeyRegistration>(StringComparer.Ordinal);
         internal IReadOnlyDictionary<string, WaylandLayerSnapshot> Layers { get; init; } =
             ImmutableDictionary<string, WaylandLayerSnapshot>.Empty;
     }
@@ -177,8 +180,10 @@ internal sealed partial class RuntimeUpdates : IRuntimeEnvironment, ICursor, IPo
             owner.pending = initial;
             owner.active = true;
         }
-        internal WireUpdates? Complete()
+        internal WireUpdates? Complete(bool includeKeyBindings = true)
         {
+            if (includeKeyBindings && owner.bindings is not null)
+                (owner.pending ??= new()).KeyBindings = owner.KeySnapshot();
             if (owner.invalidated is { Count: > 0 } targets) {
                 var pending = owner.pending ??= new();
                 foreach (var target in targets.OrderBy(t => t.Id, StringComparer.Ordinal))
@@ -186,13 +191,14 @@ internal sealed partial class RuntimeUpdates : IRuntimeEnvironment, ICursor, IPo
             }
             owner.Committed = new(owner.edits ?? owner.Values,
                 owner.pending?.Cursor ?? owner.Committed.Cursor,
-                owner.pending?.Pointer ?? owner.Committed.Pointer, owner.Events, owner.Polls, owner.Graph) { Layers = owner.Layers };
+                owner.pending?.Pointer ?? owner.Committed.Pointer, owner.Events, owner.Polls, owner.Graph) { Layers = owner.Layers, Bindings = owner.Bindings };
             return owner.pending;
         }
         public void Dispose()
         {
             owner.active = false;
             owner.layers = null;
+            owner.bindings = null;
             owner.graph = null;
             owner.reads = null;
             owner.invalidated = null;

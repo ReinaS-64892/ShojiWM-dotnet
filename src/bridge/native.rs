@@ -287,6 +287,7 @@ impl SchedulerTickSnapshot {
 }
 
 pub struct WireUpdates {
+    pub key_bindings: Option<shojiwm_lib::runtime_key_binding::RuntimeKeyBindingConfigUpdate>,
     pub dirty_window_ids: Vec<String>,
     pub dirty_layer_ids: Vec<String>,
     pub polls: Vec<WirePoll>,
@@ -322,6 +323,7 @@ impl ConfigUpdates {
             env: updates.env,
             cursor: updates.cursor,
             delta: RuntimeConfigDelta {
+                key_binding_config: updates.key_bindings,
                 event_config: updates.events,
                 pointer_config: updates.pointer,
                 display_config: updates.displays.map(outputs::display_config).transpose()?,

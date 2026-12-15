@@ -627,6 +627,24 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
         RuntimeReply::KeyBinding(reply) if !reply.invoked));
     assert!(matches!(runtime.request(0.0, key("new")).unwrap(),
         RuntimeReply::KeyBinding(reply) if reply.invoked && reply.actions[0].action == WaylandWindowAction::Close));
+    let Some(HostMessage::KeyBindings(update)) = host.pop() else {
+        panic!("missing dynamic key bindings")
+    };
+    assert_eq!(update.entries.len(), 2);
+    assert_eq!(update.entries[0].id, "bad");
+    assert_eq!(update.entries[1].id, "new");
+    assert_eq!(update.entries[1].shortcut, "Super+WheelScrollDown");
+    assert!(
+        matches!(runtime.request(0., key("bad")), Err(error) if error.to_string().contains("Super"))
+    );
+    assert!(host.pop().is_none());
+    assert!(matches!(runtime.request(0., key("new")).unwrap(),
+        RuntimeReply::KeyBinding(reply) if reply.invoked && reply.actions[0].action == WaylandWindowAction::Focus));
+    assert!(
+        matches!(host.pop(), Some(HostMessage::KeyBindings(update)) if update.entries.is_empty())
+    );
+    assert!(matches!(runtime.request(0., key("new")).unwrap(),
+        RuntimeReply::KeyBinding(reply) if !reply.invoked));
     assert!(
         matches!(runtime.request(0.0, request_handler(&old_handler)).unwrap(), RuntimeReply::Handler(reply) if !reply.invoked)
     );

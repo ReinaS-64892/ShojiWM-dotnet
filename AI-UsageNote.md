@@ -78,7 +78,11 @@ internal partial class ConfigJson : JsonSerializerContext;
 復元には `state.Restore("layout", ConfigJson.Default.LayoutState)` を使います。
 設定の型を変更する場合は、保存キーにバージョンを含めると異なる形式を区別できます。
 
-## Native transport ABI v27
+## Native transport ABI v28
+
+v28 では `WireUpdates` にキーバインド一覧を追加し、`SWMInitialize` で Rust の検証関数を渡します。
+関数はホストのスレッドで shutdown まで使用し、UTF-8 の入力は呼び出し中だけ借用します。
+Rust と .NET の両方を再ビルドしてください。
 
 v27 では `SwmEvaluateCachedInput` と `EvaluateResult` の末尾に 64 bit の `TreeId` を追加しました。
 Rust と .NET の両方を再ビルドしてください。ID は設定世代内で採番し、0 は再利用不可です。
@@ -180,7 +184,7 @@ native response allocation が一回であることは回帰テストでも検�
 | 機能 | C# の対応 | 残る実装・検証 |
 |---|---|---|
 | 起動・終了・reload | 対応（既定設定の探索、enable、disable、失敗時の旧世代維持、開発時監視、世代間の persist / restore） | 実セッションでの切り替え確認 |
-| key | 一部（世代単位の登録・置換・削除、press / release、ホイール、呼び出し） | 実行中の再登録とリアクティブ更新 |
+| key | 対応（実行中の登録・置換・解除、シグナル連動、press / release、ホイール） | 実機での入力確認 |
 | process / env | 一部（once、service、spawn、共通・個別の環境変数） | 実セッションでの再起動ポリシー検証 |
 | workspace | 対応（グループ設定、Activate 通知、再設定、ウィンドウ操作） | 実セッションでの切り替え確認 |
 | input | 対応（共通・機器別設定、追加・変更・削除通知、配列変更） | 実機での入力確認 |
@@ -220,6 +224,21 @@ public void Configure(IConfigBuilder config)
 ```
 
 同じ ID は最後の登録が有効です。修飾キー単体は Release、ホイールは Press を指定します。
+キーやボタンなどのコールバック内でも `Bind` で登録・置換できます。
+C# では `config.Key.Unbind("terminal")` で解除でき、未登録なら `false` を返します。
+コールバックの成功時に ID 順の全一覧を一度通知します。無効なショートカットは
+実ホストの `Bind` で `ArgumentException` になり、例外がコールバックの外へ出ると変更を破棄します。
+
+次の例ではシグナルを更新するたびに同じ ID の割り当てが変わります。
+`Effect` の購読を解除しても最後の登録は残るため、不要になったら `Unbind` も呼びます。
+
+```csharp
+var shortcut = config.Signals.Create("Super+T");
+config.Signals.Effect(() => config.Key.Bind("terminal", shortcut.Value,
+    () => config.Process.Spawn(ProcessSpec.Exec("kitty"))));
+config.Key.Bind("switch", "Super+F2", () => shortcut.Value = "Super+Return");
+```
+
 ABI v7 で `SWMReadConfiguration` と `SWMInvokeKeyBinding` を追加しました。
 Rust は候補のショートカットを upstream のパーサーで検証し、commit 後に全登録を
 `RuntimeHost` へ通知します。空の一覧は旧登録を削除します。失敗した候補の登録は公開しません。
