@@ -5,6 +5,9 @@ public sealed class ExampleConfig : IWindowConfig
     // Console output is independent of the in-process native ABI.
     public void OnEnable(string reason) => Console.WriteLine($"C# config enabled: {reason}");
 
+    public object WindowRenderInputs(WaylandWindow window, RenderContext context) =>
+        (window.Title, window.AppId, window.IsFocused);
+
     public CompositionNode RenderWindow(WaylandWindow window, RenderContext context) => new WindowBorder
     {
         Style = new() { Border = new() { Px = 1, Color = window.IsFocused ? "#88c0d0" : "#4c566a" } },

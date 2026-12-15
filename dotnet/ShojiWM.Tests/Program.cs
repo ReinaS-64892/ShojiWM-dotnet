@@ -200,6 +200,28 @@ Test("keyed decoration paths reject duplicates and distinguish interaction callb
     Check(calls.SequenceEqual([true, false]));
 });
 
+Test("example reuses a tree only while title, application and focus match", () =>
+{
+    using var session = new RuntimeSession(new ExampleConfig());
+    var first = session.Evaluate(Evaluate());
+    Check(first.TreeId != 0);
+    var cached = Cached() with { TreeId = first.TreeId };
+    Check(session.EvaluateCached(cached).ReuseTree);
+    var json = Json(snapshot);
+    foreach (var change in new[] {
+        json.Replace("Kitty", "Changed"),
+        json.Replace("kitty", "other"),
+        json.Replace("\"isFocused\":true", "\"isFocused\":false"),
+    }) {
+        var update = session.EvaluateCached(cached with { Snapshot = Parse<WaylandWindowSnapshot>(change) });
+        Check(!update.ReuseTree && update.TreeId != cached.TreeId);
+        var restored = session.EvaluateCached(cached);
+        Check(!restored.ReuseTree && restored.TreeId != update.TreeId);
+        cached = cached with { TreeId = restored.TreeId };
+        Check(session.EvaluateCached(cached).ReuseTree);
+    }
+});
+
 Test("callback IDs stable across render and isolated from preview/window close", () =>
 {
     using var session = new RuntimeSession(new ExampleConfig());
