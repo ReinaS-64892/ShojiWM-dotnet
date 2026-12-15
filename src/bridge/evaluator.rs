@@ -355,7 +355,11 @@ impl DotNetDecorationEvaluator {
     ) -> Result<shojiwm_lib::ssd::DecorationSchedulerTick, DecorationEvaluationError> {
         let mut state = self.lock()?;
         let mut tick = shojiwm_lib::ssd::DecorationSchedulerTick::default();
-        if let Some(due) = state.scheduler.due() {
+        let woken = state
+            .host
+            .as_ref()
+            .is_some_and(InProcessDotNetHost::take_wake);
+        if let Some(due) = state.scheduler.due(woken) {
             let response = self.use_host(&mut state, |host| host.scheduler_tick(due))?;
             self.publish_callback(&mut state, response.updates)?;
             tick.runtime_dirty = response.invoked;
@@ -404,7 +408,11 @@ impl DotNetDecorationEvaluator {
             return Err(DecorationEvaluationError::RuntimeProtocol(error.clone()));
         }
         if state.host.is_none() {
-            match InProcessDotNetHost::start(&self.component, &self.config) {
+            match InProcessDotNetHost::start_with_host(
+                &self.component,
+                &self.config,
+                self.runtime_host.clone(),
+            ) {
                 Ok(host) => state.host = Some(host),
                 Err(error) => {
                     state.fail_host(error.clone());

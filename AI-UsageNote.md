@@ -78,7 +78,11 @@ internal partial class ConfigJson : JsonSerializerContext;
 復元には `state.Restore("layout", ConfigJson.Default.LayoutState)` を使います。
 設定の型を変更する場合は、保存キーにバージョンを含めると異なる形式を区別できます。
 
-## Native transport ABI v29
+## Native transport ABI v30
+
+v30 では `SWMInitialize` に IPC 用の wake 関数を追加しました。Rust と .NET の両方を再ビルドしてください。
+受信時と非同期処理の再開時に `RuntimeHost.wake()` で scheduler tick を要求します。
+通常の poll が未登録でもホストスレッドで処理されます。
 
 v29 では `WireUpdates` に省略可能なデバッグ設定を追加しました。
 Rust と .NET の両方を再ビルドしてください。

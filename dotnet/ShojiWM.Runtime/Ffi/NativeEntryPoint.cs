@@ -8,11 +8,19 @@ namespace ShojiWM.Runtime;
 /// Inputs are borrowed for one call; result graphs belong to one arena.
 public static unsafe partial class NativeEntryPoint
 {
-    public const uint AbiVersion = 29;
+    public const uint AbiVersion = 30;
 
     private static ConfigurationHost? host;
     private static int ownerThreadId;
     private static int inCall;
+    private static delegate* unmanaged<void> wakeRuntime;
+
+    // Socket workers are joined before the host releases this callback.
+    internal static void WakeRuntime()
+    {
+        if (wakeRuntime != null) wakeRuntime();
+    }
+
     [ThreadStatic] private static delegate* unmanaged<ArenaString, byte, byte> validateShortcut;
 
     internal static void ValidateShortcut(string shortcut, KeyPhase phase)
@@ -30,13 +38,15 @@ public static unsafe partial class NativeEntryPoint
     public static uint GetAbiVersion() => AbiVersion;
 
     [UnmanagedCallersOnly]
-    public static SwmStatusResult SWMInitialize(ArenaString path, delegate* unmanaged<ArenaString, byte, byte> validator)
+    public static SwmStatusResult SWMInitialize(ArenaString path, delegate* unmanaged<ArenaString, byte, byte> validator, delegate* unmanaged<void> wake)
     {
         if (!TryEnter()) return AbiConvert.FailureStatus(NativeFailureStatus.HostError, "concurrent or reentrant host call");
         try {
             if (host is not null) return AbiConvert.FailureStatus(NativeFailureStatus.HostError, "host already initialized");
             if (validator == null) return AbiConvert.FailureStatus(NativeFailureStatus.HostError, "missing shortcut validator");
+            if (wake == null) return AbiConvert.FailureStatus(NativeFailureStatus.HostError, "missing runtime wake");
             var loaded = new ConfigurationHost(AbiConvert.ReadString(path));
+            wakeRuntime = wake;
             validateShortcut = validator;
             host = loaded; ownerThreadId = Environment.CurrentManagedThreadId;
             return AbiConvert.WriteAck();
@@ -50,7 +60,7 @@ public static unsafe partial class NativeEntryPoint
         try {
             if (host is not null) {
                 var current = CurrentHost(); host = null; ownerThreadId = 0;
-                try { current.Dispose(); } finally { validateShortcut = null; }
+                try { current.Dispose(); } finally { validateShortcut = null; wakeRuntime = null; }
             }
             return AbiConvert.WriteAck();
         } catch (Exception e) { return AbiConvert.FailureStatus(e, NativeFailureStatus.HostError); }

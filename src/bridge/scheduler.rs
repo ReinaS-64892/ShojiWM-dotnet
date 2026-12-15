@@ -38,7 +38,7 @@ impl Scheduler {
         }
     }
 
-    pub fn due(&mut self) -> Option<SchedulerTickSnapshot> {
+    pub fn due(&mut self, woken: bool) -> Option<SchedulerTickSnapshot> {
         let mut due = Vec::new();
         for (id, poll) in &mut self.polls {
             if poll.deadline <= self.now {
@@ -47,7 +47,7 @@ impl Scheduler {
                 poll.deadline = self.now + poll.interval;
             }
         }
-        (!due.is_empty()).then_some(SchedulerTickSnapshot {
+        (woken || !due.is_empty()).then_some(SchedulerTickSnapshot {
             now_ms: self.now,
             due,
         })

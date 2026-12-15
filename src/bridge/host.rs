@@ -4,14 +4,19 @@ use super::{
     native::*,
 };
 use netcorehost::{hostfxr::Hostfxr, pdcstr, pdcstring::PdCString};
+use shojiwm_lib::runtime_api::RuntimeHost;
 use std::{
     marker::PhantomData,
     path::{Path, PathBuf},
     rc::Rc,
-    sync::{OnceLock, mpsc},
+    sync::{
+        Arc, Mutex, OnceLock,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
     thread::{self, JoinHandle},
 };
-const ABI_VERSION: u32 = 29;
+const ABI_VERSION: u32 = 30;
 type ValidateShortcut = extern "system" fn(ArenaString, u8) -> u8;
 
 extern "system" fn validate_shortcut(shortcut: ArenaString, release: u8) -> u8 {
@@ -44,7 +49,25 @@ extern "system" fn validate_shortcut(shortcut: ArenaString, release: u8) -> u8 {
     .unwrap_or(0)
 }
 
-type Initialize = extern "system" fn(ArenaString, ValidateShortcut) -> SwmStatusResult;
+// The bootstrap admits one owner. Install only after successful initialization
+// and detach before shutdown so a failed second start cannot steal its wakeups.
+#[derive(Debug)]
+struct WakeTarget {
+    host: RuntimeHost,
+    pending: AtomicBool,
+}
+static WAKE_TARGET: Mutex<Option<Arc<WakeTarget>>> = Mutex::new(None);
+type Wake = extern "system" fn();
+extern "system" fn wake_runtime() {
+    if let Ok(slot) = WAKE_TARGET.lock()
+        && let Some(target) = slot.as_ref()
+    {
+        target.pending.store(true, Ordering::Release);
+        target.host.wake();
+    }
+}
+
+type Initialize = extern "system" fn(ArenaString, ValidateShortcut, Wake) -> SwmStatusResult;
 type Shutdown = extern "system" fn() -> SwmStatusResult;
 #[derive(Clone, Copy)]
 struct DotNetExports {
@@ -158,7 +181,7 @@ fn find_hostfxr() -> Result<PathBuf, String> {
 
 fn bootstrap(path: &Path) -> Result<DotNetExports, String> {
     if std::mem::size_of::<usize>() != 8 {
-        return Err("native ABI v29 requires 64-bit pointers".into());
+        return Err("native ABI v30 requires 64-bit pointers".into());
     }
     let path = component_path(path)?;
     let loaded = BOOTSTRAP.get_or_init(|| {
@@ -191,7 +214,7 @@ fn bootstrap(path: &Path) -> Result<DotNetExports, String> {
                 "ABI version mismatch: expected {ABI_VERSION}, got {version}"
             ));
         }
-        let initialize = *loader.get_function_with_unmanaged_callers_only::<fn(ArenaString, ValidateShortcut) -> SwmStatusResult>(name, pdcstr!("SWMInitialize")).map_err(|e| e.to_string())?;
+        let initialize = *loader.get_function_with_unmanaged_callers_only::<fn(ArenaString, ValidateShortcut, Wake) -> SwmStatusResult>(name, pdcstr!("SWMInitialize")).map_err(|e| e.to_string())?;
         let shutdown = *loader.get_function_with_unmanaged_callers_only::<fn() -> SwmStatusResult>(name, pdcstr!("SWMShutdown")).map_err(|e| e.to_string())?;
         let arena_free = *loader.get_function_with_unmanaged_callers_only::<fn(ResultArena)>(name, pdcstr!("SWMArenaFree")).map_err(|e| e.to_string())?;
         let evaluate = *loader.get_function_with_unmanaged_callers_only::<fn(SwmEvaluateInput) -> SwmEvaluateResult>(name, pdcstr!("SWMEvaluate")).map_err(|e| e.to_string())?;
@@ -249,6 +272,7 @@ impl ManagedHost {
                 length: bytes.len() as i32,
             },
             validate_shortcut,
+            wake_runtime,
         );
         let host = (result.status == 0).then(|| Self {
             api,
@@ -392,6 +416,9 @@ impl ManagedHost {
 }
 impl Drop for ManagedHost {
     fn drop(&mut self) {
+        if let Ok(mut slot) = WAKE_TARGET.lock() {
+            *slot = None;
+        }
         if let Err(error) = (self.api.shutdown)().decode(self.api.arena_free) {
             eprintln!("ShojiWM .NET shutdown: {error}");
         }
@@ -402,11 +429,29 @@ impl Drop for ManagedHost {
 type RuntimeJob = Box<dyn FnOnce(&ManagedHost) + Send>;
 #[derive(Debug)]
 pub struct InProcessDotNetHost {
+    wake: Arc<WakeTarget>,
     commands: Option<mpsc::Sender<RuntimeJob>>,
     thread: Option<JoinHandle<()>>,
 }
 impl InProcessDotNetHost {
     pub fn start(component: &Path, config: &Path) -> Result<Self, String> {
+        Self::start_with_host(component, config, RuntimeHost::detached())
+    }
+
+    pub fn take_wake(&self) -> bool {
+        self.wake.pending.swap(false, Ordering::AcqRel)
+    }
+
+    pub fn start_with_host(
+        component: &Path,
+        config: &Path,
+        host: RuntimeHost,
+    ) -> Result<Self, String> {
+        let wake = Arc::new(WakeTarget {
+            host,
+            pending: AtomicBool::new(false),
+        });
+        let target = wake.clone();
         let component = component.to_owned();
         let config = config.to_owned();
         let (commands, receiver) = mpsc::channel::<RuntimeJob>();
@@ -423,6 +468,7 @@ impl InProcessDotNetHost {
                         return;
                     }
                 };
+                *WAKE_TARGET.lock().expect("runtime wake target") = Some(target);
                 if ready_tx.send(Ok(())).is_err() {
                     return;
                 }
@@ -436,6 +482,7 @@ impl InProcessDotNetHost {
             return Err(e);
         }
         Ok(Self {
+            wake,
             commands: Some(commands),
             thread: Some(thread),
         })
