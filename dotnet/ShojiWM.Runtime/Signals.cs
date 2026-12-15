@@ -114,25 +114,25 @@ internal sealed partial class RuntimeUpdates : ISignals
         public T Value => Read(owner.reads);
         public T Peek() => Read(null);
 
+        internal bool IsCurrent()
+        {
+            if (dependencies is null) return false;
+            var values = owner.Graph.Values;
+            foreach (var (source, version) in dependencies)
+                if (values.GetValueOrDefault(source).Version != version) return false;
+            return true;
+        }
+
         private T Read(HashSet<object>? subscriber)
         {
             if (computing) throw new InvalidOperationException("Circular computed signal");
-            var values = owner.Graph.Values;
-            if (dependencies is not null) {
-                var valid = true;
-                foreach (var (source, version) in dependencies) {
-                    if (values.GetValueOrDefault(source).Version != version) {
-                        valid = false;
-                        break;
-                    }
-                }
-                if (valid) {
-                    if (subscriber is not null)
-                        foreach (var (source, _) in dependencies) subscriber.Add(source);
-                    return cached;
-                }
+            if (IsCurrent()) {
+                if (subscriber is not null)
+                    foreach (var (source, _) in dependencies!) subscriber.Add(source);
+                return cached;
             }
 
+            var values = owner.Graph.Values;
             var saved = owner.reads;
             var inputs = owner.reads = [];
             computing = true;
@@ -149,6 +149,26 @@ internal sealed partial class RuntimeUpdates : ISignals
                 owner.reads = saved;
                 computing = false;
             }
+        }
+    }
+
+    // Each render builds a fresh map. Failed publication keeps the previous
+    // map, and removed paths release their children and captured callbacks.
+    internal sealed class Regions(RuntimeUpdates owner)
+    {
+        private readonly Dictionary<string, (Reactive Binding, Derived<IReadOnlyList<CompositionNode>> Value)> entries = [];
+
+        internal IReadOnlyList<CompositionNode> Resolve(string path, Reactive binding, Regions? previous)
+        {
+            if (previous is not null && previous.entries.TryGetValue(path, out var prior)
+                && prior.Binding.Render.Method == binding.Render.Method
+                && Equals(prior.Binding.Inputs, binding.Inputs) && prior.Value.IsCurrent()) {
+                entries.Add(path, prior);
+                return prior.Value.Value;
+            }
+            var next = new Derived<IReadOnlyList<CompositionNode>>(owner, binding.Render);
+            entries.Add(path, (binding, next));
+            return next.Value;
         }
     }
 

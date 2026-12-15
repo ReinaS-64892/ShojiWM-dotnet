@@ -373,8 +373,17 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
         if (!context.IsPreview) lastWindow = window;
         var label = text == "environment" ? $"displays:{context.Displays.Count};inputs:{context.Inputs.Count}" : text;
         if (counterLabel is not null) {
-            if (window.Id == "5") label = counterLabel.Value;
-            else _ = counterLabel.Peek();
+            if (window.Id == "5") return new WindowBorder { Children = [
+                new Box { ReactiveChildren = new(() => {
+                    Trace("counter-label");
+                    return [new Label { Text = counterLabel.Value }];
+                }) },
+                new Box { ReactiveChildren = new(() => {
+                    Trace("counter-client");
+                    return [new ClientWindow()];
+                }) },
+            ] };
+            _ = counterLabel.Peek();
         }
         if (window.Title == "patch-label") label = "差分";
         var decoration = new WindowBorder { Children = [new Label { Text = label }, new ClientWindow(), new Button { OnClick = () => {

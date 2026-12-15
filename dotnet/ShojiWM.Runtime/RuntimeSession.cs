@@ -9,7 +9,7 @@ public sealed partial class RuntimeSession : IDisposable
     private IWindowConfig? config;
     public RuntimeSession(IWindowConfig config) => this.config = config;
     private sealed record WindowEntry(WaylandWindowSnapshot Snapshot, Dictionary<string, (string Id, Action Callback)> Handlers,
-        bool InitialConfigured = false, bool Committed = false, bool Closing = false, ulong DurationMs = 0);
+        bool InitialConfigured = false, bool Committed = false, bool Closing = false, ulong DurationMs = 0, RuntimeUpdates.Regions? Regions = null);
     private readonly Dictionary<string, WindowEntry> windows = [];
     private readonly List<RuntimeWindowAction> actions = [];
     private ulong nextHandlerId;
@@ -75,7 +75,7 @@ public sealed partial class RuntimeSession : IDisposable
             var snapshot = request.Snapshot ??
                 (windows.TryGetValue(request.WindowId, out var cached) ? cached.Snapshot : null)
                 ?? throw new InvalidOperationException("evaluate requires a snapshot or a known windowId");
-            return Render(ValidateSnapshot(snapshot, request.WindowId), request.Context, false) with { Updates = changes.Complete() };
+            return Render(ValidateSnapshot(snapshot, request.WindowId), request.Context, false, reuse: true) with { Updates = changes.Complete() };
         } finally { actions.Clear(); }
     }
     public HandlerInvocationResult InvokeHandler(InvokeHandlerRequest request)
@@ -88,7 +88,7 @@ public sealed partial class RuntimeSession : IDisposable
                 var handler = entry.Handlers.Values.FirstOrDefault(handler => handler.Id == request.HandlerId);
                 if (handler.Callback is not null) {
                     handler.Callback();
-                    var result = Render(entry.Snapshot, request.Context, false);
+                    var result = Render(entry.Snapshot, request.Context, false, reuse: true);
                     return new(true, result.Node, result.Actions) { ManagedWindow = result.ManagedWindow, WindowEffects = result.WindowEffects, Updates = changes.Complete() };
                 }
             }
@@ -191,7 +191,7 @@ public sealed partial class RuntimeSession : IDisposable
             throw new InvalidOperationException("snapshot id must match windowId");
         return snapshot;
     }
-    private EvaluationResult Render(WaylandWindowSnapshot snapshot, EvaluationContext request, bool preview)
+    private EvaluationResult Render(WaylandWindowSnapshot snapshot, EvaluationContext request, bool preview, bool reuse = false)
     {
         var current = RequireConfig();
         var context = new RenderContext(request.NowMs, preview, request.Displays, request.Inputs);
@@ -200,16 +200,18 @@ public sealed partial class RuntimeSession : IDisposable
         var composition = current.RenderWindow(window, context) ?? throw new InvalidOperationException("config returned no composition");
         var handlers = new Dictionary<string, (string Id, Action Callback)>();
         windows.TryGetValue(snapshot.Id, out var previous);
+        RuntimeUpdates.Regions? regions = null;
         var tree = composition.ToWire((key, callback) => {
             var id = previous is not null && previous.Handlers.TryGetValue(key, out var prior)
                 ? prior.Id : $"handler-{generationId}-{checked(++nextHandlerId)}";
             handlers.Add(key, (id, callback));
             return id;
-        });
+        }, "root", (path, binding) => preview ? binding.Render() :
+            (regions ??= new(registrations.Updates)).Resolve(path, binding, reuse ? previous?.Regions : null));
         var effects = current.EvaluateWindowEffects(window);
         if (!preview) {
             registrations.Updates.EndRender(snapshot.Id);
-            windows[snapshot.Id] = windows[snapshot.Id] with { Handlers = handlers };
+            windows[snapshot.Id] = windows[snapshot.Id] with { Handlers = handlers, Regions = regions };
         }
         return new(tree, [.. actions]) { WindowEffects = effects, ManagedWindow = composition is ManagedWindow root ? new(root) : null };
     }

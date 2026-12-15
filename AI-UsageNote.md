@@ -115,10 +115,10 @@ native response allocation が一回であることは回帰テストでも検�
 | input | 対応（共通・機器別設定、追加・変更・削除通知、配列変更） | 実機での入力確認 |
 | output | 対応（拡張・ミラー・無効化、設定と変更通知） | 実機でのモード変更確認 |
 | cursor / pointer | 一部（テーマ、サイズ、再読込、修飾キー、移動・スワイプの同期・非同期購読、解除） | 変更ノード・次回実行時刻の通知、実機検証 |
-| window.composition | 一部（ManagedWindow、ShaderEffect、WindowBorder、Box、Label、Button、AppIcon、Image、ClientWindow、FontWeight、Fragment、キー付き子要素） | ノード単位のリアクティブ更新 |
+| window.composition | 一部（ManagedWindow、ShaderEffect、WindowBorder、Box、Label、Button、AppIcon、Image、ClientWindow、FontWeight、Fragment、キー付き子要素、ReactiveChildren） | プロパティ単位のリアクティブ更新 |
 | window.decoration / event | 一部（装飾方針、評価、プレビュー、クリック、ホバー、押下状態、open、initial configure、first commit、focus、start close、close） | アニメーション描画、実セッションでの装飾切り替え |
 | window の操作と要求 | 一部（移動・リサイズ通知、最大化・最小化・全画面・activate 要求への応答、close、focus などの発行） | リアクティブ更新 |
-| signals / scheduler / runtime | 一部（ウィンドウ単位の依存追跡・状態、派生値のキャッシュ、同期 effect、差分ノードの送信、SchedulerTick、次回実行時刻） | ノード単位の依存追跡、再評価の抑制 |
+| signals / scheduler / runtime | 一部（ウィンドウ単位の依存追跡・状態、派生値のキャッシュ、同期 effect、子要素の依存追跡、差分ノードの送信、SchedulerTick、次回実行時刻） | ルートの再評価とツリー全体の変換の抑制 |
 | animation / effect | 一部（配置・変形、矩形・オフセット・透明度のアニメーション予約と取消、装飾シェーダー、背景・ウィンドウ効果） | 実画面での補間・描画確認 |
 | layer / popup | 一部（出力別の効果、ポップアップの不透明領域方針、レイヤー通知、作業領域、レイヤー効果のシグナル依存） | レイヤーのアニメーション、実画面での確認 |
 | debug | 一部（DebugConfig の enable / commit 時反映） | 動的変更、設定解除 |
@@ -417,6 +417,35 @@ public void Configure(IConfigBuilder config)
 `config.Signals.WindowState(window, "count", () => 0)` は同じウィンドウとキーに対し
 同じシグナルを返し、Close で破棄します。設定世代全体で使うシグナルは Configure 中に作成し、
 書き込みや購読変更はランタイムのコールバック内で行ってください。
+
+### 子要素の再構築を省く
+
+`RenderWindow` 内で、シグナルに応じて変化する部分を `ReactiveChildren` に分けられます。
+例えば上の `title` とウィンドウ名を使う場合は次のように書きます。
+
+```csharp
+return new WindowBorder {
+    Children = [
+        new Box {
+            Key = "caption",
+            ReactiveChildren = new(() => [
+                new Label { Text = $"{window.Title} · {title.Value}" }
+            ], Inputs: window.Title)
+        },
+        new ClientWindow()
+    ]
+};
+```
+
+キャッシュ評価とハンドラー実行時は、同じウィンドウ・ノードパス・描画メソッドについて、
+読んだシグナルと `Inputs` が同じなら前回の子要素とコールバックを再利用します。
+シグナル以外の値を参照するときは、コールバックで使う値も含めて `Inputs` に渡してください。
+複数なら `(window.Title, window.IsFocused)` などのタプルを使えます。比較には `Equals` を使います。
+同じノードに空でない `Children` と `ReactiveChildren` を同時に指定することはできません。
+
+通常の全評価と強制再評価では再構築し、プレビューは本描画のキャッシュを更新しません。
+`RenderWindow` 自体と C ABI へのツリー変換は毎回実行します。
+compositor へ送る差分は従来どおり Rust 側で判定します。
 
 ## ManagedWindow による配置
 

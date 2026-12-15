@@ -5,6 +5,9 @@ namespace ShojiWM;
 // Config authors use typed properties; all style fields come from serde DTOs.
 public sealed class Style : WireStyle;
 
+/// Rebuild these children when a signal read by Render or the explicit inputs change.
+public sealed record Reactive(Func<IReadOnlyList<CompositionNode>> Render, object? Inputs = null);
+
 public abstract class CompositionNode
 {
     public string? Id { get; init; }
@@ -13,11 +16,24 @@ public abstract class CompositionNode
     public Action<bool>? OnActiveChange { get; init; }
     public Style? Style { get; init; }
     public IReadOnlyList<CompositionNode> Children { get; init; } = [];
+    public Reactive? ReactiveChildren { get; init; }
     protected abstract string Kind { get; }
     protected virtual WireProps Props(Func<string, Action, string> register, string path) => new() { Id = Id, Style = Style ?? new() };
 
     public WireDecorationNode ToWire(Func<string, Action, string> register, string path = "root") =>
-        (this is ManagedWindow root ? root.Content : this).ToWireCore(register, path, 0, new(StringComparer.Ordinal));
+        ToWire(register, path, static (_, region) => region.Render());
+
+    internal WireDecorationNode ToWire(Func<string, Action, string> register, string path,
+        Func<string, Reactive, IReadOnlyList<CompositionNode>> resolve) =>
+        (this is ManagedWindow root ? root.Content(resolve) : this).ToWireCore(register, path, 0, new(StringComparer.Ordinal), resolve);
+
+    internal IReadOnlyList<CompositionNode> ResolveChildren(string path,
+        Func<string, Reactive, IReadOnlyList<CompositionNode>> resolve)
+    {
+        if (ReactiveChildren is null) return Children;
+        if (Children.Count != 0) throw new InvalidOperationException("specify either Children or ReactiveChildren");
+        return resolve(path, ReactiveChildren) ?? throw new InvalidOperationException("Reactive returned no children");
+    }
 
     private string ChildPath(string parent, int index) =>
         Key is null ? $"{parent}.{Kind}[{index}]" : $"{parent}.{Kind}#{Key}";
@@ -34,7 +50,8 @@ public abstract class CompositionNode
         };
     }
 
-    private WireDecorationNode ToWireCore(Func<string, Action, string> register, string path, int depth, HashSet<string> paths)
+    private WireDecorationNode ToWireCore(Func<string, Action, string> register, string path, int depth, HashSet<string> paths,
+        Func<string, Reactive, IReadOnlyList<CompositionNode>> resolve)
     {
         if (depth > 30) throw new InvalidOperationException("decoration tree maximum depth exceeded");
         if (!paths.Add(path)) throw new InvalidOperationException($"duplicate decoration node path: {path}");
@@ -46,8 +63,8 @@ public abstract class CompositionNode
             };
         return new() {
             Kind = Kind, NodeId = path, Props = props,
-            Children = Children.Select((child, index) =>
-                child.ToWireCore(register, child.ChildPath(path, index), depth + 1, paths)).ToList(),
+            Children = ResolveChildren(path, resolve).Select((child, index) =>
+                child.ToWireCore(register, child.ChildPath(path, index), depth + 1, paths, resolve)).ToList(),
         };
     }
 }

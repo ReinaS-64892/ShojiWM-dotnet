@@ -40,5 +40,9 @@ public sealed class ManagedWindow : CompositionNode
     public OpaqueRegionPolicy? OpaqueRegion { get; init; }
 
     protected override string Kind => throw new InvalidOperationException("ManagedWindow must be the root");
-    internal CompositionNode Content => Children.Count == 1 ? Children[0] : new Fragment { Children = Children };
+    internal CompositionNode Content(Func<string, Reactive, IReadOnlyList<CompositionNode>> resolve)
+    {
+        var children = ResolveChildren("managedWindow", resolve);
+        return children.Count == 1 ? children[0] : new Fragment { Children = children };
+    }
 }

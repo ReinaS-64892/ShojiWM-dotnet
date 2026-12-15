@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <InternalsVisibleTo Include="ShojiWM.Runtime" />
     <ProjectReference Include="../../tools/ShojiWM.Tools.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
     <!-- Include explicitly so a clean checkout can generate it after evaluation. -->
     <Compile Remove="Generated/Protocol.g.cs" />

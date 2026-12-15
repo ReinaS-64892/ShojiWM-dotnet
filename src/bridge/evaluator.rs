@@ -766,6 +766,9 @@ impl DotNetDecorationEvaluator {
         now_ms: u64,
         force_full: bool,
     ) -> Result<DecorationCachedEvaluationResult, DecorationEvaluationError> {
+        if force_full {
+            return self.render(snapshot, now_ms).map(Into::into);
+        }
         let mut state = self.lock()?;
         let request = EvaluateCachedRequest {
             snapshot: Some(snapshot.clone()),
@@ -778,10 +781,7 @@ impl DotNetDecorationEvaluator {
         let previous = state
             .windows
             .insert(snapshot.id.clone(), (snapshot.clone(), result.clone()));
-        let old = previous
-            .as_ref()
-            .filter(|_| !force_full)
-            .map(|(_, result)| &result.node);
+        let old = previous.as_ref().map(|(_, result)| &result.node);
         Ok(super::composition::cached_update(old, result))
     }
     fn decode_response_tree(

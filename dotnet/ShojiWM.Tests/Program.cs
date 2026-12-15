@@ -325,6 +325,37 @@ Test("layer and window signals use independent IDs and roll back failed renders"
     }
 });
 
+Test("reactive children retain handlers and isolate preview, failed publication and removed paths", () =>
+{
+    var config = new ReactiveConfig();
+    using var session = new RuntimeSession(config);
+    session.LifecycleEnable(new("initial"));
+    string Click(WireDecorationNode node) => Nodes(node).Single(n => n.Kind == "Button").Props.OnClick!.Handler!.Id;
+    var id = Click(session.Evaluate(Evaluate()).Node);
+    Check(Click(session.EvaluateCached(Cached()).Node) == id && config.Renders == 1);
+    session.EvaluatePreview(Preview());
+    Check(config.Renders == 2);
+    Check(Failure(() => session.Publish(snapshot.Id, Invoke(id), static (s, r) => {
+        s.InvokeHandler(r);
+        return int.Parse("invalid");
+    })).Contains("invalid"));
+    Check(config.Renders == 3);
+    Check(Click(session.EvaluateCached(Cached()).Node) == id && config.Renders == 3);
+    var updated = session.InvokeHandler(Invoke(id));
+    Check(Nodes(updated.Node!).Single(n => n.Kind == "Label").Props.Text == "a1" && config.Renders == 4);
+    config.Prefix = "b";
+    var changed = session.EvaluateCached(Cached());
+    Check(Nodes(changed.Node).Single(n => n.Kind == "Label").Props.Text == "b1" && config.Renders == 5);
+    config.Visible = false;
+    session.EvaluateCached(Cached());
+    Check(!session.InvokeHandler(Invoke(id)).Invoked);
+    config.Visible = true;
+    Check(Click(session.EvaluateCached(Cached()).Node) != id && config.Renders == 6);
+    session.WindowClosed(new(snapshot.Id));
+    session.EvaluateCached(Cached());
+    Check(config.Renders == 7);
+});
+
 Test("signal effects run synchronously, switch inputs and roll back disposal", () =>
 {
     var updates = new RuntimeUpdates();
@@ -712,6 +743,23 @@ sealed class WindowStateConfig : IWindowConfig
     {
         if (Fail) throw new InvalidOperationException("listener failure");
     }
+}
+
+sealed class ReactiveConfig : IWindowConfig
+{
+    private ISignal<int> count = null!;
+    public string Prefix = "a";
+    public int Renders;
+    public bool Visible = true;
+    public void Configure(IConfigBuilder config) => count = config.Signals.Create(0);
+    public CompositionNode RenderWindow(WaylandWindow window, RenderContext context) =>
+        new ManagedWindow { ReactiveChildren = Visible ? new(() => {
+            Renders++;
+            return [new Box { Children = [
+                new Label { Text = Prefix + count.Value },
+                new Button { OnClick = () => count.Value++ }
+            ] }];
+        }, Prefix) : null };
 }
 
 sealed class HandlerConfig : IWindowConfig
