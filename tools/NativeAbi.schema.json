@@ -1912,6 +1912,43 @@
           "type": "ulong"
         }
       ]
+    },
+    {
+      "name": "WindowDecorationPolicyContextSnapshot",
+      "semantic": "shojiwm_lib::ssd::WindowDecorationPolicyContextSnapshot",
+      "fields": [
+        {
+          "name": "Protocol",
+          "rust": "protocol",
+          "type": "WindowDecorationProtocolSnapshot"
+        },
+        {
+          "name": "ClientPreference",
+          "rust": "client_preference",
+          "type": "WindowDecorationModeSnapshot?"
+        },
+        {
+          "name": "CanNegotiate",
+          "rust": "can_negotiate",
+          "type": "bool"
+        },
+        {
+          "name": "Reason",
+          "rust": "reason",
+          "type": "WindowDecorationPolicyReasonSnapshot"
+        }
+      ]
+    },
+    {
+      "name": "WindowDecorationDecisionSnapshot",
+      "semantic": "shojiwm_lib::ssd::WindowDecorationDecisionSnapshot",
+      "fields": [
+        {
+          "name": "Mode",
+          "rust": "mode",
+          "type": "WindowDecorationModeSnapshot"
+        }
+      ]
     }
   ],
   "enums": [
@@ -2164,6 +2201,17 @@
         "XdgActivation",
         "Xwayland",
         "Keybind"
+      ]
+    },
+    {
+      "name": "WindowDecorationPolicyReasonSnapshot",
+      "semantic": "shojiwm_lib::ssd::WindowDecorationPolicyReasonSnapshot",
+      "values": [
+        "Initial",
+        "ClientRequest",
+        "ClientUnset",
+        "MetadataChanged",
+        "Reload"
       ]
     }
   ]

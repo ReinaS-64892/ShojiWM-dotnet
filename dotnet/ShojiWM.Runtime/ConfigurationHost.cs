@@ -19,6 +19,7 @@ public sealed class ConfigurationHost : IDisposable
     internal RuntimeSession CurrentSession => current?.Session ?? throw new ObjectDisposedException(nameof(ConfigurationHost));
     private RuntimeSession CandidateSession => candidate?.Session ?? throw new ConfigurationException("reload", "no prepared assembly");
 
+    internal WindowDecorationDecisionSnapshot DecorationPolicy(DecorationPolicyRequest request) => CurrentSession.DecorationPolicy(request);
     public EvaluationResult Evaluate(EvaluateRequest request) => CurrentSession.Evaluate(request);
     public EvaluationResult EvaluatePreview(EvaluatePreviewRequest request) => CurrentSession.EvaluatePreview(request);
     public EvaluationResult EvaluateCached(EvaluateCachedRequest request) => CurrentSession.EvaluateCached(request);

@@ -27,6 +27,7 @@ public sealed record KeyBindingResult(bool Invoked, IReadOnlyList<RuntimeWindowA
 }
 internal sealed record ConfigurationSnapshot(RuntimeKeyBindingConfigUpdate KeyBindings,
     IReadOnlyList<WireProcessEntry> Entries, WireUpdates? Updates);
+internal sealed record DecorationPolicyRequest(WaylandWindowSnapshot Snapshot, WindowDecorationPolicyContextSnapshot Context);
 internal sealed record WindowMoveRequest(string WindowId, WindowMoveEventSnapshot Event);
 internal sealed record WindowResizeRequest(string WindowId, WindowResizeEventSnapshot Event);
 internal sealed record WindowMaximizeRequest(WaylandWindowSnapshot Snapshot, WindowMaximizeRequestEventSnapshot Event);

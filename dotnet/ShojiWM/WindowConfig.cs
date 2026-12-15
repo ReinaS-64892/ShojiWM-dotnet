@@ -5,6 +5,9 @@ namespace ShojiWM;
 public interface IWindowConfig
 {
     CompositionNode RenderWindow(WaylandWindow window, RenderContext context);
+    /// Decoration negotiation runs independently of the live window lifecycle.
+    WindowDecorationModeSnapshot DecorationPolicy(WaylandWindowSnapshot window, WindowDecorationPolicyContextSnapshot context)
+        => WindowDecorationModeSnapshot.Server;
     void Configure(IConfigBuilder config) { }
     void OnEnable(string reason) { }
     void OnDisable(string reason) { }

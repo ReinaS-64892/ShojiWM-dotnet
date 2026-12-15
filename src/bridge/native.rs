@@ -142,6 +142,12 @@ pub struct NativeResult<T> {
     pub value: *const T,
     pub error: *const ArenaString,
 }
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct DecorationPolicyResult {
+    pub decision: AbiWindowDecorationDecisionSnapshot,
+}
+pub type SwmDecorationPolicyResult = NativeResult<DecorationPolicyResult>;
 pub type SwmEvaluateResult = NativeResult<EvaluateResult>;
 pub type SwmInvokeHandlerResult = NativeResult<InvokeHandlerResult>;
 pub type SwmReadConfigurationResult = NativeResult<ConfigurationResult>;
@@ -370,6 +376,12 @@ impl DecodePayload for EnableResult {
         })
     }
 }
+impl DecodePayload for DecorationPolicyResult {
+    type Owned = shojiwm_lib::ssd::WindowDecorationDecisionSnapshot;
+    fn decode(self, r: &mut Reader) -> Result<Self::Owned, String> {
+        decode_WindowDecorationDecisionSnapshot(self.decision, r, 0)
+    }
+}
 impl DecodePayload for CommitResult {
     type Owned = CommitResponse;
     fn decode(self, r: &mut Reader) -> Result<Self::Owned, String> {
@@ -568,6 +580,15 @@ fn event_window(
     w.put(value)
 }
 
+window_event!(
+    SwmDecorationPolicyInput,
+    WaylandWindowSnapshot,
+    *const AbiWaylandWindowSnapshot,
+    WindowDecorationPolicyContextSnapshot,
+    AbiWindowDecorationPolicyContextSnapshot,
+    encode_WindowDecorationPolicyContextSnapshot,
+    event_window
+);
 window_event!(
     SwmWindowMoveInput,
     String,

@@ -456,6 +456,12 @@ impl ConfigRuntime for DotNetRuntime {
                 self.evaluator()?
                     .evaluate_cached_window(window_id, window, now, force_full)?,
             )),
+            RuntimeRequest::Decoration(DecorationRequest::Policy { window, context }) => {
+                RuntimeReply::DecorationPolicy(
+                    self.evaluator()?
+                        .window_decoration_policy(window, context)?,
+                )
+            }
             RuntimeRequest::Decoration(DecorationRequest::InvokeHandler {
                 window_id,
                 handler_id,

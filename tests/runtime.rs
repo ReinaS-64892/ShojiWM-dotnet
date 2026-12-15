@@ -264,6 +264,8 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
         icon: None,
         interaction: Default::default(),
     };
+    exercise_policy(runtime.as_mut(), &window, true);
+    assert!(!fs::read_to_string(&traces).unwrap().contains("open-1:"));
     exercise_window_requests(runtime.as_mut(), &host, &window, &traces);
     exercise_window_lifecycle(runtime.as_mut(), &host, &window, &traces);
     let tree = evaluate(runtime.as_mut(), &window);
@@ -408,6 +410,7 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
     assert!(host.pop().is_none());
     let tree = evaluate(runtime.as_mut(), &window);
     assert_eq!(label(&tree), Some("after"));
+    exercise_policy(runtime.as_mut(), &window, false);
     let activate_event = shojiwm_lib::ssd::WindowActivateRequestEventSnapshot {
         source: shojiwm_lib::ssd::WindowActivateRequestSourceSnapshot::XdgActivation,
         timestamp: 9,
@@ -750,6 +753,7 @@ public sealed class Config : IWindowConfig {{
         interaction: Default::default(),
     };
     assert_eq!(label(&evaluate(runtime.as_mut(), &window)), Some("before"));
+    exercise_policy(runtime.as_mut(), &window, false);
     fs::write(&source, "not valid C#").unwrap();
     assert!(matches!(
         runtime.prepare_reload().unwrap(),
@@ -1209,5 +1213,51 @@ fn exercise_window_requests(
     assert!(matches!(host.pop(), Some(HostMessage::Env(_))));
     assert!(
         matches!(runtime.request(23.,resizing).unwrap(),RuntimeReply::WindowResize(result) if !result.invoked)
+    );
+}
+
+fn exercise_policy(
+    runtime: &mut dyn ConfigRuntime,
+    window: &WaylandWindowSnapshot,
+    customized: bool,
+) {
+    use shojiwm_lib::ssd::{
+        WindowDecorationModeSnapshot as Mode, WindowDecorationPolicyContextSnapshot,
+        WindowDecorationPolicyReasonSnapshot, WindowDecorationProtocolSnapshot,
+    };
+    let mut context = WindowDecorationPolicyContextSnapshot {
+        protocol: WindowDecorationProtocolSnapshot::XdgDecorationV1,
+        client_preference: Some(Mode::Client),
+        can_negotiate: true,
+        reason: WindowDecorationPolicyReasonSnapshot::ClientRequest,
+    };
+    if customized {
+        let mut invalid = window.clone();
+        invalid.title = "invalid policy".into();
+        assert!(
+            runtime
+                .request(
+                    0.,
+                    RuntimeRequest::Decoration(DecorationRequest::Policy {
+                        window: &invalid,
+                        context: &context
+                    })
+                )
+                .unwrap_err()
+                .to_string()
+                .contains("Unknown window decoration mode")
+        );
+    }
+    let expected = if customized {
+        Mode::Client
+    } else {
+        Mode::Server
+    };
+    assert!(
+        matches!(runtime.request(0.,RuntimeRequest::Decoration(DecorationRequest::Policy {window,context:&context})).unwrap(), RuntimeReply::DecorationPolicy(result) if result.mode == expected)
+    );
+    context.client_preference = None;
+    assert!(
+        matches!(runtime.request(0.,RuntimeRequest::Decoration(DecorationRequest::Policy {window,context:&context})).unwrap(), RuntimeReply::DecorationPolicy(result) if result.mode == Mode::Server)
     );
 }

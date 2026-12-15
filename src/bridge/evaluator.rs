@@ -664,6 +664,16 @@ impl DecorationEvaluator for DotNetDecorationEvaluator {
         self.render(snapshot, now_ms)
     }
 
+    fn window_decoration_policy(
+        &self,
+        window: &WaylandWindowSnapshot,
+        context: &shojiwm_lib::ssd::WindowDecorationPolicyContextSnapshot,
+    ) -> Result<shojiwm_lib::ssd::WindowDecorationDecisionSnapshot, DecorationEvaluationError> {
+        let mut state = self.lock()?;
+        let request = super::native::WindowEventRequest(window.clone(), *context);
+        self.use_host(&mut state, |host| host.decoration_policy(request))
+    }
+
     fn evaluate_window_preview(
         &self,
         snapshot: &WaylandWindowSnapshot,

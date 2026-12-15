@@ -45,6 +45,17 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
     private WaylandWindow? lastWindow;
     private IProcesses? processes;
 
+    public ShojiWM.Wire.WindowDecorationModeSnapshot DecorationPolicy(
+        ShojiWM.Wire.WaylandWindowSnapshot window, ShojiWM.Wire.WindowDecorationPolicyContextSnapshot context)
+    {
+        if (window.Title == "invalid policy") return (ShojiWM.Wire.WindowDecorationModeSnapshot)99;
+        return text == "initial" && window.AppId == "kitty" && context.CanNegotiate &&
+            context.Protocol == ShojiWM.Wire.WindowDecorationProtocolSnapshot.XdgDecorationV1 &&
+            context.Reason == ShojiWM.Wire.WindowDecorationPolicyReasonSnapshot.ClientRequest
+            ? context.ClientPreference ?? ShojiWM.Wire.WindowDecorationModeSnapshot.Server
+            : ShojiWM.Wire.WindowDecorationModeSnapshot.Server;
+    }
+
     public void Configure(IConfigBuilder config)
     {
         processes = config.Process;

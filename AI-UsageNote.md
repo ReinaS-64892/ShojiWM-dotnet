@@ -14,7 +14,7 @@
 初回起動の `preload()` は同期処理です。managed configuration の初期化・検証・切り替えも
 反映時点の同期処理ですが、reload の C# コンパイルは compositor thread で実行しません。
 
-## Native transport ABI v16
+## Native transport ABI v17
 
 Rust ↔ .NET の実行時通信は、操作別 `SWM*` unmanaged export に移行しました。
 JSON invoke、requestId、ExternalRuntimeRequest/Response は廃止しています。
@@ -117,7 +117,7 @@ native response allocation が一回であることは回帰テストでも検�
 | output | 対応（拡張・ミラー・無効化、設定と変更通知） | 実機でのモード変更確認 |
 | cursor / pointer | 一部（テーマ、サイズ、再読込、修飾キー、移動・スワイプの同期・非同期購読、解除） | 変更ノード・次回実行時刻の通知、実機検証 |
 | window.composition | 一部（WindowBorder、Box、Label、Button、Image、ClientWindow） | AppIcon、ManagedWindow、ShaderEffect、FontWeight、動的な子要素 |
-| window.decoration / event | 一部（評価、プレビュー、クリック、open、initial configure、first commit、focus、start close、close） | 装飾方針、アニメーション描画 |
+| window.decoration / event | 一部（装飾方針、評価、プレビュー、クリック、open、initial configure、first commit、focus、start close、close） | アニメーション描画、実セッションでの装飾切り替え |
 | window の操作と要求 | 一部（移動・リサイズ通知、最大化・最小化・全画面・activate 要求への応答、close、focus などの発行） | 重なり順、リアクティブ更新 |
 | signals / scheduler / runtime | 一部（ウィンドウ単位のキャッシュ、終了期限の SchedulerTick と次回実行時刻） | 依存関係、差分更新、再描画抑制、汎用タイマー |
 | animation / effect | 未対応 | 座標・サイズ・変形、補間、シェーダー、背景・ウィンドウ効果 |
@@ -341,3 +341,19 @@ config.Events.WindowActivateRequest += (window, request) => window.Focus();
 この4種類は初回描画前でも対象の情報を更新し、Open と Focus を通知できます。
 `WindowMove` と `WindowResize` は既知のウィンドウに限り、操作の段階、移動量、
 開始時と現在の座標・矩形などを渡します。終了済みの ID に届いた通知は未処理を返します。
+
+### 装飾方針
+
+ABI v17 から `IWindowConfig.DecorationPolicy` でウィンドウごとの装飾方式を選べます。
+既定は `Server` です。次の例は交渉可能な場合にクライアントの希望を優先します。
+型は `ShojiWM.Wire` 名前空間にあります。
+
+```csharp
+public WindowDecorationModeSnapshot DecorationPolicy(
+    WaylandWindowSnapshot window, WindowDecorationPolicyContextSnapshot context)
+    => context.CanNegotiate && context.ClientPreference is { } mode
+        ? mode : WindowDecorationModeSnapshot.Server;
+```
+
+`context.Protocol` と `context.Reason` でプロトコルや判定理由を参照できます。
+判定は Open や FirstCommit を発生させません。ウィンドウ操作のないスナップショットを渡します。

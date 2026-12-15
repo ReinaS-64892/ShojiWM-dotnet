@@ -4,6 +4,13 @@ namespace ShojiWM.Runtime;
 
 public sealed partial class RuntimeSession
 {
+    internal WindowDecorationDecisionSnapshot DecorationPolicy(DecorationPolicyRequest request)
+    {
+        var mode = RequireConfig().DecorationPolicy(ValidateSnapshot(request.Snapshot, null), request.Context);
+        if (!Enum.IsDefined(mode)) throw new InvalidOperationException("Unknown window decoration mode");
+        return new() { Mode = mode };
+    }
+
     private WaylandWindow Window(WaylandWindowSnapshot snapshot) =>
         new(snapshot, actions.Add, duration => {
             if (windows.TryGetValue(snapshot.Id, out var entry))

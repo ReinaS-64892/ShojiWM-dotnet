@@ -63,6 +63,12 @@ internal static class NativeOperationGenerator
             new("ArenaString", "HandlerId", "ReadString(input.HandlerId)"),
             new("SwmEvaluationContext", "Context", "ReadContext(input.Context)"),
         ]), Handler),
+        new("DecorationPolicy", new("DecorationPolicy", "SwmDecorationPolicyInput", [
+            new("AbiWaylandWindowSnapshot*", "Snapshot", "RequiredSnapshot(input.Snapshot)"),
+            new("AbiWindowDecorationPolicyContextSnapshot", "Context", "ReadWindowDecorationPolicyContextSnapshot(input.Context, 0)"),
+        ]), new("DecorationPolicy", "DecorationPolicyResult", "Wire.WindowDecorationDecisionSnapshot", [
+            new("AbiWindowDecorationDecisionSnapshot", "Decision", "WriteWindowDecorationDecisionSnapshot(v, w, 0)"),
+        ])),
         WindowEvent("WindowMove", "WindowMoveEventSnapshot", false),
         WindowEvent("WindowResize", "WindowResizeEventSnapshot", false),
         WindowEvent("WindowMaximize", "WindowMaximizeRequestEventSnapshot", true),
