@@ -122,7 +122,7 @@ native response allocation が一回であることは回帰テストでも検�
 | input | 対応（共通・機器別設定、追加・変更・削除通知、配列変更） | 実機での入力確認 |
 | output | 対応（拡張・ミラー・無効化、設定と変更通知） | 実機でのモード変更確認 |
 | cursor / pointer | 一部（テーマ、サイズ、再読込、修飾キー、移動・スワイプの同期・非同期購読、解除） | 変更ノード・次回実行時刻の通知、実機検証 |
-| window.composition | 一部（ManagedWindow、ShaderEffect、WindowBorder、Box、Label、Button、AppIcon、Image、ClientWindow、FontWeight、Fragment、キー付き子要素、ReactiveChildren、文字列・画像・スタイルのシグナル） | ManagedWindow のシグナル対応 |
+| window.composition | 一部（ManagedWindow、ShaderEffect、WindowBorder、Box、Label、Button、AppIcon、Image、ClientWindow、FontWeight、Fragment、キー付き子要素、ReactiveChildren、文字列・画像・スタイル・配置のシグナル） | ウィンドウ情報のシグナル化、実画面での確認 |
 | window.decoration / event | 一部（装飾方針、評価、プレビュー、クリック、ホバー、押下状態、open、initial configure、first commit、focus、start close、close） | アニメーション描画、実セッションでの装飾切り替え |
 | window の操作と要求 | 一部（移動・リサイズ通知、最大化・最小化・全画面・activate 要求への応答、close、focus などの発行） | リアクティブ更新 |
 | signals / scheduler / runtime | 一部（ウィンドウ単位の依存追跡・状態、派生値のキャッシュ、同期 effect、ルート・子要素の依存追跡、差分ノードの送信、SchedulerTick、次回実行時刻） | 部分変更時の C ABI 差分転送 |
@@ -504,6 +504,31 @@ return new ManagedWindow {
 `Visible = false` または `Idle = true` の間は透明度が 0 になります。
 `AllowTearing` と `OpaqueRegion` の未指定時は compositor の判断に従います。
 通常の装飾だけを返す設定は従来どおり unmanaged として扱います。
+
+### 配置だけを更新する
+
+`ManagedWindow.Signals` で位置、ワークスペース、出力、表示・入力状態、タイル配置、
+ティアリング許可、重なり順、透明度、変形にシグナルを指定できます。
+`Rect` や `Transform` の一部だけを変えるときは `Computed` で値を組み立てます。
+次の例では `x` と `opacity` を `Configure` で作成した `ISignal<double>` と `ISignal<float>` とします。
+
+```csharp
+// Configure
+rect = config.Signals.Computed(() => new ShojiWM.Wire.ManagedWindowRectSnapshot {
+    X = x.Value, Y = 40, Width = 960, Height = 640,
+});
+
+// RenderWindow
+return new ManagedWindow {
+    Signals = new() { Rect = rect, Opacity = opacity },
+    Children = [new ClientWindow()],
+};
+```
+
+`rect` は設定クラスの `IReadOnlySignal<ShojiWM.Wire.ManagedWindowRectSnapshot>` フィールドです。
+`WindowRenderInputs` でルートを再利用すると、配置だけが変わったキャッシュ評価では
+装飾ツリーの再構築と転送を省けます。`Signals.VisibleOutputs` の値が `null` のときは
+固定値にかかわらず全出力が対象です。空配列はどの出力にも表示しません。
 
 ## ウィンドウのアニメーション
 

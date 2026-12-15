@@ -63,23 +63,28 @@ internal sealed class WireManagedWindow
     public WireManagedWindow() { }
     public WireManagedWindow(ManagedWindow root)
     {
-        Rect = root.Rect;
-        WorkspaceName = root.Workspace?.Name;
-        WorkspaceNumber = root.Workspace?.Number;
-        VisibleOutputs = root.VisibleOutputs?.Distinct(StringComparer.Ordinal).ToList();
-        Visible = root.Visible;
-        Idle = root.Idle;
-        Interactive = root.Interactive;
-        ForceRectSize = root.ForceRectSize;
-        Tiled = root.Tiled;
-        AllowTearing = root.AllowTearing;
-        ZIndex = root.ZIndex;
+        var signals = root.Signals;
+        Rect = signals?.Rect?.Value ?? root.Rect;
+        var workspace = signals?.Workspace?.Value ?? root.Workspace;
+        WorkspaceName = workspace?.Name;
+        WorkspaceNumber = workspace?.Number;
+        // A bound null explicitly selects all outputs, even with a static list.
+        var outputs = signals?.VisibleOutputs is { } bound ? bound.Value : root.VisibleOutputs;
+        VisibleOutputs = outputs?.Distinct(StringComparer.Ordinal).ToList();
+        Visible = signals?.Visible?.Value ?? root.Visible;
+        Idle = signals?.Idle?.Value ?? root.Idle;
+        Interactive = signals?.Interactive?.Value ?? root.Interactive;
+        ForceRectSize = signals?.ForceRectSize?.Value ?? root.ForceRectSize;
+        Tiled = signals?.Tiled?.Value ?? root.Tiled;
+        AllowTearing = signals?.AllowTearing?.Value ?? root.AllowTearing;
+        ZIndex = signals?.ZIndex?.Value ?? root.ZIndex;
+        var transform = signals?.Transform?.Value ?? root.Transform;
         Transform = new() {
-            Origin = root.Transform.Origin,
-            TranslateX = root.Transform.TranslateX, TranslateY = root.Transform.TranslateY,
-            ScaleX = root.Transform.ScaleX ?? root.Transform.Scale,
-            ScaleY = root.Transform.ScaleY ?? root.Transform.Scale,
-            Opacity = root.Visible && !root.Idle ? root.Opacity : 0,
+            Origin = transform.Origin,
+            TranslateX = transform.TranslateX, TranslateY = transform.TranslateY,
+            ScaleX = transform.ScaleX ?? transform.Scale,
+            ScaleY = transform.ScaleY ?? transform.Scale,
+            Opacity = Visible && !Idle ? signals?.Opacity?.Value ?? root.Opacity : 0,
         };
         OpaqueRegion = root.OpaqueRegion;
     }

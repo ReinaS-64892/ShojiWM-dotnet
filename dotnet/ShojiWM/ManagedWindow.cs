@@ -23,8 +23,25 @@ public sealed class ManagedWindowTransform
     public double? ScaleY { get; init; }
 }
 
+public sealed class ManagedWindowSignals
+{
+    public IReadOnlySignal<ManagedWindowRectSnapshot>? Rect { get; init; }
+    public IReadOnlySignal<WorkspaceId>? Workspace { get; init; }
+    public IReadOnlySignal<IReadOnlyList<string>?>? VisibleOutputs { get; init; }
+    public IReadOnlySignal<bool>? Visible { get; init; }
+    public IReadOnlySignal<bool>? Idle { get; init; }
+    public IReadOnlySignal<bool>? Interactive { get; init; }
+    public IReadOnlySignal<bool>? ForceRectSize { get; init; }
+    public IReadOnlySignal<bool>? Tiled { get; init; }
+    public IReadOnlySignal<bool>? AllowTearing { get; init; }
+    public IReadOnlySignal<int>? ZIndex { get; init; }
+    public IReadOnlySignal<float>? Opacity { get; init; }
+    public IReadOnlySignal<ManagedWindowTransform>? Transform { get; init; }
+}
+
 public sealed class ManagedWindow : CompositionNode
 {
+    public ManagedWindowSignals? Signals { get; init; }
     public ManagedWindowRectSnapshot? Rect { get; init; }
     public WorkspaceId? Workspace { get; init; }
     public IReadOnlyList<string>? VisibleOutputs { get; init; }

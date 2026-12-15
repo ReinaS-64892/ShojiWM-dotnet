@@ -419,13 +419,24 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
                 reply.node.is_none() && reply.node_patches.is_empty() &&
                 reply.window_effects.is_some() != focused));
     }
+    let mut opacity_window = window.clone();
+    opacity_window.id = "6".into();
+    evaluate(runtime.as_mut(), &opacity_window);
+    let cached_opacity = RuntimeRequest::Decoration(DecorationRequest::EvaluateCached {
+        window_id: "6",
+        window: None,
+        force_full: false,
+    });
     let cached_signal = RuntimeRequest::Decoration(DecorationRequest::EvaluateCached {
         window_id: "5",
         window: None,
         force_full: false,
     });
     assert!(matches!(runtime.request(2000.25, key("tap")).unwrap(),
-        RuntimeReply::KeyBinding(reply) if reply.invoked && reply.dirty && reply.dirty_window_ids == ["5"] && reply.next_poll_in_ms == Some(10)));
+        RuntimeReply::KeyBinding(reply) if reply.invoked && reply.dirty && reply.dirty_window_ids == ["5", "6"] && reply.next_poll_in_ms == Some(10)));
+    assert!(matches!(runtime.request(2001., cached_opacity).unwrap(),
+        RuntimeReply::CachedEvaluation(reply) if reply.managed_window_only && reply.node.is_none()
+            && reply.node_patches.is_empty() && reply.managed_window.transform.opacity == 0.5));
     assert!(matches!(runtime.request(2001., cached_signal).unwrap(),
         RuntimeReply::CachedEvaluation(reply) if reply.node_patches.len() == 2 &&
         label(reply.node_patches[0].replacement_node().unwrap()) == Some("count=1") &&
@@ -441,7 +452,7 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
         RuntimeReply::KeyBinding(reply) if reply.next_poll_in_ms == Some(3)));
     assert!(
         matches!(runtime.request(2010.25, RuntimeRequest::SchedulerTick).unwrap(),
-        RuntimeReply::SchedulerTick(tick) if tick.dirty && tick.runtime_dirty && tick.dirty_window_ids == ["5"] && tick.next_poll_in_ms == Some(50)
+        RuntimeReply::SchedulerTick(tick) if tick.dirty && tick.runtime_dirty && tick.dirty_window_ids == ["5", "6"] && tick.next_poll_in_ms == Some(50)
         && tick.actions.len() == 1 && tick.actions[0].action == WaylandWindowAction::Focus)
     );
     assert!(
@@ -451,7 +462,11 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
         RuntimeReply::CachedEvaluation(reply) if reply.node_patches.len() == 2 &&
         label(reply.node_patches[0].replacement_node().unwrap()) == Some("count=2") &&
         reply.node_patches[1].replacement_node().unwrap().style.opacity == Some(1.0)));
+    assert!(matches!(runtime.request(2011., cached_opacity).unwrap(),
+        RuntimeReply::CachedEvaluation(reply) if reply.managed_window_only && reply.node.is_none()
+            && reply.node_patches.is_empty() && reply.managed_window.transform.opacity == 1.0));
     let rendered = || fs::read_to_string(&traces).unwrap();
+    assert_eq!(rendered().matches("opacity-root:").count(), 1);
     assert_eq!(rendered().matches("counter-label:").count(), 3);
     assert_eq!(rendered().matches("counter-root:").count(), 1);
     assert_eq!(rendered().matches("counter-client:").count(), 1);
@@ -465,6 +480,15 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
     assert_eq!(rendered().matches("counter-label:").count(), 4);
     assert_eq!(rendered().matches("counter-root:").count(), 2);
     assert_eq!(rendered().matches("counter-client:").count(), 2);
+    runtime
+        .request(
+            2012.,
+            RuntimeRequest::Decoration(DecorationRequest::Closed { window_id: "6" }),
+        )
+        .unwrap();
+    assert!(
+        matches!(host.pop(), Some(HostMessage::Env(env)) if env.operations[0].value.as_deref() == Some("6"))
+    );
     runtime
         .request(
             2012.,

@@ -236,6 +236,8 @@ public sealed partial class RuntimeSession : IDisposable
             cache = new(checked(++nextTreeId), inputs!, tracked, updates.Track(BuildTree));
         }
         var tree = cache?.Tree.Value ?? BuildTree();
+        // Track placement independently of the cached composition and wire tree.
+        var managed = composition is ManagedWindow root ? new WireManagedWindow(root) : null;
         var effects = current.EvaluateWindowEffects(window);
         if (!preview) {
             registrations.Updates.EndRender(snapshot.Id);
@@ -244,7 +246,7 @@ public sealed partial class RuntimeSession : IDisposable
         return new(tree, [.. actions]) {
             TreeId = cache?.TreeId ?? 0,
             WindowEffects = effects,
-            ManagedWindow = composition is ManagedWindow root ? new(root) : null,
+            ManagedWindow = managed,
         };
     }
     private void Disable(string reason)

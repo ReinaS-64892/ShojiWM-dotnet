@@ -314,7 +314,7 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
     }
 
     public object? WindowRenderInputs(WaylandWindow window, RenderContext context) =>
-        window.Id == "5" ? window.Title : null;
+        window.Id is "5" or "6" ? window.Title : null;
 
     public CompositionNode RenderWindow(WaylandWindow window, RenderContext context)
     {
@@ -377,6 +377,13 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
                 new Label { Text = "rejected", Style = new() { FontWeight = "invalid" } },
                 new ClientWindow(), new Button { OnClick = window.Focus }
             ] };
+        if (window.Id == "6") {
+            Trace("opacity-root");
+            return new ManagedWindow {
+                Signals = new() { Opacity = counterOpacity },
+                Children = [new ClientWindow()],
+            };
+        }
         if (!context.IsPreview) lastWindow = window;
         var label = text == "environment" ? $"displays:{context.Displays.Count};inputs:{context.Inputs.Count}" : text;
         if (counterLabel is not null) {

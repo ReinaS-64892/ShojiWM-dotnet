@@ -347,6 +347,47 @@ Test("layer and window signals use independent IDs and roll back failed renders"
     }
 });
 
+Test("managed window signals track placement and preserve output and visibility semantics", () =>
+{
+    var updates = new RuntimeUpdates();
+    using var call = updates.Begin();
+    var x = updates.Create(20d);
+    var outputs = updates.Create<IReadOnlyList<string>?>(["A", "B", "A"]);
+    var opacity = updates.Create(.75f);
+    var idle = updates.Create(false);
+    var visible = updates.Create(true);
+    var root = new ManagedWindow {
+        VisibleOutputs = ["fallback"], Opacity = .3f,
+        Signals = new() {
+            Rect = updates.Computed(() => new ManagedWindowRectSnapshot { X = x.Value, Y = 1, Width = 500, Height = 320 }),
+            Transform = updates.Computed(() => new ManagedWindowTransform { TranslateX = -x.Value, Scale = 2, ScaleY = .5 }),
+            Workspace = updates.Create<WorkspaceId>("dev"), VisibleOutputs = outputs,
+            Visible = visible, Idle = idle, Interactive = updates.Create(false),
+            Tiled = updates.Create(true), AllowTearing = updates.Create(false),
+            ForceRectSize = updates.Create(true), ZIndex = updates.Create(12), Opacity = opacity,
+        },
+    };
+    updates.BeginRender();
+    var before = new WireManagedWindow(root);
+    updates.EndRender("window");
+    Check(before.VisibleOutputs!.SequenceEqual(["A", "B"]) && before.WorkspaceName == "dev");
+    Check(before is { Tiled: true, Interactive: false, ForceRectSize: true, AllowTearing: false, ZIndex: 12 });
+    Check(before.Transform is { Opacity: .75f, TranslateX: -20, ScaleX: 2, ScaleY: .5 });
+    x.Value = -10;
+    outputs.Value = null;
+    idle.Value = true;
+    var after = new WireManagedWindow(root);
+    Check(before.Rect!.X == 20 && after.Rect!.X == -10 && after.Transform.TranslateX == 10);
+    Check(after.VisibleOutputs is null && after.Transform.Opacity == 0);
+    outputs.Value = [];
+    visible.Value = false;
+    idle.Value = false;
+    Check(new WireManagedWindow(root) is { VisibleOutputs.Count: 0, Transform.Opacity: 0 });
+    visible.Value = true;
+    Check(new WireManagedWindow(root).Transform.Opacity == .75f);
+    Check(call.Complete()!.DirtyWindowIds.SequenceEqual(["window"]));
+});
+
 Test("label, image and style signals resolve to stable snapshots during rendering", () =>
 {
     var updates = new RuntimeUpdates();
