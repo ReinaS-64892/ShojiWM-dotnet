@@ -5,6 +5,7 @@ namespace ShojiWM.Runtime;
 
 internal sealed class WireUpdates
 {
+    public List<string> DirtyWindowIds { get; set; } = [];
     public List<WirePoll> Polls { get; init; } = [];
     public List<WireProcessLaunch> Processes { get; init; } = [];
     public RuntimeWorkspaceConfigUpdate? Workspace { get; set; }
@@ -26,8 +27,8 @@ internal sealed partial class RuntimeUpdates : IRuntimeEnvironment, ICursor, IPo
     private ImmutableDictionary<string, string?> inherited = ImmutableDictionary<string, string?>.Empty;
     internal readonly record struct State(ImmutableDictionary<string, string?> Values,
         RuntimeCursorConfigUpdate? Cursor, RuntimePointerConfigUpdate? Pointer, Listeners Events,
-        ImmutableDictionary<ulong, Registration> Polls);
-    internal State Committed { get; set; } = new(ImmutableDictionary<string, string?>.Empty, null, null, new(), ImmutableDictionary<ulong, Registration>.Empty);
+        ImmutableDictionary<ulong, Registration> Polls, SignalGraph Signals);
+    internal State Committed { get; set; } = new(ImmutableDictionary<string, string?>.Empty, null, null, new(), ImmutableDictionary<ulong, Registration>.Empty, new());
     private ImmutableDictionary<string, string?> Values => Committed.Values;
     private ImmutableDictionary<string, string?>? edits;
     internal void Inherit(RuntimeUpdates previous) => inherited = previous.inherited.SetItems(previous.Values);
@@ -173,14 +174,19 @@ internal sealed partial class RuntimeUpdates : IRuntimeEnvironment, ICursor, IPo
         }
         internal WireUpdates? Complete()
         {
+            if (owner.invalidated is { Count: > 0 } ids)
+                (owner.pending ??= new()).DirtyWindowIds = ids.Order(StringComparer.Ordinal).ToList();
             owner.Committed = new(owner.edits ?? owner.Values,
                 owner.pending?.Cursor ?? owner.Committed.Cursor,
-                owner.pending?.Pointer ?? owner.Committed.Pointer, owner.Events, owner.Polls);
+                owner.pending?.Pointer ?? owner.Committed.Pointer, owner.Events, owner.Polls, owner.Graph);
             return owner.pending;
         }
         public void Dispose()
         {
             owner.active = false;
+            owner.graph = null;
+            owner.reads = null;
+            owner.invalidated = null;
             owner.polls = null;
             owner.subscriptions = null;
             owner.edits = null;

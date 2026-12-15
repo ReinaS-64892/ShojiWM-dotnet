@@ -1,5 +1,5 @@
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     path::PathBuf,
     sync::{
         Arc, Mutex,
@@ -71,6 +71,10 @@ impl Drop for PendingAssembly {
 
 #[derive(Debug, Default)]
 struct RuntimeState {
+    // Notification and cache invalidation have different lifetimes. Sending a
+    // dirty ID does not mean the compositor has re-evaluated that window yet.
+    notify: BTreeSet<String>,
+    stale: BTreeSet<String>,
     scheduler: super::scheduler::Scheduler,
     has_workspace_config: bool,
     has_input_config: bool,
@@ -83,6 +87,11 @@ struct RuntimeState {
 }
 
 impl RuntimeState {
+    fn refreshed(&mut self, id: &str) {
+        self.notify.remove(id);
+        self.stale.remove(id);
+    }
+
     fn fail_host(&mut self, error: String) {
         self.failure = Some(format!("{error}; ShojiWM restart required"));
     }
@@ -178,6 +187,8 @@ impl DotNetDecorationEvaluator {
             }
             state.has_input_config = has_input_config;
             state.scheduler = Default::default();
+            state.notify.clear();
+            state.stale.clear();
             self.publish(&mut state, *updates);
             state.windows.clear();
             pending.completed.store(true, Ordering::Release);
@@ -237,8 +248,68 @@ impl DotNetDecorationEvaluator {
         Ok(())
     }
 
-    pub(crate) fn next_poll(&self) -> Result<Option<u64>, DecorationEvaluationError> {
-        Ok(self.lock()?.scheduler.delay())
+    pub(crate) fn finish_turn(
+        &self,
+        reply: &mut shojiwm_lib::runtime_api::RuntimeReply,
+        next_close: Option<u64>,
+    ) -> Result<(), DecorationEvaluationError> {
+        use shojiwm_lib::runtime_api::RuntimeReply;
+        let mut state = self.lock()?;
+        let (ids, dirty, delay) = match reply {
+            RuntimeReply::Evaluation(r) => (None, None, &mut r.next_poll_in_ms),
+            RuntimeReply::CachedEvaluation(r) => (None, None, &mut r.next_poll_in_ms),
+            RuntimeReply::Handler(r) => {
+                (Some(&mut r.dirty_window_ids), None, &mut r.next_poll_in_ms)
+            }
+            RuntimeReply::WindowMove(r) => (
+                Some(&mut r.dirty_window_ids),
+                Some(&mut r.dirty),
+                &mut r.next_poll_in_ms,
+            ),
+            RuntimeReply::WindowResize(r) => (
+                Some(&mut r.dirty_window_ids),
+                Some(&mut r.dirty),
+                &mut r.next_poll_in_ms,
+            ),
+            RuntimeReply::WindowStateRequest(r) => (
+                Some(&mut r.dirty_window_ids),
+                Some(&mut r.dirty),
+                &mut r.next_poll_in_ms,
+            ),
+            RuntimeReply::PointerHook(r) => (
+                Some(&mut r.dirty_window_ids),
+                Some(&mut r.dirty),
+                &mut r.next_poll_in_ms,
+            ),
+            RuntimeReply::KeyBinding(r) => (
+                Some(&mut r.dirty_window_ids),
+                Some(&mut r.dirty),
+                &mut r.next_poll_in_ms,
+            ),
+            RuntimeReply::SchedulerTick(r) => (
+                Some(&mut r.dirty_window_ids),
+                Some(&mut r.dirty),
+                &mut r.next_poll_in_ms,
+            ),
+            _ => return Ok(()),
+        };
+        if !state.notify.is_empty() {
+            if let Some(ids) = ids {
+                ids.extend(std::mem::take(&mut state.notify));
+                ids.sort();
+                ids.dedup();
+                if let Some(dirty) = dirty {
+                    *dirty = true;
+                }
+            }
+        }
+        *delay = if state.notify.is_empty() {
+            state.scheduler.delay().into_iter().chain(next_close).min()
+        } else {
+            // Evaluation results cannot carry invalidations for other windows.
+            Some(0)
+        };
+        Ok(())
     }
 
     pub(crate) fn tick(
@@ -391,6 +462,12 @@ impl DotNetDecorationEvaluator {
     }
 
     fn publish(&self, state: &mut RuntimeState, updates: ConfigUpdates) {
+        for id in updates.dirty_window_ids {
+            if state.windows.contains_key(&id) {
+                state.stale.insert(id.clone());
+                state.notify.insert(id);
+            }
+        }
         state.scheduler.apply(updates.polls);
         // The environment must be applied before any services or spawn actions.
         if let Some(env) = updates.env {
@@ -500,7 +577,9 @@ impl DotNetDecorationEvaluator {
             return Ok(());
         }
         state.scheduler.advance(now_ms);
-        let result = self.dispatch_hook(&mut state, event, true)?;
+        let mut result = self.dispatch_hook(&mut state, event, true)?;
+        result.dirty_window_ids = std::mem::take(&mut state.notify).into_iter().collect();
+        result.dirty = !result.dirty_window_ids.is_empty();
         self.runtime_host
             .send(HostMessage::PointerHookResult(result));
         Ok(())
@@ -610,6 +689,7 @@ impl DotNetDecorationEvaluator {
         };
         let response = self.use_host(&mut state, |host| host.evaluate(request))?;
         let result = self.evaluation_result(&mut state, true, response)?;
+        state.refreshed(&snapshot.id);
         state
             .windows
             .insert(snapshot.id.clone(), (snapshot.clone(), result.clone()));
@@ -660,6 +740,7 @@ impl DotNetDecorationEvaluator {
         };
         let response = self.use_host(&mut state, |host| host.evaluate_cached(request))?;
         let result = self.evaluation_result(&mut state, true, response)?;
+        state.refreshed(&snapshot.id);
         let previous = state
             .windows
             .insert(snapshot.id.clone(), (snapshot.clone(), result.clone()));
@@ -746,9 +827,10 @@ impl DecorationEvaluator for DotNetDecorationEvaluator {
                 "unknown cached window: {window_id}"
             ))
         })?;
+        let stale = state.stale.contains(window_id);
         drop(state);
-        if force_full {
-            return self.render_cached(&snapshot, now_ms, true);
+        if force_full || stale {
+            return self.render_cached(&snapshot, now_ms, force_full);
         }
         let mut cached: DecorationCachedEvaluationResult = result.into();
         cached.node = None;
@@ -773,6 +855,7 @@ impl DecorationEvaluator for DotNetDecorationEvaluator {
         let node = Self::decode_response_tree(response.node, false)?;
         self.publish_callback(&mut state, response.updates)?;
         if let Some(node) = &node {
+            state.refreshed(window_id);
             if let Some((_, cached)) = state.windows.get_mut(window_id) {
                 cached.node = node.clone();
             }
@@ -808,6 +891,7 @@ impl DecorationEvaluator for DotNetDecorationEvaluator {
 
     fn window_closed(&self, window_id: &str) -> Result<(), DecorationEvaluationError> {
         let mut state = self.lock()?;
+        state.refreshed(window_id);
         state.windows.remove(window_id);
         let response =
             self.use_host(&mut state, |host| host.window_closed(window_id.to_owned()))?;

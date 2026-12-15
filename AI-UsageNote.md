@@ -14,7 +14,7 @@
 初回起動の `preload()` は同期処理です。managed configuration の初期化・検証・切り替えも
 反映時点の同期処理ですが、reload の C# コンパイルは compositor thread で実行しません。
 
-## Native transport ABI v18
+## Native transport ABI v19
 
 Rust ↔ .NET の実行時通信は、操作別 `SWM*` unmanaged export に移行しました。
 JSON invoke、requestId、ExternalRuntimeRequest/Response は廃止しています。
@@ -119,7 +119,7 @@ native response allocation が一回であることは回帰テストでも検�
 | window.composition | 一部（WindowBorder、Box、Label、Button、Image、ClientWindow） | AppIcon、ManagedWindow、ShaderEffect、FontWeight、動的な子要素 |
 | window.decoration / event | 一部（装飾方針、評価、プレビュー、クリック、open、initial configure、first commit、focus、start close、close） | アニメーション描画、実セッションでの装飾切り替え |
 | window の操作と要求 | 一部（移動・リサイズ通知、最大化・最小化・全画面・activate 要求への応答、close、focus などの発行） | 重なり順、リアクティブ更新 |
-| signals / scheduler / runtime | 一部（ウィンドウ単位のキャッシュ、差分ノードの送信、終了期限と汎用タイマーの SchedulerTick、次回実行時刻） | 依存関係、再評価の抑制 |
+| signals / scheduler / runtime | 一部（ウィンドウ単位の依存追跡・状態、差分ノードの送信、SchedulerTick、次回実行時刻） | ノード単位の依存追跡、派生値のキャッシュ、effect、再評価の抑制 |
 | animation / effect | 未対応 | 座標・サイズ・変形、補間、シェーダー、背景・ウィンドウ効果 |
 | layer / popup | 未対応 | レイヤーの生成・変更・破棄と作成済み効果の評価、ポップアップ効果 |
 | debug | 一部（DebugConfig の enable / commit 時反映） | 動的変更、設定解除 |
@@ -383,3 +383,30 @@ config.Scheduler.CreatePoll(500, poll =>
 `managed_window_only` を返し、ツリーの再構築を省きます。強制再評価、初回評価、
 置換対象の ID が対応しない場合は全体を返します。C# から Rust への転送は引き続き
 ツリー全体が対象です。
+
+### シグナルとウィンドウごとの状態
+
+ABI v19 から `config.Signals` を利用できます。例えば `IWindowConfig` に次のメンバーを追加し、
+`RenderWindow` 内で `new Label { Text = title.Value }` をツリーに含めます。
+
+```csharp
+private IReadOnlySignal<string> title = null!;
+
+public void Configure(IConfigBuilder config)
+{
+    var count = config.Signals.Create(0);
+    title = config.Signals.Computed(() => $"Count {count.Value}");
+    config.Scheduler.CreatePoll(1000, _ => count.Update(n => n + 1),
+        invalidateRuntime: false);
+}
+```
+
+本描画中に `Value` を読んだウィンドウを記録し、値が変わるとその ID を compositor に通知します。
+条件分岐で読まなくなったシグナルは次の本描画時に依存から外れます。追跡せずに値を得るには
+`Peek()` を使います。`Computed` は読み取りごとに計算し、元のシグナルへの依存を追跡します。
+書き込み可能なシグナルの `Changed` には `+=` と `-=` で購読・解除できます。
+同じ値の判定は `EqualityComparer<T>.Default` を使います。
+
+`config.Signals.WindowState(window, "count", () => 0)` は同じウィンドウとキーに対し
+同じシグナルを返し、Close で破棄します。設定世代全体で使うシグナルは Configure 中に作成し、
+書き込みや購読変更はランタイムのコールバック内で行ってください。

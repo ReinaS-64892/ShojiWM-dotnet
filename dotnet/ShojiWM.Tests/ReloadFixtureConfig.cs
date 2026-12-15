@@ -42,6 +42,7 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
         if (failure == "constructor") throw new InvalidOperationException("fixture constructor failure");
     }
 
+    private IReadOnlySignal<string>? counterLabel;
     private WaylandWindow? lastWindow;
     private IProcesses? processes;
 
@@ -184,10 +185,14 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
                 Trace("key");
                 lastWindow?.Focus();
             });
+            var count = config.Signals.Create(0);
+            counterLabel = config.Signals.Computed(() => $"count={count.Value}");
             config.Key.Bind("tap", "Super", () => {
+                count.Update(value => value + 1);
                 IPoll? other = null;
                 config.Scheduler.CreatePoll(10.8, poll => {
                     Trace("poll");
+                    count.Value = 2;
                     other!.Cancel();
                     lastWindow?.Focus();
                     config.Env.Set("CLOCK", poll.NowMs.ToString(System.Globalization.CultureInfo.InvariantCulture));
@@ -254,6 +259,10 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
             ] };
         if (!context.IsPreview) lastWindow = window;
         var label = text == "environment" ? $"displays:{context.Displays.Count};inputs:{context.Inputs.Count}" : text;
+        if (counterLabel is not null) {
+            if (window.Id == "5") label = counterLabel.Value;
+            else _ = counterLabel.Peek();
+        }
         if (window.Title == "patch-label") label = "差分";
         return new WindowBorder { Children = [new Label { Text = label }, new ClientWindow(), new Button { OnClick = () => {
             Trace("handler");

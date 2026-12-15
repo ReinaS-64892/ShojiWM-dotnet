@@ -142,6 +142,84 @@ Test("handler IDs cannot invoke another window's delegate", () =>
     Check(response.Invoked == false && response.Actions.Count == 0);
 });
 
+Test("closed window state is released even if the listener or native result fails", () =>
+{
+    var config = new WindowStateConfig();
+    using var session = new RuntimeSession(config);
+    session.LifecycleEnable(new("initial"));
+    session.Evaluate(Evaluate());
+    session.Evaluate(Evaluate());
+    Check(config.Created == 1);
+    var close = new WindowClosedRequest(snapshot.Id);
+    Check(Failure(() => session.WindowClosed(close)).Contains("listener failure"));
+    session.Evaluate(Evaluate());
+    Check(config.Created == 2);
+    config.Fail = false;
+    Check(Failure(() => session.Publish<WindowClosedRequest, bool>(null, close, static (s, r) => {
+        s.WindowClosed(r);
+        throw new InvalidOperationException("encoding failure");
+    })).Contains("encoding failure"));
+    session.Evaluate(Evaluate());
+    Check(config.Created == 3);
+});
+
+Test("signals track conditional reads, local state, subscriptions and rollback", () =>
+{
+    var updates = new RuntimeUpdates();
+    var window = new WaylandWindow(snapshot, _ => { });
+    ISignal<int> source;
+    ISignal<int> local;
+    IReadOnlySignal<int> derived;
+    var notifications = 0;
+    void Changed() => notifications++;
+    using (var call = updates.Begin()) {
+        source = updates.Create(1);
+        source.Changed += Changed;
+        local = updates.WindowState(window, "counter", () => 2);
+        derived = updates.Computed(() => source.Value + local.Value);
+        updates.BeginRender();
+        Check(derived.Value == 3);
+        updates.EndRender("1");
+        updates.BeginRender();
+        Check(derived.Peek() == 3);
+        updates.EndRender("2");
+        call.Complete();
+    }
+    using (var call = updates.Begin()) {
+        source.Value = 1;
+        Check(notifications == 0 && call.Complete() is null);
+    }
+    using (updates.Begin()) {
+        source.Changed -= Changed;
+        source.Value = 5;
+        updates.BeginRender();
+        updates.EndRender("1");
+    }
+    using (var call = updates.Begin()) {
+        Check(derived.Value == 3);
+        source.Update(value => value + 1);
+        source.Changed -= Changed;
+        source.Value = 4;
+        Check(notifications == 1 && derived.Value == 6);
+        Check(call.Complete()!.DirtyWindowIds.SequenceEqual(["1"]));
+    }
+    using (var call = updates.Begin()) {
+        updates.BeginRender();
+        Check(ReferenceEquals(local, updates.WindowState(window, "counter", () => 99)));
+        Check(local.Value == 2);
+        updates.EndRender("1");
+        source.Value = 8;
+        Check(call.Complete() is null);
+    }
+    using (var call = updates.Begin()) {
+        updates.ForgetWindow("1");
+        Check(updates.WindowState(window, "counter", () => 9).Value == 9);
+        local.Value = 7;
+        Check(call.Complete() is null);
+    }
+    Check(Failure(() => source.Value = 9).Contains("active configuration"));
+});
+
 Test("cursor and pointer settings survive aborted callbacks", () =>
 {
     var updates = new RuntimeUpdates();
@@ -354,6 +432,23 @@ sealed class LifecycleConfig : IWindowConfig
         Disables++;
     }
     public CompositionNode RenderWindow(WaylandWindow window, RenderContext context) => new ClientWindow();
+}
+
+sealed class WindowStateConfig : IWindowConfig
+{
+    public int Created { get; private set; }
+    public bool Fail { get; set; } = true;
+    private ISignals signals = null!;
+    public void Configure(IConfigBuilder config) => signals = config.Signals;
+    public CompositionNode RenderWindow(WaylandWindow window, RenderContext context)
+    {
+        var state = signals.WindowState(window, "value", () => ++Created);
+        return new Label { Text = state.Value.ToString() };
+    }
+    public void OnWindowClosed(string windowId)
+    {
+        if (Fail) throw new InvalidOperationException("listener failure");
+    }
 }
 
 sealed class HandlerConfig : IWindowConfig

@@ -6,6 +6,7 @@ internal sealed class ConfigurationBuilder : IConfigBuilder, IKeyBindings
 {
     private readonly SortedDictionary<string, (RuntimeKeyBindingEntry Entry, Action Handler)> bindings = new(StringComparer.Ordinal);
     private bool registering = true;
+    public ISignals Signals => Updates;
     public IScheduler Scheduler => Updates;
     public IKeyBindings Key => this;
     internal RuntimeUpdates Updates { get; } = new();
@@ -55,5 +56,5 @@ internal sealed class ConfigurationBuilder : IConfigBuilder, IKeyBindings
         return true;
     }
 
-    public void Clear() { bindings.Clear(); Workspaces.Clear(); Inputs.Clear(); Outputs.Clear(); Updates.ClearEvents(); Updates.ClearPolls(); }
+    public void Clear() { bindings.Clear(); Workspaces.Clear(); Inputs.Clear(); Outputs.Clear(); Updates.ClearEvents(); Updates.ClearPolls(); Updates.ClearSignals(); }
 }

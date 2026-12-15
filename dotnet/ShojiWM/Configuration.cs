@@ -3,6 +3,7 @@ namespace ShojiWM;
 /// Registrations are scoped to one configuration generation.
 public interface IConfigBuilder
 {
+    ISignals Signals { get; }
     IScheduler Scheduler { get; }
     IKeyBindings Key { get; }
     IOutputs Output { get; }

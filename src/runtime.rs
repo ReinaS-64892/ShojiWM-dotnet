@@ -540,27 +540,8 @@ impl ConfigRuntime for DotNetRuntime {
             }
         }
         if self.enabled {
-            let next = self
-                .evaluator()?
-                .next_poll()?
-                .into_iter()
-                .chain(self.next_close_poll(now))
-                .min();
-            let delay = match &mut reply {
-                RuntimeReply::Evaluation(r) => Some(&mut r.next_poll_in_ms),
-                RuntimeReply::CachedEvaluation(r) => Some(&mut r.next_poll_in_ms),
-                RuntimeReply::Handler(r) => Some(&mut r.next_poll_in_ms),
-                RuntimeReply::WindowMove(r) => Some(&mut r.next_poll_in_ms),
-                RuntimeReply::WindowResize(r) => Some(&mut r.next_poll_in_ms),
-                RuntimeReply::WindowStateRequest(r) => Some(&mut r.next_poll_in_ms),
-                RuntimeReply::PointerHook(r) => Some(&mut r.next_poll_in_ms),
-                RuntimeReply::KeyBinding(r) => Some(&mut r.next_poll_in_ms),
-                RuntimeReply::SchedulerTick(r) => Some(&mut r.next_poll_in_ms),
-                _ => None,
-            };
-            if let Some(delay) = delay {
-                *delay = next;
-            }
+            self.evaluator()?
+                .finish_turn(&mut reply, self.next_close_poll(now))?;
         }
         Ok(reply)
     }

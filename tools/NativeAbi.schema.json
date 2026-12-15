@@ -1087,6 +1087,11 @@
           "name": "Polls",
           "rust": "polls",
           "type": "List<WirePoll>"
+        },
+        {
+          "name": "DirtyWindowIds",
+          "rust": "dirty_window_ids",
+          "type": "List<string>"
         }
       ]
     },

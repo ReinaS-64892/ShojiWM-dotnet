@@ -33,6 +33,8 @@ public sealed partial class RuntimeSession : IDisposable
         try { return renderAndEncode(this, request); }
         catch {
             registrations.Updates.Committed = checkpoint;
+            // Close is a notification about a window that is already gone.
+            if (request is WindowClosedRequest closed) registrations.Updates.ReleaseClosedWindow(closed.WindowId);
             if (windowId is null) throw;
             if (previous is null) windows.Remove(windowId);
             else windows[windowId] = previous;
@@ -192,6 +194,7 @@ public sealed partial class RuntimeSession : IDisposable
         var current = RequireConfig();
         var context = new RenderContext(request.NowMs, preview, request.Displays, request.Inputs);
         var window = preview ? new WaylandWindow(snapshot, _ => { }) : ObserveWindow(snapshot, commit: true);
+        if (!preview) registrations.Updates.BeginRender();
         var composition = current.RenderWindow(window, context) ?? throw new InvalidOperationException("config returned no composition");
         var handlers = new Dictionary<string, (string Id, Action Callback)>();
         windows.TryGetValue(snapshot.Id, out var previous);
@@ -201,7 +204,10 @@ public sealed partial class RuntimeSession : IDisposable
             handlers.Add(key, (id, callback));
             return id;
         });
-        if (!preview) windows[snapshot.Id] = windows[snapshot.Id] with { Handlers = handlers };
+        if (!preview) {
+            registrations.Updates.EndRender(snapshot.Id);
+            windows[snapshot.Id] = windows[snapshot.Id] with { Handlers = handlers };
+        }
         return tree;
     }
     private void Disable(string reason)

@@ -275,6 +275,7 @@ impl SchedulerTickSnapshot {
 }
 
 pub struct WireUpdates {
+    pub dirty_window_ids: Vec<String>,
     pub polls: Vec<WirePoll>,
     pub events: Option<shojiwm_lib::ssd::RuntimeEventConfigUpdate>,
     pub pointer: Option<shojiwm_lib::runtime_pointer::RuntimePointerConfigUpdate>,
@@ -288,6 +289,7 @@ pub struct WireUpdates {
 
 #[derive(Debug, Default)]
 pub struct ConfigUpdates {
+    pub dirty_window_ids: Vec<String>,
     pub polls: Vec<WirePoll>,
     pub cursor: Option<shojiwm_lib::cursor::RuntimeCursorConfigUpdate>,
     pub delta: RuntimeConfigDelta,
@@ -300,6 +302,7 @@ impl ConfigUpdates {
             return Ok(None);
         };
         Ok(Some(Box::new(Self {
+            dirty_window_ids: updates.dirty_window_ids,
             polls: updates.polls,
             env: updates.env,
             cursor: updates.cursor,

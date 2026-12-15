@@ -371,8 +371,24 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
     assert!(
         matches!(&actions[0].launch, RuntimeProcessLaunch::Command { command } if command == &["terminal", "two words"])
     );
+    let mut subscriber = window.clone();
+    subscriber.id = "5".into();
+    assert_eq!(
+        label(&evaluate(runtime.as_mut(), &subscriber)),
+        Some("count=0")
+    );
+    let cached_signal = RuntimeRequest::Decoration(DecorationRequest::EvaluateCached {
+        window_id: "5",
+        window: None,
+        force_full: false,
+    });
     assert!(matches!(runtime.request(2000.25, key("tap")).unwrap(),
-        RuntimeReply::KeyBinding(reply) if reply.invoked && reply.next_poll_in_ms == Some(10)));
+        RuntimeReply::KeyBinding(reply) if reply.invoked && reply.dirty && reply.dirty_window_ids == ["5"] && reply.next_poll_in_ms == Some(10)));
+    assert!(matches!(runtime.request(2001., cached_signal).unwrap(),
+        RuntimeReply::CachedEvaluation(reply) if reply.node_patches.len() == 1 &&
+        label(reply.node_patches[0].replacement_node().unwrap()) == Some("count=1")));
+    assert!(matches!(runtime.request(2002., cached_signal).unwrap(),
+        RuntimeReply::CachedEvaluation(reply) if reply.node_patches.is_empty() && reply.managed_window_only));
     assert!(
         matches!(runtime.request(2007.75, RuntimeRequest::SchedulerTick).unwrap(),
         RuntimeReply::SchedulerTick(tick) if !tick.dirty && tick.next_poll_in_ms == Some(3))
@@ -381,12 +397,24 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
         RuntimeReply::KeyBinding(reply) if reply.next_poll_in_ms == Some(3)));
     assert!(
         matches!(runtime.request(2010.25, RuntimeRequest::SchedulerTick).unwrap(),
-        RuntimeReply::SchedulerTick(tick) if tick.dirty && tick.runtime_dirty && tick.next_poll_in_ms == Some(50)
+        RuntimeReply::SchedulerTick(tick) if tick.dirty && tick.runtime_dirty && tick.dirty_window_ids == ["5"] && tick.next_poll_in_ms == Some(50)
         && tick.actions.len() == 1 && tick.actions[0].action == WaylandWindowAction::Focus)
     );
     assert!(
         matches!(host.pop(), Some(HostMessage::Env(env)) if env.operations[0].value.as_deref() == Some("2010.25"))
     );
+    assert!(matches!(runtime.request(2011., cached_signal).unwrap(),
+        RuntimeReply::CachedEvaluation(reply) if label(reply.node_patches[0].replacement_node().unwrap()) == Some("count=2")));
+    runtime
+        .request(
+            2012.,
+            RuntimeRequest::Decoration(DecorationRequest::Closed { window_id: "5" }),
+        )
+        .unwrap();
+    assert!(
+        matches!(host.pop(), Some(HostMessage::Env(env)) if env.operations[0].value.as_deref() == Some("5"))
+    );
+    evaluate(runtime.as_mut(), &window);
     for failure in [
         "constructor",
         "enable",
