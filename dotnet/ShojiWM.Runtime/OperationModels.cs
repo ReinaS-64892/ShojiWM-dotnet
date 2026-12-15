@@ -27,6 +27,7 @@ public sealed record KeyBindingResult(bool Invoked, IReadOnlyList<RuntimeWindowA
 }
 internal sealed record ConfigurationSnapshot(RuntimeKeyBindingConfigUpdate KeyBindings,
     IReadOnlyList<WireProcessEntry> Entries, WireUpdates? Updates);
+internal sealed record StartCloseRequest(string WindowId);
 public sealed record WindowClosedRequest(string WindowId);
 public sealed record PrepareAssemblyRequest(string ConfigPath);
 public sealed record LifecycleEnableRequest(string Reason);
@@ -39,6 +40,7 @@ public sealed record EvaluationResult(WireDecorationNode Node, IReadOnlyList<Run
 public sealed record HandlerInvocationResult(bool Invoked, WireDecorationNode? Node, IReadOnlyList<RuntimeWindowAction> Actions)
 {
     internal WireUpdates? Updates { get; init; }
+    internal ulong CloseDurationMs { get; init; }
 }
 public sealed record LifecycleEnableResult(IReadOnlyList<RuntimeWindowAction> Actions, RuntimeDebugConfigUpdate? DebugConfig);
 public sealed record AssemblyCommitResult(RuntimeDebugConfigUpdate? DebugConfig);

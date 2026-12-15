@@ -2,9 +2,9 @@ using ShojiWM.Wire;
 
 namespace ShojiWM.Runtime;
 
-internal sealed partial class RuntimeUpdates : IPointerEvents
+internal sealed partial class RuntimeUpdates : ICompositorEvents
 {
-    internal sealed record Listeners
+    internal sealed partial record Listeners
     {
         internal Action<PointerMoveEventSnapshot>? Move { get; init; }
         internal Func<PointerMoveEventSnapshot, ValueTask>? MoveAsync { get; init; }
@@ -18,7 +18,10 @@ internal sealed partial class RuntimeUpdates : IPointerEvents
         get => subscriptions ?? Committed.Events;
         private set {
             CheckActive();
+            var previous = Events;
             subscriptions = value;
+            if (previous.Move == value.Move && previous.MoveAsync == value.MoveAsync &&
+                previous.Swipe == value.Swipe && previous.SwipeAsync == value.SwipeAsync) return;
             (pending ??= new()).Events = new() {
                 PointerMove = value.Move is not null,
                 PointerMoveAsync = value.MoveAsync is not null,

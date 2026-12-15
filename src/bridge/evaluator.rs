@@ -527,7 +527,7 @@ impl DotNetDecorationEvaluator {
             context: Self::context(&state, now_ms),
         };
         let response = self.use_host(&mut state, |host| host.evaluate_preview(request))?;
-        let result = self.evaluation_result(false, response)?;
+        let result = self.evaluation_result(true, response)?;
         Ok(result)
     }
     fn render_candidate_preview(
@@ -669,11 +669,33 @@ impl DecorationEvaluator for DotNetDecorationEvaluator {
         })
     }
 
+    fn start_close(
+        &self,
+        window_id: &str,
+        _now_ms: u64,
+    ) -> Result<DecorationHandlerInvocation, DecorationEvaluationError> {
+        let mut state = self.lock()?;
+        let response = self.use_host(&mut state, |host| host.start_close(window_id.to_owned()))?;
+        self.publish_callback(response.updates)?;
+        Ok(DecorationHandlerInvocation {
+            invoked: response.invoked,
+            close_animation_duration_ms: Some(response.close_duration_ms),
+            dirty_window_ids: if response.invoked {
+                vec![window_id.to_owned()]
+            } else {
+                Vec::new()
+            },
+            actions: response.actions,
+            ..Default::default()
+        })
+    }
+
     fn window_closed(&self, window_id: &str) -> Result<(), DecorationEvaluationError> {
         let mut state = self.lock()?;
         state.windows.remove(window_id);
-        self.use_host(&mut state, |host| host.window_closed(window_id.to_owned()))?;
-        Ok(())
+        let response =
+            self.use_host(&mut state, |host| host.window_closed(window_id.to_owned()))?;
+        self.publish_callback(response.updates)
     }
 }
 

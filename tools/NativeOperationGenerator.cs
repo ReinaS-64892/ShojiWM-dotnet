@@ -29,6 +29,7 @@ internal static class NativeOperationGenerator
         new("RuntimeWindowActionSlice", "Actions", "WriteRuntimeWindowActionSlice(v.Actions, w, 0)"),
         new("byte", "Invoked", "(byte)(v.Invoked ? 1 : 0)"),
         Updates,
+        new("ulong", "CloseDurationMs", "v.CloseDurationMs"),
     ]);
     private static readonly Result Enable = new("LifecycleEnable", "EnableResult", "LifecycleEnableResult", [
         new("RuntimeWindowActionSlice", "Actions", "WriteRuntimeWindowActionSlice(v.Actions, w, 0)"),
@@ -77,7 +78,8 @@ internal static class NativeOperationGenerator
             new("byte", "Invoked", "(byte)(v.Invoked ? 1 : 0)"),
             Updates,
         ])),
-        new("WindowClosed", StringInput("WindowClosed"), null),
+        new("StartClose", StringInput("StartClose"), Handler),
+        new("WindowClosed", StringInput("WindowClosed"), Handler),
         new("PrepareAssembly", StringInput("PrepareAssembly"), null),
         new("LifecycleEnable", StringInput("LifecycleEnable"), Enable),
         new("LifecycleDisable", StringInput("LifecycleDisable"), null),
@@ -140,10 +142,11 @@ internal static class NativeOperationGenerator
                 entry.AppendLine($"            failureStatus = NativeFailureStatus.InvalidArgument;\n            var request = AbiConvert.Read{request.Name}(input);");
             entry.AppendLine("            failureStatus = NativeFailureStatus.SemanticError;");
             string call = $"current.{operation.Name}({(operation.Input is null ? "" : "request")})";
-            if (operation.Name is "Evaluate" or "EvaluateCached" or "InvokeHandler" or "InvokeKeyBinding" or "PointerMove" or "GestureSwipe" or "WorkspaceActivate" or "DeviceState")
+            if (operation.Name is "StartClose" or "WindowClosed" or "EvaluatePreview" or "Evaluate" or "EvaluateCached" or "InvokeHandler" or "InvokeKeyBinding" or "PointerMove" or "GestureSwipe" or "WorkspaceActivate" or "DeviceState")
             {
                 string id = operation.Name switch {
-                    "Evaluate" => "request.Snapshot.Id",
+                    "WindowClosed" => "null",
+                    "Evaluate" or "EvaluatePreview" => "request.Snapshot.Id",
                     "InvokeKeyBinding" or "PointerMove" or "GestureSwipe" or "WorkspaceActivate" or "DeviceState" => "null",
                     _ => "request.WindowId",
                 };

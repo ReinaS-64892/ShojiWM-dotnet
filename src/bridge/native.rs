@@ -105,6 +105,7 @@ pub struct InvokeHandlerResult {
     pub actions: Slice<AbiRuntimeWindowAction>,
     pub invoked: u8,
     pub updates: *const AbiWireUpdates,
+    pub close_duration_ms: u64,
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -189,6 +190,7 @@ pub struct EvaluationResponse {
 }
 #[derive(Debug)]
 pub struct HandlerResponse {
+    pub close_duration_ms: u64,
     pub node: Option<WireDecorationNode>,
     pub actions: Vec<RuntimeWindowAction>,
     pub invoked: bool,
@@ -316,6 +318,7 @@ impl DecodePayload for InvokeHandlerResult {
     type Owned = HandlerResponse;
     fn decode(self, r: &mut Reader) -> Result<Self::Owned, String> {
         Ok(HandlerResponse {
+            close_duration_ms: self.close_duration_ms,
             node: r.optional(self.node, decode_WireDecorationNode, 0)?,
             actions: r.array(self.actions, decode_RuntimeWindowAction, 0)?,
             updates: ConfigUpdates::read(r, self.updates)?,
@@ -731,7 +734,7 @@ mod tests {
         assert_eq!(size_of::<EvaluateResult>(), 32);
         assert_eq!(offset_of!(EvaluateResult, updates), 24);
         assert_eq!(offset_of!(EvaluateResult, actions), 8);
-        assert_eq!(size_of::<InvokeHandlerResult>(), 40);
+        assert_eq!(size_of::<InvokeHandlerResult>(), 48);
         assert_eq!(offset_of!(InvokeHandlerResult, updates), 32);
         assert_eq!(offset_of!(InvokeHandlerResult, invoked), 24);
         assert_eq!(size_of::<SwmReadConfigurationResult>(), 40);
@@ -838,6 +841,7 @@ mod tests {
         let root = ptr.cast::<InvokeHandlerResult>();
         unsafe {
             root.write(InvokeHandlerResult {
+                close_duration_ms: 0,
                 updates: std::ptr::null(),
                 node: std::ptr::null(),
                 actions: Slice {

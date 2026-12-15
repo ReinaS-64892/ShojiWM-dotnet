@@ -23,7 +23,7 @@ internal sealed class ConfigurationBuilder : IConfigBuilder, IKeyBindings
         Workspaces = new(Updates);
     }
     public ICursor Cursor => Updates;
-    public IPointerEvents Events => Updates;
+    public ICompositorEvents Events => Updates;
     public IPointer Pointer => Updates;
     public IRuntimeEnvironment Env => Updates;
     public IProcesses Process => Registry;

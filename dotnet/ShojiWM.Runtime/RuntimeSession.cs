@@ -4,11 +4,12 @@ namespace ShojiWM.Runtime;
 
 /// Owns managed callbacks and cached snapshots. Each operation enters its own
 /// method; neither semantic nor transport operation dispatch happens here.
-public sealed class RuntimeSession : IDisposable
+public sealed partial class RuntimeSession : IDisposable
 {
     private IWindowConfig? config;
     public RuntimeSession(IWindowConfig config) => this.config = config;
-    private sealed record WindowEntry(WaylandWindowSnapshot Snapshot, Dictionary<string, (string Id, Action Callback)> Handlers);
+    private sealed record WindowEntry(WaylandWindowSnapshot Snapshot, Dictionary<string, (string Id, Action Callback)> Handlers,
+        bool InitialConfigured = false, bool Committed = false, bool Closing = false, ulong DurationMs = 0);
     private readonly Dictionary<string, WindowEntry> windows = [];
     private readonly List<RuntimeWindowAction> actions = [];
     private ulong nextHandlerId;
@@ -50,8 +51,12 @@ public sealed class RuntimeSession : IDisposable
     {
         using var changes = registrations.Updates.Begin();
         actions.Clear();
-        try { return new(Render(ValidateSnapshot(request.Snapshot, request.WindowId), request.Context, true), [.. actions]); }
-        finally { actions.Clear(); }
+        try {
+            var snapshot = ValidateSnapshot(request.Snapshot, request.WindowId);
+            ObserveWindow(snapshot, initial: true);
+            var tree = Render(snapshot, request.Context, true);
+            return new(tree, actions.Where(a => a.WindowId == snapshot.Id).ToArray()) { Updates = changes.Complete() };
+        } finally { actions.Clear(); }
     }
     public EvaluationResult EvaluateCandidatePreview(EvaluateCandidatePreviewRequest request)
     {
@@ -149,12 +154,6 @@ public sealed class RuntimeSession : IDisposable
         } finally { actions.Clear(); }
     }
 
-    public void WindowClosed(WindowClosedRequest request)
-    {
-        actions.Clear();
-        try { var current = RequireConfig(); if (windows.Remove(request.WindowId)) current.OnWindowClosed(request.WindowId); }
-        finally { actions.Clear(); }
-    }
     public LifecycleEnableResult LifecycleEnable(LifecycleEnableRequest request)
     {
         actions.Clear();
@@ -192,7 +191,7 @@ public sealed class RuntimeSession : IDisposable
     {
         var current = RequireConfig();
         var context = new RenderContext(request.NowMs, preview, request.Displays, request.Inputs);
-        var window = new WaylandWindow(snapshot, action => { if (!preview) actions.Add(action); });
+        var window = preview ? new WaylandWindow(snapshot, _ => { }) : ObserveWindow(snapshot, commit: true);
         var composition = current.RenderWindow(window, context) ?? throw new InvalidOperationException("config returned no composition");
         var handlers = new Dictionary<string, (string Id, Action Callback)>();
         windows.TryGetValue(snapshot.Id, out var previous);
@@ -202,7 +201,7 @@ public sealed class RuntimeSession : IDisposable
             handlers.Add(key, (id, callback));
             return id;
         });
-        if (!preview) windows[snapshot.Id] = new(snapshot, handlers);
+        if (!preview) windows[snapshot.Id] = windows[snapshot.Id] with { Handlers = handlers };
         return tree;
     }
     private void Disable(string reason)

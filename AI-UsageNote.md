@@ -14,7 +14,7 @@
 初回起動の `preload()` は同期処理です。managed configuration の初期化・検証・切り替えも
 反映時点の同期処理ですが、reload の C# コンパイルは compositor thread で実行しません。
 
-## Native transport ABI v14
+## Native transport ABI v15
 
 Rust ↔ .NET の実行時通信は、操作別 `SWM*` unmanaged export に移行しました。
 JSON invoke、requestId、ExternalRuntimeRequest/Response は廃止しています。
@@ -117,7 +117,7 @@ native response allocation が一回であることは回帰テストでも検�
 | output | 対応（拡張・ミラー・無効化、設定と変更通知） | 実機でのモード変更確認 |
 | cursor / pointer | 一部（テーマ、サイズ、再読込、修飾キー、移動・スワイプの同期・非同期購読、解除） | 変更ノード・次回実行時刻の通知、実機検証 |
 | window.composition | 一部（WindowBorder、Box、Label、Button、Image、ClientWindow） | AppIcon、ManagedWindow、ShaderEffect、FontWeight、動的な子要素 |
-| window.decoration / event | 一部（評価、プレビュー、クリック、終了通知） | 装飾方針、open、initial configure、first commit、focus、start close |
+| window.decoration / event | 一部（評価、プレビュー、クリック、open、initial configure、first commit、focus、start close、close） | 装飾方針、アニメーション描画 |
 | window の操作と要求 | 一部（close、focus、最大化・最小化・全画面などの発行） | move、resize、最大化・最小化・全画面・activate 要求への応答、重なり順 |
 | signals / scheduler / runtime | 一部（ウィンドウ単位のキャッシュ） | 依存関係、差分更新、再描画抑制、SchedulerTick と次回実行時刻 |
 | animation / effect | 未対応 | 座標・サイズ・変形、補間、シェーダー、背景・ウィンドウ効果 |
@@ -166,7 +166,7 @@ Service は終了時に再起動し、設定が変わらない reload では維�
 `with { WorkingDirectory = "work", Environment = new Dictionary<string, string> { ["LANG"] = "ja_JP.UTF-8" } }`
 で個別設定できます。相対パスの基準は元の csproj または DLL があるディレクトリです。
 `Spawn` は設定初期化、ライブ描画、キーやボタンのコールバックから呼び出せます。
-プレビュー中の要求は破棄し、reload 候補の初期化で発生した要求は commit まで保留します。
+reload 候補の検証用プレビュー中の要求は破棄し、reload 候補の初期化で発生した要求は commit まで保留します。
 ABI v8 で設定・描画・キー・ボタンの結果にプロセス情報を追加したため、Rust と .NET の両方を再ビルドしてください。
 
 ## 共通環境変数
@@ -178,7 +178,7 @@ ABI v8 で設定・描画・キー・ボタンの結果にプロセス情報を�
 
 ABI v9 ではプロセス起動と環境変数の変更を同じ応答に格納します。
 `Get` は処理中の値も参照しますが、実際の変更は成功時に `RuntimeHost` を通じて
-プロセス設定より先に適用します。プレビューや破棄された候補からは公開しません。
+プロセス設定より先に適用します。reload 候補の検証用プレビューや破棄された候補からは公開しません。
 reload 後も以前の世代が設定した値は明示的に変更・削除するまで引き継ぎます。
 
 ## Workspace
@@ -298,3 +298,27 @@ config.Events.GestureSwipeAsync += async swipe =>
 スワイプ終了・キャンセルを後続の移動では上書きしません。同期処理と競合すると
 非同期の入力は破棄される場合があります。設定の反映と終了は実行中のコールバックを
 待つため、必ず完了する処理にしてください。世代切り替え時に旧購読を破棄します。
+
+### ウィンドウのライフサイクル
+
+ABI v15 から `config.Events` でウィンドウの通知を購読できます。
+
+```csharp
+config.Events.Open += window => Console.WriteLine(window.Id);
+config.Events.InitialConfigure += window => Console.WriteLine(window.Rect);
+config.Events.Focus += (window, focused) => Console.WriteLine(focused);
+config.Events.FirstCommit += window => Console.WriteLine(window.Title);
+config.Events.StartClose += window => window.SetCloseAnimationDuration(150);
+config.Events.Close += window => Console.WriteLine(window.Id);
+```
+
+初期サイズの評価では初回に Open、InitialConfigure、Focus の順で通知し、
+最初の本描画で FirstCommit を通知します。初期サイズの評価がなければ
+Open、Focus、FirstCommit の順です。以降の Focus は状態が変わった場合に限ります。
+通常の初期サイズ評価では設定変更を反映します。クリック処理は本描画で登録します。
+reload 候補の検証用プレビューでは通知と設定変更の公開を行いません。
+
+StartClose の猶予時間はミリ秒単位です。既定は 0 で直ちに `FinalizeClose` を返します。
+正の値なら SchedulerTick で期限を監視し、期限到達時に一度だけ返します。
+猶予時間のみを設定しても見た目は変化しません。Close で状態を破棄し、
+既存の `IWindowConfig.OnWindowClosed` も呼び出します。

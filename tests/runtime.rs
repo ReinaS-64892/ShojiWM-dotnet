@@ -264,6 +264,7 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
         icon: None,
         interaction: Default::default(),
     };
+    exercise_window_lifecycle(runtime.as_mut(), &host, &window, &traces);
     let tree = evaluate(runtime.as_mut(), &window);
     assert_eq!(label(&tree), Some("initial"));
     let old_handler = handler(&tree).unwrap().to_string();
@@ -307,16 +308,6 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
         RuntimeReply::KeyBinding(reply) if !reply.invoked && reply.actions.is_empty()));
     assert!(matches!(runtime.request(0.0, key("操作")).unwrap(),
         RuntimeReply::KeyBinding(reply) if reply.invoked && reply.actions.len() == 1 && reply.actions[0].action == WaylandWindowAction::Focus));
-    assert!(matches!(
-        runtime
-            .request(
-                0.0,
-                RuntimeRequest::Decoration(DecorationRequest::StartClose { window_id: "1" })
-            )
-            .unwrap(),
-        RuntimeReply::Unhandled
-    ));
-
     assert!(matches!(runtime.request(0.0, key("wheel")).unwrap(),
         RuntimeReply::KeyBinding(reply) if reply.invoked));
     assert!(
@@ -973,4 +964,101 @@ fn exercise_pointer_hooks(runtime: &mut dyn ConfigRuntime, host: &RuntimeHost, t
     assert!(
         matches!(next(), HostMessage::PointerHookResult(result) if result.invoked && result.actions[0].action == WaylandWindowAction::Close)
     );
+}
+
+fn exercise_window_lifecycle(
+    runtime: &mut dyn ConfigRuntime,
+    host: &RuntimeHost,
+    original: &WaylandWindowSnapshot,
+    traces: &Path,
+) {
+    let mut window = original.clone();
+    window.id = "2".into();
+    window.is_focused = false;
+    for _ in 0..2 {
+        let result = runtime
+            .request(
+                0.,
+                RuntimeRequest::Decoration(DecorationRequest::Evaluate {
+                    window: &window,
+                    preview: true,
+                }),
+            )
+            .unwrap();
+        assert!(matches!(result, RuntimeReply::Evaluation(_)));
+        assert!(
+            matches!(host.pop(), Some(HostMessage::ProcessActions(actions)) if actions.len() == 1)
+        );
+    }
+    window.is_focused = true;
+    evaluate(runtime, &window);
+    evaluate(runtime, &window);
+    let start = |window_id| RuntimeRequest::Decoration(DecorationRequest::StartClose { window_id });
+    assert!(
+        matches!(runtime.request(100., start("2")).unwrap(), RuntimeReply::Handler(result)
+        if result.invoked && result.close_animation_duration_ms == Some(150) && result.next_poll_in_ms == Some(150) && result.actions.is_empty())
+    );
+    assert!(
+        matches!(runtime.request(120., start("2")).unwrap(), RuntimeReply::Handler(result)
+        if result.next_poll_in_ms == Some(130) && result.actions.is_empty())
+    );
+    assert!(
+        matches!(runtime.request(249., RuntimeRequest::SchedulerTick).unwrap(), RuntimeReply::SchedulerTick(tick)
+        if tick.next_poll_in_ms == Some(1) && tick.actions.is_empty())
+    );
+    assert!(
+        matches!(runtime.request(250., RuntimeRequest::SchedulerTick).unwrap(), RuntimeReply::SchedulerTick(tick)
+        if tick.next_poll_in_ms.is_none() && tick.actions.len() == 1 && tick.actions[0].window_id == "2" && tick.actions[0].action == WaylandWindowAction::FinalizeClose)
+    );
+    assert!(
+        matches!(runtime.request(260., start("2")).unwrap(), RuntimeReply::Handler(result)
+        if result.next_poll_in_ms.is_none() && result.actions.is_empty())
+    );
+    for _ in 0..2 {
+        runtime
+            .request(
+                260.,
+                RuntimeRequest::Decoration(DecorationRequest::Closed { window_id: "2" }),
+            )
+            .unwrap();
+    }
+    assert!(
+        matches!(host.pop(),Some(HostMessage::Env(env)) if env.operations[0].value.as_deref() == Some("2"))
+    );
+    assert!(host.pop().is_none());
+    assert!(
+        matches!(runtime.request(260., start("2")).unwrap(), RuntimeReply::Handler(result) if !result.invoked)
+    );
+    let trace = fs::read_to_string(traces).unwrap();
+    let phases: Vec<_> = trace
+        .lines()
+        .filter_map(|line| line.split_once(':').map(|(name, _)| name))
+        .filter(|name| name.contains("-2"))
+        .collect();
+    assert_eq!(
+        phases,
+        [
+            "open-2",
+            "initial-2",
+            "focus-2-False",
+            "focus-2-True",
+            "first-2",
+            "closing-2",
+            "closed-2"
+        ]
+    );
+
+    window.id = "3".into();
+    evaluate(runtime, &window);
+    assert!(
+        matches!(runtime.request(270., start("3")).unwrap(),RuntimeReply::Handler(result)
+        if result.actions.len() == 1 && result.actions[0].action == WaylandWindowAction::FinalizeClose)
+    );
+    runtime
+        .request(
+            271.,
+            RuntimeRequest::Decoration(DecorationRequest::Closed { window_id: "3" }),
+        )
+        .unwrap();
+    assert!(matches!(host.pop(), Some(HostMessage::Env(_))));
 }

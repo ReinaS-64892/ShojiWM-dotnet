@@ -21,7 +21,7 @@ public sealed record RenderContext(
 
 /// A value snapshot and commands for this runtime turn. Reactive state can be
 /// added above this API later, without changing the serialized tree contract.
-public sealed class WaylandWindow(WaylandWindowSnapshot snapshot, Action<RuntimeWindowAction> emit)
+public sealed class WaylandWindow(WaylandWindowSnapshot snapshot, Action<RuntimeWindowAction> emit, Action<ulong>? setCloseDuration = null)
 {
     public WaylandWindowSnapshot Snapshot { get; } = snapshot;
     public string Id => Snapshot.Id;
@@ -32,6 +32,11 @@ public sealed class WaylandWindow(WaylandWindowSnapshot snapshot, Action<Runtime
     public bool IsMaximized => Snapshot.IsMaximized;
     public bool IsFullscreen => Snapshot.IsFullscreen;
     public WindowPositionSnapshot Rect => Snapshot.Rect;
+    public void SetCloseAnimationDuration(ulong milliseconds)
+    {
+        if (setCloseDuration is null) throw new InvalidOperationException("No active window");
+        setCloseDuration(milliseconds);
+    }
     public void Close() => Send(WaylandWindowAction.Close);
     public void Maximize() => Send(WaylandWindowAction.Maximize);
     public void Unmaximize() => Send(WaylandWindowAction.Unmaximize);

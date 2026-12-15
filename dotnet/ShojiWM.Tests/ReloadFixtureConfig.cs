@@ -106,6 +106,18 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
             config.Env.Set("SHOJI_TEST_SHARED", "設定");
             config.Env.Unset("SHOJI_TEST_REMOVED");
             config.Env.Publish();
+            config.Events.Open += window => Trace("open-" + window.Id);
+            config.Events.InitialConfigure += window => Trace("initial-" + window.Id);
+            config.Events.FirstCommit += window => Trace("first-" + window.Id);
+            config.Events.Focus += (window, focused) => Trace($"focus-{window.Id}-{focused}");
+            config.Events.StartClose += window => {
+                Trace("closing-" + window.Id);
+                if (window.Id == "2") window.SetCloseAnimationDuration(150);
+            };
+            config.Events.Close += window => {
+                Trace("closed-" + window.Id);
+                config.Env.Set("CLOSED", window.Id);
+            };
             void OnMove(ShojiWM.Wire.PointerMoveEventSnapshot motion)
             {
                 if (motion.Target.WindowId == "1" && motion.Modifiers.Logo && motion.Delta.Y == -0.5

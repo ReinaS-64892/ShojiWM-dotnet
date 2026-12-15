@@ -61,6 +61,7 @@ pub struct DotNetRuntime {
     preparation: Option<ReloadJob>,
     enabled: bool,
     stopped: bool,
+    close_deadlines: std::collections::BTreeMap<String, Option<u64>>,
     devices_dirty: bool,
     device_actions: Vec<shojiwm_lib::ssd::RuntimeWindowAction>,
     layout: Option<shojiwm_lib::keyboard_layout::KeyboardLayoutSnapshot>,
@@ -82,6 +83,7 @@ impl DotNetRuntime {
             preparation: None,
             enabled: false,
             stopped: false,
+            close_deadlines: Default::default(),
             devices_dirty: false,
             device_actions: Vec::new(),
             layout: None,
@@ -96,6 +98,14 @@ impl DotNetRuntime {
         } else {
             Ok(())
         }
+    }
+
+    fn next_close_poll(&self, now: u64) -> Option<u64> {
+        self.close_deadlines
+            .values()
+            .flatten()
+            .min()
+            .map(|at| at.saturating_sub(now))
     }
 
     fn evaluator(&self) -> Result<&DotNetDecorationEvaluator, RuntimeError> {
@@ -404,6 +414,7 @@ impl ConfigRuntime for DotNetRuntime {
         self.evaluator = Some(next);
         self.devices_dirty = false;
         self.device_actions.clear();
+        self.close_deadlines.clear();
         self.enabled = true;
         // The compositor invalidates its caches after this returns success.
         Ok(())
@@ -452,7 +463,18 @@ impl ConfigRuntime for DotNetRuntime {
                 self.evaluator()?
                     .invoke_handler(window_id, handler_id, now)?,
             )),
+            RuntimeRequest::Decoration(DecorationRequest::StartClose { window_id }) => {
+                let mut result = self.evaluator()?.start_close(window_id, now)?;
+                if let Some(duration) = result.close_animation_duration_ms.filter(|ms| *ms > 0) {
+                    self.close_deadlines
+                        .entry(window_id.into())
+                        .or_insert(Some(now.saturating_add(duration)));
+                }
+                result.next_poll_in_ms = self.next_close_poll(now);
+                RuntimeReply::Handler(Box::new(result))
+            }
             RuntimeRequest::Decoration(DecorationRequest::Closed { window_id }) => {
+                self.close_deadlines.remove(window_id);
                 self.evaluator()?.window_closed(window_id)?;
                 RuntimeReply::Done
             }
@@ -468,8 +490,27 @@ impl ConfigRuntime for DotNetRuntime {
             RuntimeRequest::Input(InputRequest::KeyBinding { binding_id }) => {
                 RuntimeReply::KeyBinding(self.evaluator()?.invoke_key_binding(binding_id)?)
             }
-            RuntimeRequest::SchedulerTick if !self.device_actions.is_empty() => {
-                RuntimeReply::SchedulerTick(Default::default())
+            RuntimeRequest::SchedulerTick
+                if !self.device_actions.is_empty() || self.next_close_poll(now).is_some() =>
+            {
+                let mut tick = shojiwm_lib::ssd::DecorationSchedulerTick::default();
+                for (id, deadline) in &mut self.close_deadlines {
+                    if deadline.is_some_and(|at| at <= now) {
+                        // Keep a tombstone until Closed so a duplicate StartClose
+                        // cannot restart a completed timer.
+                        *deadline = None;
+                        tick.dirty = true;
+                        tick.dirty_window_ids.push(id.clone());
+                        tick.actions.push(shojiwm_lib::ssd::RuntimeWindowAction {
+                            window_id: id.clone(),
+                            action: shojiwm_lib::ssd::WaylandWindowAction::FinalizeClose,
+                            animation: None,
+                            channel: None,
+                        });
+                    }
+                }
+                tick.next_poll_in_ms = self.next_close_poll(now);
+                RuntimeReply::SchedulerTick(tick)
             }
             // Old .NET implementation used DecorationEvaluator's defaults here.
             // Generic upstream fallback preserves those semantics.
@@ -549,6 +590,7 @@ impl ConfigRuntime for DotNetRuntime {
         self.inputs.clear();
         self.layout = None;
         self.device_actions.clear();
+        self.close_deadlines.clear();
     }
 }
 
