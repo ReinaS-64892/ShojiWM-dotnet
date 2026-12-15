@@ -14,6 +14,49 @@
 初回起動の `preload()` は同期処理です。managed configuration の初期化・検証・切り替えも
 反映時点の同期処理ですが、reload の C# コンパイルは compositor thread で実行しません。
 
+### reload 時の状態継承
+
+`IWindowConfig` の `OnPersist` で旧設定の値を保存し、新しい設定の `OnEnable` で復元できます。
+次の例で `count` は `Configure` で作成した `ISignal<int>` フィールドです。
+
+```csharp
+public void OnPersist(RuntimePersistEvent state) =>
+    state.Persist("count", count.Peek());
+
+public void OnEnable(RuntimeEnableEvent state)
+{
+    if (state.IsReloading && state.Has("count"))
+        count.Value = state.Restore<int>("count");
+}
+```
+
+- 初回は `Reason` が `"initial"` で、保存内容は空です。reload では `"reload"` です。
+  `OnEnable(RuntimeEnableEvent)` を実装しない場合は従来の `OnEnable(string)` が呼ばれます。
+- 同じキーへの保存は上書きです。`Delete(key)` で削除できます。未登録時の `Restore<T>` は
+  `default(T)` を返します。`null` やゼロを保存した状態との区別には `Has(key)` を使います。
+- 受け渡すのはメモリ上の UTF-8 JSON です。保存内容は次の候補にだけ渡り、終了後には残りません。
+  次回以降も必要な値は毎回保存してください。C ABI の変更はありません。
+
+TS 版の `onDisable` の保存処理を、C# 版では候補の有効化前に `OnPersist` で行います。
+候補が棄却されると旧設定が引き続き動作するため、`OnPersist` は状態の読み取りに使い、
+タイマーの停止や購読解除は `OnDisable` で行ってください。
+保存時の例外はログに記録し、途中まで保存した値を破棄して空の状態で続行します。
+復元時の例外は候補の初期化失敗となり、旧設定を維持します。
+
+設定 DLL 内で定義した型には `System.Text.Json.Serialization` のソース生成を使います。
+リフレクションの型情報が旧設定のアンロードを妨げるためです。例えば次の型を設定プロジェクトに置きます。
+
+```csharp
+internal sealed record LayoutState(string Workspace, int Columns);
+
+[JsonSerializable(typeof(LayoutState))]
+internal partial class ConfigJson : JsonSerializerContext;
+```
+
+保存には `state.Persist("layout", layout, ConfigJson.Default.LayoutState)`、
+復元には `state.Restore("layout", ConfigJson.Default.LayoutState)` を使います。
+設定の型を変更する場合は、保存キーにバージョンを含めると異なる形式を区別できます。
+
 ## Native transport ABI v27
 
 v27 では `SwmEvaluateCachedInput` と `EvaluateResult` の末尾に 64 bit の `TreeId` を追加しました。
@@ -115,7 +158,7 @@ native response allocation が一回であることは回帰テストでも検�
 
 | 機能 | C# の対応 | 残る実装・検証 |
 |---|---|---|
-| 起動・終了・reload | 一部（enable、disable、失敗時の旧世代維持、開発時監視） | 既定設定の探索、世代間の persist / restore |
+| 起動・終了・reload | 一部（enable、disable、失敗時の旧世代維持、開発時監視、世代間の persist / restore） | 既定設定の探索 |
 | key | 一部（世代単位の登録・置換・削除、press / release、ホイール、呼び出し） | 実行中の再登録とリアクティブ更新 |
 | process / env | 一部（once、service、spawn、共通・個別の環境変数） | 実セッションでの再起動ポリシー検証 |
 | workspace | 対応（グループ設定、Activate 通知、再設定、ウィンドウ操作） | 実セッションでの切り替え確認 |

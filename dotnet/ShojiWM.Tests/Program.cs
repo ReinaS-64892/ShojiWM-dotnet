@@ -804,6 +804,59 @@ Test("handler IDs do not cross runtime generations", () =>
     Check(nextSession.InvokeHandler(Invoke(nextHandler)).Invoked == true);
 });
 
+Test("reload state reaches only the candidate until commit and survives a rejected attempt", () =>
+{
+    var path = typeof(ReloadFixtureConfig).Assembly.Location;
+    var probe = Parse<WaylandWindowSnapshot>(fixture.Replace(snapshot.Title, "reload-state"));
+    string? State(EvaluationResult result) => Nodes(result.Node).Single(n => n.Kind == "Label").Props.Text;
+    Environment.SetEnvironmentVariable("SHOJI_TEST_CONFIG_TEXT", "日本語");
+    try {
+        using var host = new ConfigurationHost(path);
+        host.LifecycleEnable(new("initial"));
+        Check(State(host.Evaluate(Evaluate(probe))) == "0/初回");
+        Environment.SetEnvironmentVariable("SHOJI_TEST_CONFIG_TEXT", "discarded");
+        host.PrepareAssembly(new(path));
+        Check(State(host.EvaluateCandidatePreview(new(probe, probe.Id, context))) == "1/日本語");
+        Check(State(host.Evaluate(Evaluate(probe))) == "0/初回");
+        host.AbortAssembly();
+        Check(host.PendingUnloadCount == 0);
+        Environment.SetEnvironmentVariable("SHOJI_TEST_CONFIG_FAILURE", "restore");
+        Check(Failure(() => host.PrepareAssembly(new(path))).Contains("restore failure"));
+        Check(host.PendingUnloadCount == 0 && State(host.Evaluate(Evaluate(probe))) == "0/初回");
+        Environment.SetEnvironmentVariable("SHOJI_TEST_CONFIG_FAILURE", null);
+        Environment.SetEnvironmentVariable("SHOJI_TEST_CONFIG_TEXT", "accepted");
+        host.PrepareAssembly(new(path));
+        host.CommitAssembly();
+        Check(host.PendingUnloadCount == 0 && State(host.Evaluate(Evaluate(probe))) == "1/日本語");
+        host.PrepareAssembly(new(path));
+        host.CommitAssembly();
+        Check(host.PendingUnloadCount == 0 && State(host.Evaluate(Evaluate(probe))) == "2/accepted");
+    } finally {
+        Environment.SetEnvironmentVariable("SHOJI_TEST_CONFIG_FAILURE", null);
+        Environment.SetEnvironmentVariable("SHOJI_TEST_CONFIG_TEXT", null);
+    }
+});
+
+Test("failed persistence discards partial state without retaining the old configuration", () =>
+{
+    var path = typeof(ReloadFixtureConfig).Assembly.Location;
+    var probe = Parse<WaylandWindowSnapshot>(fixture.Replace(snapshot.Title, "reload-state"));
+    foreach (var failure in new[] { "persist", "reflection" }) {
+        Environment.SetEnvironmentVariable("SHOJI_TEST_CONFIG_FAILURE", failure);
+        try {
+            using var host = new ConfigurationHost(path);
+            host.LifecycleEnable(new("initial"));
+            Environment.SetEnvironmentVariable("SHOJI_TEST_CONFIG_FAILURE", null);
+            host.PrepareAssembly(new(path));
+            host.CommitAssembly();
+            Check(host.PendingUnloadCount == 0);
+            Check(Nodes(host.Evaluate(Evaluate(probe)).Node).Single(n => n.Kind == "Label").Props.Text == "0/初回");
+        } finally {
+            Environment.SetEnvironmentVariable("SHOJI_TEST_CONFIG_FAILURE", null);
+        }
+    }
+});
+
 Test("collectible assembly reload releases handlers, tasks, timer, thread, event and GCHandle", () =>
 {
     var marker = Path.GetTempFileName();

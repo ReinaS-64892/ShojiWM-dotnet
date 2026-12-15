@@ -171,7 +171,25 @@ public sealed partial class RuntimeSession : IDisposable
         } finally { actions.Clear(); }
     }
 
-    public LifecycleEnableResult LifecycleEnable(LifecycleEnableRequest request)
+    internal IReadOnlyDictionary<string, byte[]>? CaptureReloadState()
+    {
+        if (!enabled) return null;
+        var state = new RuntimePersistEvent();
+        // Discard mutations to the outgoing generation's runtime registrations.
+        using var changes = registrations.Updates.Begin();
+        try {
+            RequireConfig().OnPersist(state);
+            return state.Finish();
+        } catch (Exception error) {
+            state.Finish();
+            Console.Error.WriteLine($"ShojiWM .NET reload state: {error}");
+            return null;
+        } finally { actions.Clear(); }
+    }
+
+    public LifecycleEnableResult LifecycleEnable(LifecycleEnableRequest request) => LifecycleEnable(request, null);
+
+    internal LifecycleEnableResult LifecycleEnable(LifecycleEnableRequest request, IReadOnlyDictionary<string, byte[]>? state)
     {
         actions.Clear();
         try {
@@ -184,7 +202,7 @@ public sealed partial class RuntimeSession : IDisposable
                 finally { builder.Finish(); }
                 registrations = builder;
                 enabled = true;
-                current.OnEnable(request.Reason);
+                current.OnEnable(new RuntimeEnableEvent(request.Reason, state));
                 builder.Workspaces.Reconfigure();
                 startup = changes.Complete();
             }

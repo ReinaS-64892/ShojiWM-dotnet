@@ -515,6 +515,7 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
     evaluate(runtime.as_mut(), &window);
     for failure in [
         "constructor",
+        "restore",
         "enable",
         "render",
         "tree",
@@ -604,6 +605,13 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
     );
     let tree = evaluate(runtime.as_mut(), &window);
     assert_eq!(label(&tree), Some("after"));
+    let mut probe = window.clone();
+    probe.title = "reload-state".into();
+    assert_eq!(
+        label(&evaluate(runtime.as_mut(), &probe)),
+        Some("1/initialcount=2")
+    );
+    let tree = evaluate(runtime.as_mut(), &window);
     exercise_policy(runtime.as_mut(), &window, false);
     let activate_event = shojiwm_lib::ssd::WindowActivateRequestEventSnapshot {
         source: shojiwm_lib::ssd::WindowActivateRequestSourceSnapshot::XdgActivation,
@@ -855,6 +863,8 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
     assert_eq!(ids.len(), 1, "config callbacks changed managed thread");
     for operation in [
         "constructor",
+        "persist",
+        "restore",
         "enable",
         "render",
         "handler",

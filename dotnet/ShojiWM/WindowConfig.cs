@@ -18,6 +18,9 @@ public interface IWindowConfig
         => WindowDecorationModeSnapshot.Server;
     void Configure(IConfigBuilder config) { }
     void OnEnable(string reason) { }
+    void OnEnable(RuntimeEnableEvent state) => OnEnable(state.Reason);
+    /// Capture state without stopping this generation. A reload can still be rejected.
+    void OnPersist(RuntimePersistEvent state) { }
     void OnDisable(string reason) { }
     void OnWindowClosed(string windowId) { }
     /// Published through RuntimeHost after enable or successful reload commit.

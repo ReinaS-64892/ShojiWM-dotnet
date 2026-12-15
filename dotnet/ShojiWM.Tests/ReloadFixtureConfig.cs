@@ -1,5 +1,11 @@
 using System.Runtime.InteropServices;
+using System.Text.Json.Serialization;
 using ShojiWM;
+
+internal sealed record SavedState(int Generation, string Name);
+
+[JsonSerializable(typeof(SavedState))]
+internal partial class ReloadJsonContext : JsonSerializerContext;
 
 // Loaded into a collectible ALC by the tests (the executable entry point is
 // never run there). Its resources deliberately root it until DisposeAsync.
@@ -230,8 +236,35 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
         if (text == "after") config.Key.Bind("new", "Super+F3", () => lastWindow?.Close());
     }
 
-    public void OnEnable(string reason)
+    private SavedState saved = new(0, "初回");
+    private string? savedCount;
+
+    public void OnPersist(RuntimePersistEvent state)
     {
+        Trace("persist");
+        if (counterLabel is not null) state.Persist("counter", counterLabel.Peek());
+        if (failure == "reflection") state.Persist("unsafe", saved);
+        state.Persist("fixture", new SavedState(saved.Generation + 1, text), ReloadJsonContext.Default.SavedState);
+        state.Persist("value", -1);
+        state.Persist("value", saved.Generation + 1);
+        state.Persist<string?>("null", null);
+        state.Persist("removed", true);
+        state.Delete("removed");
+        if (failure == "persist") throw new InvalidOperationException("fixture persist failure");
+    }
+
+    public void OnEnable(RuntimeEnableEvent state)
+    {
+        if (state.Has("removed")) throw new InvalidOperationException("deleted key");
+        if (state.IsReloading && state.Has("fixture")) {
+            Trace("restore");
+            savedCount = state.Restore<string>("counter");
+            saved = state.Restore("fixture", ReloadJsonContext.Default.SavedState)!;
+            if (state.Restore<int>("value") != saved.Generation || !state.Has("null") ||
+                state.Restore<string>("null") is not null || state.Has("absent"))
+                throw new InvalidOperationException("invalid reload state");
+        }
+        if (failure == "restore") throw new InvalidOperationException("fixture restore failure");
         Trace("enable");
         handle = GCHandle.Alloc(this);
         AppDomain.CurrentDomain.ProcessExit += ProcessExit;
@@ -319,6 +352,10 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
     public CompositionNode RenderWindow(WaylandWindow window, RenderContext context)
     {
         Trace("render");
+        if (window.Title == "reload-state")
+            return new WindowBorder { Children = [
+                new Label { Text = $"{saved.Generation}/{saved.Name}{savedCount}" }, new ClientWindow(),
+            ] };
         if (context.IsPreview) processes?.Spawn(ProcessSpec.Exec("preview"));
         if (failure == "tree") return new WindowBorder();
         if (failure == "render") throw new InvalidOperationException("fixture render failure");
