@@ -7,6 +7,9 @@ public interface IWindowConfig
     CompositionNode RenderWindow(WaylandWindow window, RenderContext context);
     WindowEffects? EvaluateWindowEffects(WaylandWindow window) => null;
     CompiledEffect? BackgroundEffect => null;
+    WindowEffects? EvaluateLayerEffects(WaylandLayerSnapshot layer) => null;
+    WindowEffects? EvaluatePopupEffects(WaylandPopupSnapshot popup) => null;
+    OpaqueRegionPolicy? PopupOpaqueRegion(WaylandPopupSnapshot popup) => null;
     /// Decoration negotiation runs independently of the live window lifecycle.
     WindowDecorationModeSnapshot DecorationPolicy(WaylandWindowSnapshot window, WindowDecorationPolicyContextSnapshot context)
         => WindowDecorationModeSnapshot.Server;

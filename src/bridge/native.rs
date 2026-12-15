@@ -498,6 +498,69 @@ impl DecodePayload for EnableResult {
         })
     }
 }
+macro_rules! surface_input {
+    ($name:ident, $snapshot:ident, $abi:ident, $encode:ident) => {
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        pub struct $name {
+            pub output_name: ArenaString,
+            pub snapshots: Slice<$abi>,
+        }
+        impl $name {
+            pub fn borrowed(
+                output: &str,
+                snapshots: &[shojiwm_lib::ssd::$snapshot],
+            ) -> Result<(Writer, Self), String> {
+                borrowed(|w| {
+                    Ok(Self {
+                        output_name: w.string(output)?,
+                        snapshots: w.array(snapshots, $encode)?,
+                    })
+                })
+            }
+        }
+    };
+}
+surface_input!(
+    SwmLayerEffectsInput,
+    WaylandLayerSnapshot,
+    AbiWaylandLayerSnapshot,
+    encode_WaylandLayerSnapshot
+);
+surface_input!(
+    SwmPopupEffectsInput,
+    WaylandPopupSnapshot,
+    AbiWaylandPopupSnapshot,
+    encode_WaylandPopupSnapshot
+);
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SurfaceEffectsResult {
+    pub assignments: Slice<AbiWireSurfaceEffect>,
+    pub updates: *const AbiWireUpdates,
+}
+pub type SwmSurfaceEffectsResult = NativeResult<SurfaceEffectsResult>;
+
+pub struct WireSurfaceEffect {
+    pub id: String,
+    pub effects: Option<WireWindowEffectConfig>,
+    pub opaque_region: Option<shojiwm_lib::ssd::OpaqueRegionPolicy>,
+}
+pub struct SurfaceEffectsResponse {
+    pub assignments: Vec<WireSurfaceEffect>,
+    pub updates: Option<Box<ConfigUpdates>>,
+}
+impl DecodePayload for SurfaceEffectsResult {
+    type Owned = SurfaceEffectsResponse;
+    fn decode(self, r: &mut Reader) -> Result<Self::Owned, String> {
+        Ok(SurfaceEffectsResponse {
+            assignments: r.array(self.assignments, decode_WireSurfaceEffect, 0)?,
+            updates: ConfigUpdates::read(r, self.updates)?,
+        })
+    }
+}
+
 impl DecodePayload for DecorationPolicyResult {
     type Owned = shojiwm_lib::ssd::WindowDecorationDecisionSnapshot;
     fn decode(self, r: &mut Reader) -> Result<Self::Owned, String> {
@@ -973,6 +1036,13 @@ mod tests {
         assert_eq!(offset_of!(InvokeHandlerResult, invoked), 24);
         assert_eq!(size_of::<SwmReadConfigurationResult>(), 40);
         assert_eq!(size_of::<SwmInvokeKeyBindingResult>(), 40);
+        assert_eq!(size_of::<SwmLayerEffectsInput>(), 32);
+        assert_eq!(size_of::<SwmPopupEffectsInput>(), 32);
+        assert_eq!(offset_of!(SwmLayerEffectsInput, snapshots), 16);
+        assert_eq!(offset_of!(SwmPopupEffectsInput, snapshots), 16);
+        assert_eq!(size_of::<SurfaceEffectsResult>(), 24);
+        assert_eq!(offset_of!(SurfaceEffectsResult, updates), 16);
+        assert_eq!(size_of::<SwmSurfaceEffectsResult>(), 40);
         assert_eq!(size_of::<ConfigurationResult>(), 48);
         assert_eq!(offset_of!(ConfigurationResult, background_effect), 24);
         assert_eq!(offset_of!(ConfigurationResult, updates), 16);

@@ -14,7 +14,7 @@
 初回起動の `preload()` は同期処理です。managed configuration の初期化・検証・切り替えも
 反映時点の同期処理ですが、reload の C# コンパイルは compositor thread で実行しません。
 
-## Native transport ABI v23
+## Native transport ABI v24
 
 Rust ↔ .NET の実行時通信は、操作別 `SWM*` unmanaged export に移行しました。
 JSON invoke、requestId、ExternalRuntimeRequest/Response は廃止しています。
@@ -120,7 +120,7 @@ native response allocation が一回であることは回帰テストでも検�
 | window の操作と要求 | 一部（移動・リサイズ通知、最大化・最小化・全画面・activate 要求への応答、close、focus などの発行） | リアクティブ更新 |
 | signals / scheduler / runtime | 一部（ウィンドウ単位の依存追跡・状態、差分ノードの送信、SchedulerTick、次回実行時刻） | ノード単位の依存追跡、派生値のキャッシュ、effect、再評価の抑制 |
 | animation / effect | 一部（配置・変形、矩形・オフセット・透明度のアニメーション予約と取消、装飾シェーダー、背景・ウィンドウ効果） | 実画面での補間・描画確認 |
-| layer / popup | 未対応 | レイヤーの生成・変更・破棄と作成済み効果の評価、ポップアップ効果 |
+| layer / popup | 一部（出力別の効果、ポップアップの不透明領域方針） | レイヤーの生成・変更・破棄通知、シグナル依存、実画面での確認 |
 | debug | 一部（DebugConfig の enable / commit 時反映） | 動的変更、設定解除 |
 | IPC | 未対応 | Unix ソケットの要求・応答、通知、reload と終了時の接続管理 |
 
@@ -505,3 +505,31 @@ public WindowEffects? EvaluateWindowEffects(WaylandWindow window) =>
 `BehindSubsurfaces`、`ReplaceSubsurfaces` を指定できます。
 各効果の `Outsets` は一括または上下左右で指定できます。
 ウィンドウごとの評価では `RenderWindow` と同じ範囲でシグナルの依存を追跡します。
+
+## レイヤーとポップアップの描画効果
+
+ABI v24 から `IWindowConfig` に次のメンバーを追加できます。
+対象出力に属するサーフェスごとに評価します。効果を解除するときは `null` を返します。
+
+```csharp
+public WindowEffects? EvaluateLayerEffects(ShojiWM.Wire.WaylandLayerSnapshot layer) =>
+    layer.Namespace == "panel" ? new() {
+        Behind = new() {
+            Region = "input",
+            Effect = new() { Pipeline = [EffectStage.DualKawaseBlur()] },
+        },
+    } : null;
+
+public WindowEffects? EvaluatePopupEffects(ShojiWM.Wire.WaylandPopupSnapshot popup) =>
+    new() {
+        Replace = new() {
+            Effect = new() { Input = EffectInput.Popup(), Pipeline = [EffectStage.Noise(.02f)] },
+        },
+    };
+
+public OpaqueRegionPolicy? PopupOpaqueRegion(ShojiWM.Wire.WaylandPopupSnapshot popup) =>
+    popup.ParentKind == ShojiWM.Wire.PopupParentKindSnapshot.Layer ? OpaqueRegionPolicy.Ignore : null;
+```
+
+レイヤーの `Behind` で背景を入力にしたときだけ、`Region` に `"input"` または
+`"blur-region"` を指定できます。入力とスロットの組み合わせは上流の公開 API で検証します。

@@ -2636,6 +2636,229 @@
         }
       ],
       "resultOnly": true
+    },
+    {
+      "name": "LayerExclusiveZone",
+      "semantic": "super::effects::LayerExclusiveZone",
+      "fields": [
+        {
+          "name": "Mode",
+          "rust": "mode",
+          "type": "LayerZoneMode"
+        },
+        {
+          "name": "Size",
+          "rust": "size",
+          "type": "uint"
+        }
+      ]
+    },
+    {
+      "name": "LayerPositionSnapshot",
+      "semantic": "shojiwm_lib::ssd::window_model::LayerPositionSnapshot",
+      "fields": [
+        {
+          "name": "X",
+          "rust": "x",
+          "type": "int"
+        },
+        {
+          "name": "Y",
+          "rust": "y",
+          "type": "int"
+        },
+        {
+          "name": "Width",
+          "rust": "width",
+          "type": "int"
+        },
+        {
+          "name": "Height",
+          "rust": "height",
+          "type": "int"
+        }
+      ]
+    },
+    {
+      "name": "LayerAnchorSnapshot",
+      "semantic": "shojiwm_lib::ssd::window_model::LayerAnchorSnapshot",
+      "fields": [
+        {
+          "name": "Top",
+          "rust": "top",
+          "type": "bool"
+        },
+        {
+          "name": "Bottom",
+          "rust": "bottom",
+          "type": "bool"
+        },
+        {
+          "name": "Left",
+          "rust": "left",
+          "type": "bool"
+        },
+        {
+          "name": "Right",
+          "rust": "right",
+          "type": "bool"
+        }
+      ]
+    },
+    {
+      "name": "LayerMarginSnapshot",
+      "semantic": "shojiwm_lib::ssd::window_model::LayerMarginSnapshot",
+      "fields": [
+        {
+          "name": "Top",
+          "rust": "top",
+          "type": "int"
+        },
+        {
+          "name": "Right",
+          "rust": "right",
+          "type": "int"
+        },
+        {
+          "name": "Bottom",
+          "rust": "bottom",
+          "type": "int"
+        },
+        {
+          "name": "Left",
+          "rust": "left",
+          "type": "int"
+        }
+      ]
+    },
+    {
+      "name": "LayerDesiredSizeSnapshot",
+      "semantic": "shojiwm_lib::ssd::window_model::LayerDesiredSizeSnapshot",
+      "fields": [
+        {
+          "name": "Width",
+          "rust": "width",
+          "type": "int"
+        },
+        {
+          "name": "Height",
+          "rust": "height",
+          "type": "int"
+        }
+      ]
+    },
+    {
+      "name": "WaylandLayerSnapshot",
+      "semantic": "shojiwm_lib::ssd::window_model::WaylandLayerSnapshot",
+      "fields": [
+        {
+          "name": "Id",
+          "rust": "id",
+          "type": "string"
+        },
+        {
+          "name": "Namespace",
+          "rust": "namespace",
+          "type": "string?"
+        },
+        {
+          "name": "Layer",
+          "rust": "layer",
+          "type": "LayerKindSnapshot"
+        },
+        {
+          "name": "OutputName",
+          "rust": "output_name",
+          "type": "string"
+        },
+        {
+          "name": "Position",
+          "rust": "position",
+          "type": "LayerPositionSnapshot"
+        },
+        {
+          "name": "Anchor",
+          "rust": "anchor",
+          "type": "LayerAnchorSnapshot"
+        },
+        {
+          "name": "ExclusiveZone",
+          "rust": "exclusive_zone",
+          "type": "LayerExclusiveZone"
+        },
+        {
+          "name": "ExclusiveEdge",
+          "rust": "exclusive_edge",
+          "type": "LayerEdgeSnapshot?"
+        },
+        {
+          "name": "Margin",
+          "rust": "margin",
+          "type": "LayerMarginSnapshot"
+        },
+        {
+          "name": "KeyboardInteractivity",
+          "rust": "keyboard_interactivity",
+          "type": "KeyboardInteractivitySnapshot"
+        },
+        {
+          "name": "DesiredSize",
+          "rust": "desired_size",
+          "type": "LayerDesiredSizeSnapshot"
+        }
+      ]
+    },
+    {
+      "name": "WaylandPopupSnapshot",
+      "semantic": "shojiwm_lib::ssd::window_model::WaylandPopupSnapshot",
+      "fields": [
+        {
+          "name": "Id",
+          "rust": "id",
+          "type": "string"
+        },
+        {
+          "name": "ParentId",
+          "rust": "parent_id",
+          "type": "string"
+        },
+        {
+          "name": "ParentKind",
+          "rust": "parent_kind",
+          "type": "PopupParentKindSnapshot"
+        },
+        {
+          "name": "OutputName",
+          "rust": "output_name",
+          "type": "string"
+        },
+        {
+          "name": "Position",
+          "rust": "position",
+          "type": "LayerPositionSnapshot"
+        }
+      ]
+    },
+    {
+      "name": "WireSurfaceEffect",
+      "semantic": "super::native::WireSurfaceEffect",
+      "fields": [
+        {
+          "name": "Id",
+          "rust": "id",
+          "type": "string"
+        },
+        {
+          "name": "Effects",
+          "rust": "effects",
+          "type": "WindowEffects?"
+        },
+        {
+          "name": "OpaqueRegion",
+          "rust": "opaque_region",
+          "type": "OpaqueRegionPolicy?"
+        }
+      ]
     }
   ],
   "enums": [
@@ -2954,6 +3177,52 @@
         "Damage",
         "Always",
         "Manual"
+      ]
+    },
+    {
+      "name": "LayerZoneMode",
+      "semantic": "super::effects::LayerZoneMode",
+      "values": [
+        "Exclusive",
+        "Neutral",
+        "DontCare"
+      ]
+    },
+    {
+      "name": "LayerKindSnapshot",
+      "semantic": "shojiwm_lib::ssd::window_model::LayerKindSnapshot",
+      "values": [
+        "Background",
+        "Bottom",
+        "Top",
+        "Overlay"
+      ]
+    },
+    {
+      "name": "LayerEdgeSnapshot",
+      "semantic": "shojiwm_lib::ssd::window_model::LayerEdgeSnapshot",
+      "values": [
+        "Top",
+        "Bottom",
+        "Left",
+        "Right"
+      ]
+    },
+    {
+      "name": "KeyboardInteractivitySnapshot",
+      "semantic": "shojiwm_lib::ssd::window_model::KeyboardInteractivitySnapshot",
+      "values": [
+        "None",
+        "OnDemand",
+        "Exclusive"
+      ]
+    },
+    {
+      "name": "PopupParentKindSnapshot",
+      "semantic": "shojiwm_lib::ssd::window_model::PopupParentKindSnapshot",
+      "values": [
+        "Layer",
+        "Window"
       ]
     }
   ]

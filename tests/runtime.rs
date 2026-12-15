@@ -264,6 +264,7 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
         icon: None,
         interaction: Default::default(),
     };
+    exercise_surface_effects(runtime.as_mut());
     exercise_policy(runtime.as_mut(), &window, true);
     assert!(!fs::read_to_string(&traces).unwrap().contains("open-1:"));
     exercise_window_requests(runtime.as_mut(), &host, &window, &traces);
@@ -1100,6 +1101,140 @@ fn exercise_pointer_hooks(runtime: &mut dyn ConfigRuntime, host: &RuntimeHost, t
     );
     assert!(
         matches!(next(), HostMessage::PointerHookResult(result) if result.invoked && result.actions[0].action == WaylandWindowAction::Close)
+    );
+}
+
+fn test_layer(id: &str, output: &str) -> shojiwm_lib::ssd::WaylandLayerSnapshot {
+    use shojiwm_lib::ssd::window_model::*;
+    WaylandLayerSnapshot {
+        id: id.into(),
+        namespace: Some("パネル".into()),
+        layer: LayerKindSnapshot::Top,
+        output_name: output.into(),
+        position: LayerPositionSnapshot {
+            x: -1,
+            y: 0,
+            width: 800,
+            height: 30,
+        },
+        anchor: LayerAnchorSnapshot {
+            top: true,
+            bottom: false,
+            left: true,
+            right: true,
+        },
+        exclusive_zone: LayerExclusiveZoneSnapshot::Exclusive { size: 30 },
+        exclusive_edge: Some(LayerEdgeSnapshot::Top),
+        margin: LayerMarginSnapshot {
+            left: 2,
+            ..Default::default()
+        },
+        keyboard_interactivity: KeyboardInteractivitySnapshot::OnDemand,
+        desired_size: LayerDesiredSizeSnapshot {
+            width: 0,
+            height: 30,
+        },
+    }
+}
+
+fn exercise_surface_effects(runtime: &mut dyn ConfigRuntime) {
+    use shojiwm_lib::{
+        runtime_api::EffectRequest,
+        ssd::{EffectRegion, OpaqueRegionPolicy, window_model::*},
+    };
+    let mut layers = vec![
+        test_layer("bar", "画面"),
+        test_layer("other", "DP-1"),
+        test_layer("plain", "画面"),
+    ];
+    layers[1].exclusive_zone = LayerExclusiveZoneSnapshot::DontCare;
+    layers[2].exclusive_zone = LayerExclusiveZoneSnapshot::Neutral;
+    let request = |layers| {
+        RuntimeRequest::Effect(EffectRequest::Layers {
+            output_name: "画面",
+            layers,
+        })
+    };
+    let RuntimeReply::LayerEffects(reply) = runtime.request(0., request(&layers)).unwrap() else {
+        panic!("missing layer effects")
+    };
+    let [bar, plain] = reply.effects.as_slice() else {
+        panic!("expected two layers")
+    };
+    assert_eq!(bar.layer_id, "bar");
+    assert_eq!(
+        bar.effects
+            .as_ref()
+            .unwrap()
+            .behind
+            .as_ref()
+            .unwrap()
+            .region,
+        EffectRegion::BlurRegion
+    );
+    assert_eq!(plain.layer_id, "plain");
+    assert!(plain.effects.is_none());
+    let invalid = test_layer("invalid", "画面");
+    assert!(
+        runtime
+            .request(0., request(std::slice::from_ref(&invalid)))
+            .is_err()
+    );
+    assert!(runtime.request(0., request(&[])).is_ok());
+    let popup = WaylandPopupSnapshot {
+        id: "popup".into(),
+        parent_id: "bar".into(),
+        parent_kind: PopupParentKindSnapshot::Layer,
+        output_name: "画面".into(),
+        position: invalid.position,
+    };
+    let mut popups = vec![popup.clone(), popup.clone(), popup];
+    popups[1].id = "skip".into();
+    popups[1].output_name = "DP-1".into();
+    popups[2].id = "menu".into();
+    popups[2].parent_kind = PopupParentKindSnapshot::Window;
+    let request = |popups| {
+        RuntimeRequest::Effect(EffectRequest::Popups {
+            output_name: "画面",
+            popups,
+        })
+    };
+    let RuntimeReply::PopupEffects(reply) = runtime.request(0., request(&popups)).unwrap() else {
+        panic!("missing popup effects")
+    };
+    let [popup, menu] = reply.effects.as_slice() else {
+        panic!("expected two popups")
+    };
+    assert_eq!(popup.popup_id, "popup");
+    assert_eq!(
+        popup.surface_policy.unwrap().opaque_region,
+        OpaqueRegionPolicy::Ignore
+    );
+    assert_eq!(
+        popup
+            .effects
+            .as_ref()
+            .unwrap()
+            .replace
+            .as_ref()
+            .unwrap()
+            .outsets
+            .top,
+        4
+    );
+    assert_eq!(menu.popup_id, "menu");
+    assert!(menu.effects.is_none() && menu.surface_policy.is_none());
+    let bad = WaylandPopupSnapshot {
+        id: "invalid".into(),
+        ..popups[0].clone()
+    };
+    assert!(
+        runtime
+            .request(0., request(std::slice::from_ref(&bad)))
+            .is_err()
+    );
+    assert!(
+        matches!(runtime.request(0.,request(&[])).unwrap(),RuntimeReply::PopupEffects(reply) if reply.effects.is_empty())
     );
 }
 

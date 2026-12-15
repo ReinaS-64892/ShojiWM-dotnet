@@ -21,6 +21,15 @@ internal static class NativeOperationGenerator
     private static readonly Field WindowEffects = new("AbiWindowEffects*", "WindowEffects", "v.WindowEffects is {} effects ? w.Put(WriteWindowEffects(effects, w, 0)) : null");
     private static readonly Field ManagedWindow = new("AbiWireManagedWindow*", "ManagedWindow", "v.ManagedWindow is {} managed ? w.Put(WriteWireManagedWindow(managed, w, 0)) : null");
     private static readonly Field Updates = new("AbiWireUpdates*", "Updates", "v.Updates is {} updates ? w.Put(WriteWireUpdates(updates, w, 0)) : null");
+    private static readonly Result SurfaceEffects = new("SurfaceEffects", "SurfaceEffectsResult", "SurfaceEffectsResponse", [
+        new("WireSurfaceEffectSlice", "Assignments", "WriteWireSurfaceEffectSlice(v.Assignments, w, 0)"),
+        Updates,
+    ]);
+    private static Operation SurfaceOperation(string kind) =>
+        new($"{kind}Effects", new($"{kind}Effects", $"Swm{kind}EffectsInput", [
+            new("ArenaString", "OutputName", "ReadString(input.OutputName)"),
+            new($"Wayland{kind}SnapshotSlice", "Snapshots", $"ReadWayland{kind}SnapshotSlice(input.Snapshots, 0)"),
+        ]), SurfaceEffects);
     private static readonly Result Evaluation = new("Evaluate", "EvaluateResult", "EvaluationResult", [
         new("AbiWireDecorationNode*", "Node", "w.Put(WriteWireDecorationNode(v.Node, w, 0))"),
         new("RuntimeWindowActionSlice", "Actions", "WriteRuntimeWindowActionSlice(v.Actions, w, 0)"),
@@ -66,6 +75,7 @@ internal static class NativeOperationGenerator
             new("ArenaString", "HandlerId", "ReadString(input.HandlerId)"),
             new("SwmEvaluationContext", "Context", "ReadContext(input.Context)"),
         ]), Handler),
+        SurfaceOperation("Layer"), SurfaceOperation("Popup"),
         new("DecorationPolicy", new("DecorationPolicy", "SwmDecorationPolicyInput", [
             new("AbiWaylandWindowSnapshot*", "Snapshot", "RequiredSnapshot(input.Snapshot)"),
             new("AbiWindowDecorationPolicyContextSnapshot", "Context", "ReadWindowDecorationPolicyContextSnapshot(input.Context, 0)"),
@@ -168,10 +178,10 @@ internal static class NativeOperationGenerator
                 entry.AppendLine($"            failureStatus = NativeFailureStatus.InvalidArgument;\n            var request = AbiConvert.Read{request.Name}(input);");
             entry.AppendLine("            failureStatus = NativeFailureStatus.SemanticError;");
             string call = $"current.{operation.Name}({(operation.Input is null ? "" : "request")})";
-            if (operation.Result == Handler || operation.Name is "EvaluatePreview" or "Evaluate" or "EvaluateCached" or "InvokeKeyBinding")
+            if (operation.Result == Handler || operation.Result == SurfaceEffects || operation.Name is "EvaluatePreview" or "Evaluate" or "EvaluateCached" or "InvokeKeyBinding")
             {
                 string id = operation.Name switch {
-                    "SchedulerTick" or "WindowClosed" => "null",
+                    "SchedulerTick" or "WindowClosed" or "LayerEffects" or "PopupEffects" => "null",
                     "WindowMaximize" or "WindowMinimize" or "WindowActivate" or "WindowFullscreen" or
                     "Evaluate" or "EvaluatePreview" => "request.Snapshot.Id",
                     "InvokeKeyBinding" or "PointerMove" or "GestureSwipe" or "WorkspaceActivate" or "DeviceState" => "null",

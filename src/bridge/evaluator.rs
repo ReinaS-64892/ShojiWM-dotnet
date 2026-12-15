@@ -258,6 +258,8 @@ impl DotNetDecorationEvaluator {
         use shojiwm_lib::runtime_api::RuntimeReply;
         let mut state = self.lock()?;
         let (ids, dirty, delay) = match reply {
+            RuntimeReply::LayerEffects(r) => (None, None, &mut r.next_poll_in_ms),
+            RuntimeReply::PopupEffects(r) => (None, None, &mut r.next_poll_in_ms),
             RuntimeReply::Evaluation(r) => (None, None, &mut r.next_poll_in_ms),
             RuntimeReply::CachedEvaluation(r) => (None, None, &mut r.next_poll_in_ms),
             RuntimeReply::Handler(r) => {
@@ -801,6 +803,70 @@ impl DecorationEvaluator for DotNetDecorationEvaluator {
         now_ms: u64,
     ) -> Result<DecorationEvaluationResult, DecorationEvaluationError> {
         self.render(snapshot, now_ms)
+    }
+
+    fn evaluate_layer_effects(
+        &self,
+        output_name: &str,
+        layers: &[shojiwm_lib::ssd::WaylandLayerSnapshot],
+        _now_ms: u64,
+    ) -> Result<shojiwm_lib::ssd::LayerEffectEvaluationResult, DecorationEvaluationError> {
+        use shojiwm_lib::ssd::*;
+        let mut state = self.lock()?;
+        let response = self.use_host(&mut state, |host| {
+            host.layer_effects(output_name.to_owned(), layers.to_vec())
+        })?;
+        let mut effects = Vec::with_capacity(response.assignments.len());
+        for entry in response.assignments {
+            let effect = entry
+                .effects
+                .map(WindowEffectConfig::try_from)
+                .transpose()?
+                .map(validate_layer_effect_config)
+                .transpose()?;
+            effects.push(RuntimeLayerEffectAssignment {
+                layer_id: entry.id,
+                effects: effect,
+            });
+        }
+        self.publish_callback(&mut state, response.updates)?;
+        Ok(LayerEffectEvaluationResult {
+            effects,
+            ..Default::default()
+        })
+    }
+    fn evaluate_popup_effects(
+        &self,
+        output_name: &str,
+        popups: &[shojiwm_lib::ssd::WaylandPopupSnapshot],
+        _now_ms: u64,
+    ) -> Result<shojiwm_lib::ssd::PopupEffectEvaluationResult, DecorationEvaluationError> {
+        use shojiwm_lib::ssd::*;
+        let mut state = self.lock()?;
+        let response = self.use_host(&mut state, |host| {
+            host.popup_effects(output_name.to_owned(), popups.to_vec())
+        })?;
+        let mut effects = Vec::with_capacity(response.assignments.len());
+        for entry in response.assignments {
+            let effect = entry
+                .effects
+                .map(WindowEffectConfig::try_from)
+                .transpose()?
+                .map(validate_popup_effect_config)
+                .transpose()?;
+            effects.push(RuntimePopupEffectAssignment {
+                popup_id: entry.id,
+                effects: effect,
+                surface_policy: entry
+                    .opaque_region
+                    .map(|opaque_region| SurfacePolicy { opaque_region }),
+            });
+        }
+        self.publish_callback(&mut state, response.updates)?;
+        Ok(PopupEffectEvaluationResult {
+            effects,
+            ..Default::default()
+        })
     }
 
     fn window_decoration_policy(

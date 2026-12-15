@@ -491,6 +491,20 @@ impl ConfigRuntime for DotNetRuntime {
             {
                 RuntimeReply::BackgroundEffect(self.evaluator()?.background_effect()?)
             }
+            RuntimeRequest::Effect(shojiwm_lib::runtime_api::EffectRequest::Layers {
+                output_name,
+                layers,
+            }) if self.enabled => RuntimeReply::LayerEffects(
+                self.evaluator()?
+                    .evaluate_layer_effects(output_name, layers, now)?,
+            ),
+            RuntimeRequest::Effect(shojiwm_lib::runtime_api::EffectRequest::Popups {
+                output_name,
+                popups,
+            }) if self.enabled => RuntimeReply::PopupEffects(
+                self.evaluator()?
+                    .evaluate_popup_effects(output_name, popups, now)?,
+            ),
             RuntimeRequest::Window(event) => self.evaluator()?.window_request(event)?,
             RuntimeRequest::Workspace(WorkspaceRequest::Activate(event)) => {
                 RuntimeReply::Handler(Box::new(self.evaluator()?.workspace_activate(event)?))

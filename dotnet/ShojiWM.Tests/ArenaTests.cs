@@ -61,6 +61,11 @@ internal static unsafe class ArenaTests
         Check(Marshal.OffsetOf<SwmInvokeHandlerInput>(nameof(SwmInvokeHandlerInput.Context)) == 32);
         Check(sizeof(SwmStatusResult) == 32 && sizeof(SwmInvokeHandlerResult) == 40 && sizeof(SwmLifecycleEnableResult) == 40 && sizeof(SwmCommitAssemblyResult) == 40);
         Check(sizeof(SwmReadConfigurationResult) == 40 && sizeof(SwmInvokeKeyBindingResult) == 40);
+        Check(sizeof(SwmLayerEffectsInput) == 32 && sizeof(SwmPopupEffectsInput) == 32);
+        Check(Marshal.OffsetOf<SwmLayerEffectsInput>(nameof(SwmLayerEffectsInput.Snapshots)) == 16);
+        Check(Marshal.OffsetOf<SwmPopupEffectsInput>(nameof(SwmPopupEffectsInput.Snapshots)) == 16);
+        Check(sizeof(SurfaceEffectsResult) == 24 && sizeof(SwmSurfaceEffectsResult) == 40);
+        Check(Marshal.OffsetOf<SurfaceEffectsResult>(nameof(SurfaceEffectsResult.Updates)) == 16);
         Check(sizeof(ConfigurationResult) == 48 && sizeof(KeyInvocationResult) == 32);
         Check(Marshal.OffsetOf<KeyInvocationResult>(nameof(KeyInvocationResult.Invoked)) == 16);
         Check(sizeof(InvokeHandlerResult) == 64 && sizeof(EnableResult) == 24 && sizeof(CommitResult) == 8);

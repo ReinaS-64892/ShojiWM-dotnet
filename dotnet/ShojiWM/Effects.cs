@@ -176,3 +176,11 @@ public sealed class WindowEffects
     public WindowEffect? ReplaceSubsurfaces { get; init; }
     public WindowEffect? BehindSubsurfaces { get; init; }
 }
+
+public enum LayerZoneMode { Exclusive, Neutral, DontCare }
+
+public sealed record LayerExclusiveZone
+{
+    public required LayerZoneMode Mode { get; init; }
+    public uint Size { get; init; }
+}

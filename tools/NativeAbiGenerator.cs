@@ -26,7 +26,7 @@ internal static class NativeAbiGenerator
     {
         var schema = JsonSerializer.Deserialize<Schema>(File.ReadAllText(Path.Combine(root, "tools/NativeAbi.schema.json")), new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
         var enums = schema.Enums.Select(x => x.Name).ToHashSet();
-        var slices = new HashSet<string> { "string", "WaylandOutputEntry", "RuntimeInputEntry", "RuntimeWindowAction", "WireProcessEntry", "WireProcessLaunch" };
+        var slices = new HashSet<string> { "WaylandLayerSnapshot", "WaylandPopupSnapshot", "WireSurfaceEffect", "string", "WaylandOutputEntry", "RuntimeInputEntry", "RuntimeWindowAction", "WireProcessEntry", "WireProcessLaunch" };
         string Base(string t) => t.TrimEnd('?');
         bool Optional(string t) => t.EndsWith('?');
         bool List(string t) => Base(t).StartsWith("List<");
@@ -79,6 +79,7 @@ internal static class NativeAbiGenerator
         {
             if (Optional(t)) return $"w.optional({v}.as_ref(), |v, w| Ok({RWrite(Base(t), "v")}))?";
             if (List(t)) return $"w.array({v}, |v, w| Ok({RWrite(Item(t), "v")}))?";
+            if (t == "LayerExclusiveZone") return $"encode_LayerExclusiveZone(&(*{v}).into(), w)?";
             if (enums.Contains(t)) return $"encode_{t}({v})";
             return t switch { "string" => $"w.string({v})?", "bool" => $"u8::from(*{v})", "int" or "uint" or "ulong" or "byte" or "float" or "double" => "*" + v, _ => $"encode_{t}({v}, w)?" };
         }
@@ -96,7 +97,7 @@ internal static class NativeAbiGenerator
             {
                 string expr = Base(f.Type) == "JsonElement" ? "None" : RRead(f.Type, "v." + f.Rust);
                 if (m.Name == "WireDecorationNode" && f.Name == "Children") expr = "r.array(v.children, |v, r, depth| decode_WireDecorationNode(v, r, depth).map(shojiwm_lib::ssd::bridge::WireDecorationChild::Node), depth + 1)?";
-                if (f.Type == "AnimationEasing") expr += ".into()";
+                if (f.Type is "AnimationEasing" or "LayerExclusiveZone") expr += ".into()";
                 rs.AppendLine($"{f.Rust}: {expr},");
             }
             rs.AppendLine(m.DecodeVia is null ? "}) }" : "}.try_into()?) }");

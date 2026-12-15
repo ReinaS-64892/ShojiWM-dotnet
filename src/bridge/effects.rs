@@ -242,3 +242,44 @@ impl TryFrom<EffectOutsets> for WireEffectOutsets {
         })
     }
 }
+
+use shojiwm_lib::ssd::window_model::LayerExclusiveZoneSnapshot;
+
+pub enum LayerZoneMode {
+    Exclusive,
+    Neutral,
+    DontCare,
+}
+
+pub struct LayerExclusiveZone {
+    pub mode: LayerZoneMode,
+    pub size: u32,
+}
+
+impl From<LayerExclusiveZoneSnapshot> for LayerExclusiveZone {
+    fn from(zone: LayerExclusiveZoneSnapshot) -> Self {
+        match zone {
+            LayerExclusiveZoneSnapshot::Exclusive { size } => Self {
+                mode: LayerZoneMode::Exclusive,
+                size,
+            },
+            LayerExclusiveZoneSnapshot::Neutral => Self {
+                mode: LayerZoneMode::Neutral,
+                size: 0,
+            },
+            LayerExclusiveZoneSnapshot::DontCare => Self {
+                mode: LayerZoneMode::DontCare,
+                size: 0,
+            },
+        }
+    }
+}
+impl From<LayerExclusiveZone> for LayerExclusiveZoneSnapshot {
+    fn from(zone: LayerExclusiveZone) -> Self {
+        match zone.mode {
+            LayerZoneMode::Exclusive => Self::Exclusive { size: zone.size },
+            LayerZoneMode::Neutral => Self::Neutral,
+            LayerZoneMode::DontCare => Self::DontCare,
+        }
+    }
+}

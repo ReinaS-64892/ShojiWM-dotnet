@@ -257,6 +257,37 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
         ? new() { Pipeline = [EffectStage.Blend(EffectInput.Backdrop(), "invalid")] }
         : text == "initial" ? new() { CapturePadding = 7, Pipeline = [EffectStage.Noise(.1f)] } : null;
 
+    public WindowEffects? EvaluateLayerEffects(ShojiWM.Wire.WaylandLayerSnapshot layer)
+    {
+        if (layer.Id == "other") throw new Exception("wrong output");
+        if (layer.Id == "invalid") return new() { Replace = new() {
+            Effect = new() { Input = EffectInput.Window(), Pipeline = [EffectStage.Noise()] },
+        } };
+        if (layer.Namespace != "パネル" || layer.Layer != ShojiWM.Wire.LayerKindSnapshot.Top ||
+            layer.ExclusiveZone is not { Mode: LayerZoneMode.Exclusive, Size: 30 } ||
+            layer.ExclusiveEdge != ShojiWM.Wire.LayerEdgeSnapshot.Top || !layer.Anchor.Top ||
+            layer.Position.X != -1 || layer.Margin.Left != 2 || layer.DesiredSize.Height != 30 ||
+            layer.KeyboardInteractivity != ShojiWM.Wire.KeyboardInteractivitySnapshot.OnDemand) return null;
+        return new() { Behind = new() {
+            Region = "blur-region", Effect = new() { Pipeline = [EffectStage.DualKawaseBlur()] },
+        } };
+    }
+
+    public WindowEffects? EvaluatePopupEffects(ShojiWM.Wire.WaylandPopupSnapshot popup)
+    {
+        if (popup.Id == "skip") throw new Exception("wrong output");
+        if (popup.ParentKind != ShojiWM.Wire.PopupParentKindSnapshot.Layer || popup.ParentId != "bar") return null;
+        return new() { Replace = new() {
+            Outsets = 4, Effect = new() {
+                Input = popup.Id == "invalid" ? EffectInput.Layer() : EffectInput.Popup(),
+                Pipeline = [EffectStage.Noise()],
+            },
+        } };
+    }
+
+    public OpaqueRegionPolicy? PopupOpaqueRegion(ShojiWM.Wire.WaylandPopupSnapshot popup) =>
+        popup.Id == "popup" ? OpaqueRegionPolicy.Ignore : null;
+
     public WindowEffects? EvaluateWindowEffects(WaylandWindow window)
     {
         if (failure == "effect")
