@@ -60,6 +60,7 @@ pub struct SwmEvaluateCachedInput {
     pub snapshot: *const AbiWaylandWindowSnapshot,
     pub window_id: ArenaString,
     pub context: SwmEvaluationContext,
+    pub tree_id: u64,
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -99,6 +100,7 @@ pub struct EvaluateResult {
     pub updates: *const AbiWireUpdates,
     pub managed_window: *const AbiWireManagedWindow,
     pub window_effects: *const AbiWindowEffects,
+    pub tree_id: u64,
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -195,11 +197,12 @@ impl std::fmt::Display for BridgeError {
 }
 #[derive(Debug)]
 pub struct EvaluationResponse {
-    pub node: WireDecorationNode,
+    pub node: Option<WireDecorationNode>,
     pub actions: Vec<RuntimeWindowAction>,
     pub managed_window: Option<shojiwm_lib::ssd::ManagedWindowState>,
     pub window_effects: Option<WireWindowEffectConfig>,
     pub updates: Option<Box<ConfigUpdates>>,
+    pub tree_id: u64,
 }
 #[derive(Debug)]
 pub struct HandlerResponse {
@@ -445,9 +448,12 @@ impl From<WireManagedWindow> for shojiwm_lib::ssd::ManagedWindowState {
 impl DecodePayload for EvaluateResult {
     type Owned = EvaluationResponse;
     fn decode(self, r: &mut Reader) -> Result<Self::Owned, String> {
-        let node = r.read(self.node)?;
+        if self.node.is_null() && self.tree_id == 0 {
+            return Err("missing composition tree without a cache ID".into());
+        }
         Ok(EvaluationResponse {
-            node: decode_WireDecorationNode(node, r, 0)?,
+            tree_id: self.tree_id,
+            node: r.optional(self.node, decode_WireDecorationNode, 0)?,
             actions: r.array(self.actions, decode_RuntimeWindowAction, 0)?,
             window_effects: r.optional(self.window_effects, decode_WindowEffects, 0)?,
             managed_window: r
@@ -732,11 +738,13 @@ pub struct EvaluateCachedRequest {
     pub snapshot: Option<WaylandWindowSnapshot>,
     pub window_id: String,
     pub context: EvaluationContext,
+    pub tree_id: u64,
 }
 impl EvaluateCachedRequest {
     pub fn borrowed(&self) -> Result<(Writer, SwmEvaluateCachedInput), String> {
         borrowed(|w| {
             Ok(SwmEvaluateCachedInput {
+                tree_id: self.tree_id,
                 snapshot: w.optional(self.snapshot.as_ref(), encode_WaylandWindowSnapshot)?,
                 window_id: w.string(&self.window_id)?,
                 context: self.context.encode(w)?,
@@ -1031,7 +1039,7 @@ mod tests {
         assert_eq!(offset_of!(SwmEvaluateInput, context), 16);
         assert_eq!(size_of::<SwmEvaluatePreviewInput>(), 56);
         assert_eq!(size_of::<SwmEvaluateCandidatePreviewInput>(), 56);
-        assert_eq!(size_of::<SwmEvaluateCachedInput>(), 64);
+        assert_eq!(size_of::<SwmEvaluateCachedInput>(), 72);
         assert_eq!(offset_of!(SwmEvaluateCachedInput, context), 24);
         assert_eq!(size_of::<SwmDeviceStateInput>(), 48);
         assert_eq!(offset_of!(SwmDeviceStateInput, layout), 40);
@@ -1050,7 +1058,9 @@ mod tests {
         assert_eq!(size_of::<SwmCommitAssemblyResult>(), 40);
         assert_eq!(size_of::<SwmStatusResult>(), 32);
         assert_eq!(offset_of!(SwmStatusResult, error), 24);
-        assert_eq!(size_of::<EvaluateResult>(), 48);
+        assert_eq!(size_of::<EvaluateResult>(), 56);
+        assert_eq!(offset_of!(SwmEvaluateCachedInput, tree_id), 64);
+        assert_eq!(offset_of!(EvaluateResult, tree_id), 48);
         assert_eq!(offset_of!(EvaluateResult, window_effects), 40);
         assert_eq!(offset_of!(EvaluateResult, managed_window), 32);
         assert_eq!(offset_of!(EvaluateResult, updates), 24);
@@ -1152,6 +1162,7 @@ mod tests {
                 length: 6,
             };
             root.write(EvaluateResult {
+                tree_id: 0,
                 managed_window: std::ptr::null(),
                 window_effects: std::ptr::null(),
                 updates: std::ptr::null(),
@@ -1170,7 +1181,7 @@ mod tests {
         }
         .decode(free)
         .unwrap();
-        assert_eq!(owned.node.kind, "Window"); // Actual allocation has already been freed.
+        assert_eq!(owned.node.unwrap().kind, "Window"); // Actual allocation has already been freed.
         let (ptr, arena) = allocation();
         let root = ptr.cast::<InvokeHandlerResult>();
         unsafe {

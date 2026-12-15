@@ -8,7 +8,7 @@ public sealed partial class RuntimeSession : IDisposable
 {
     private IWindowConfig? config;
     public RuntimeSession(IWindowConfig config) => this.config = config;
-    private sealed record RenderCache(object Inputs, RuntimeUpdates.Tracked<CompositionNode> Root,
+    private sealed record RenderCache(ulong TreeId, object Inputs, RuntimeUpdates.Tracked<CompositionNode> Root,
         RuntimeUpdates.Tracked<WireDecorationNode> Tree);
     private sealed record WindowEntry(WaylandWindowSnapshot Snapshot, Dictionary<string, (string Id, Action Callback)> Handlers,
         bool InitialConfigured = false, bool Committed = false, bool Closing = false, ulong DurationMs = 0, RuntimeUpdates.Regions? Regions = null,
@@ -16,6 +16,7 @@ public sealed partial class RuntimeSession : IDisposable
     private readonly Dictionary<string, WindowEntry> windows = [];
     private readonly List<RuntimeWindowAction> actions = [];
     private ulong nextHandlerId;
+    private ulong nextTreeId;
     private readonly string generationId = Guid.NewGuid().ToString("N");
     private bool enabled;
     private ConfigurationBuilder registrations = new();
@@ -78,7 +79,13 @@ public sealed partial class RuntimeSession : IDisposable
             var snapshot = request.Snapshot ??
                 (windows.TryGetValue(request.WindowId, out var cached) ? cached.Snapshot : null)
                 ?? throw new InvalidOperationException("evaluate requires a snapshot or a known windowId");
-            return Render(ValidateSnapshot(snapshot, request.WindowId), request.Context, false, reuse: true) with { Updates = changes.Complete() };
+            var knownTree = request.TreeId != 0 && windows.TryGetValue(request.WindowId, out var entry)
+                && entry.Cache?.TreeId == request.TreeId;
+            var result = Render(ValidateSnapshot(snapshot, request.WindowId), request.Context, false, reuse: true);
+            return result with {
+                ReuseTree = knownTree && request.TreeId == result.TreeId,
+                Updates = changes.Complete(),
+            };
         } finally { actions.Clear(); }
     }
     public HandlerInvocationResult InvokeHandler(InvokeHandlerRequest request)
@@ -226,7 +233,7 @@ public sealed partial class RuntimeSession : IDisposable
             handlers = previous!.Handlers;
             regions = previous.Regions;
         } else if (tracked is not null) {
-            cache = new(inputs!, tracked, updates.Track(BuildTree));
+            cache = new(checked(++nextTreeId), inputs!, tracked, updates.Track(BuildTree));
         }
         var tree = cache?.Tree.Value ?? BuildTree();
         var effects = current.EvaluateWindowEffects(window);
@@ -234,7 +241,11 @@ public sealed partial class RuntimeSession : IDisposable
             registrations.Updates.EndRender(snapshot.Id);
             windows[snapshot.Id] = windows[snapshot.Id] with { Handlers = handlers, Regions = regions, Cache = cache };
         }
-        return new(tree, [.. actions]) { WindowEffects = effects, ManagedWindow = composition is ManagedWindow root ? new(root) : null };
+        return new(tree, [.. actions]) {
+            TreeId = cache?.TreeId ?? 0,
+            WindowEffects = effects,
+            ManagedWindow = composition is ManagedWindow root ? new(root) : null,
+        };
     }
     private void Disable(string reason)
     {

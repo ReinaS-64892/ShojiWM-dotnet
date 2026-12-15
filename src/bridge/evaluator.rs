@@ -69,6 +69,30 @@ impl Drop for PendingAssembly {
     }
 }
 
+#[derive(Debug)]
+struct CachedWindow {
+    snapshot: WaylandWindowSnapshot,
+    result: DecorationEvaluationResult,
+    tree_id: u64,
+}
+
+impl CachedWindow {
+    fn unchanged(&self) -> DecorationCachedEvaluationResult {
+        DecorationCachedEvaluationResult {
+            node: None,
+            node_patches: Vec::new(),
+            transform: self.result.transform,
+            managed_window: self.result.managed_window.clone(),
+            window_effects: self.result.window_effects.clone(),
+            window_effect_uniform_only: false,
+            dirty_node_ids: Vec::new(),
+            managed_window_only: true,
+            next_poll_in_ms: self.result.next_poll_in_ms,
+            actions: Vec::new(),
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 struct RuntimeState {
     // Notification and cache invalidation have different lifetimes. Sending a
@@ -85,7 +109,7 @@ struct RuntimeState {
     failure: Option<String>,
     displays: BTreeMap<String, WaylandOutputSnapshot>,
     inputs: BTreeMap<String, RuntimeInputDeviceSnapshot>,
-    windows: BTreeMap<String, (WaylandWindowSnapshot, DecorationEvaluationResult)>,
+    windows: BTreeMap<String, CachedWindow>,
 }
 
 impl RuntimeState {
@@ -218,7 +242,7 @@ impl DotNetDecorationEvaluator {
             .lock()?
             .windows
             .values()
-            .map(|(snapshot, _)| snapshot.clone())
+            .map(|entry| entry.snapshot.clone())
             .collect())
     }
 
@@ -572,8 +596,8 @@ impl DotNetDecorationEvaluator {
             | WindowRequest::Minimize { window, .. }
             | WindowRequest::Fullscreen { window, .. }
             | WindowRequest::Activate { window, .. } => {
-                if let Some((snapshot, _)) = state.windows.get_mut(&window.id) {
-                    snapshot.clone_from(window);
+                if let Some(entry) = state.windows.get_mut(&window.id) {
+                    entry.snapshot.clone_from(window);
                 }
                 RuntimeReply::WindowStateRequest(DecorationWindowStateRequestInvocation {
                     invoked,
@@ -692,7 +716,7 @@ impl DotNetDecorationEvaluator {
         live: bool,
         response: EvaluationResponse,
     ) -> Result<DecorationEvaluationResult, DecorationEvaluationError> {
-        let node = Self::decode_response_tree(Some(response.node), true)?.ok_or_else(|| {
+        let node = Self::decode_response_tree(response.node, true)?.ok_or_else(|| {
             DecorationEvaluationError::RuntimeProtocol("missing composition tree".into())
         })?;
         let window_effects = response.window_effects.map(TryInto::try_into).transpose()?;
@@ -722,11 +746,17 @@ impl DotNetDecorationEvaluator {
             context: Self::context(&state, now_ms),
         };
         let response = self.use_host(&mut state, |host| host.evaluate(request))?;
+        let tree_id = response.tree_id;
         let result = self.evaluation_result(&mut state, true, response)?;
         state.refreshed(&snapshot.id);
-        state
-            .windows
-            .insert(snapshot.id.clone(), (snapshot.clone(), result.clone()));
+        state.windows.insert(
+            snapshot.id.clone(),
+            CachedWindow {
+                snapshot: snapshot.clone(),
+                result: result.clone(),
+                tree_id,
+            },
+        );
         Ok(result)
     }
     fn render_preview(
@@ -770,18 +800,48 @@ impl DotNetDecorationEvaluator {
             return self.render(snapshot, now_ms).map(Into::into);
         }
         let mut state = self.lock()?;
+        let previous_id = state.windows.get(&snapshot.id).map_or(0, |w| w.tree_id);
         let request = EvaluateCachedRequest {
+            tree_id: previous_id,
             snapshot: Some(snapshot.clone()),
             window_id: snapshot.id.clone(),
             context: Self::context(&state, now_ms),
         };
         let response = self.use_host(&mut state, |host| host.evaluate_cached(request))?;
+        let tree_id = response.tree_id;
+        if response.node.is_none() {
+            if tree_id == 0 || tree_id != previous_id {
+                return Err(DecorationEvaluationError::RuntimeProtocol(
+                    "cached evaluation omitted an unknown tree".into(),
+                ));
+            }
+            let effects = response.window_effects.map(TryInto::try_into).transpose()?;
+            self.publish_callback(&mut state, response.updates)?;
+            state.refreshed(&snapshot.id);
+            let entry = state
+                .windows
+                .get_mut(&snapshot.id)
+                .expect("matched cached tree");
+            entry.snapshot.clone_from(snapshot);
+            let managed = response.managed_window.unwrap_or_default();
+            entry.result.transform = managed.transform;
+            entry.result.managed_window = managed;
+            entry.result.window_effects = effects;
+            let mut cached = entry.unchanged();
+            cached.actions = response.actions;
+            return Ok(cached);
+        }
         let result = self.evaluation_result(&mut state, true, response)?;
         state.refreshed(&snapshot.id);
-        let previous = state
-            .windows
-            .insert(snapshot.id.clone(), (snapshot.clone(), result.clone()));
-        let old = previous.as_ref().map(|(_, result)| &result.node);
+        let previous = state.windows.insert(
+            snapshot.id.clone(),
+            CachedWindow {
+                snapshot: snapshot.clone(),
+                result: result.clone(),
+                tree_id,
+            },
+        );
+        let old = previous.as_ref().map(|entry| &entry.result.node);
         Ok(super::composition::cached_update(old, result))
     }
     fn decode_response_tree(
@@ -932,21 +992,17 @@ impl DecorationEvaluator for DotNetDecorationEvaluator {
         if let Some(error) = &state.failure {
             return Err(DecorationEvaluationError::RuntimeProtocol(error.clone()));
         }
-        let (snapshot, result) = state.windows.get(window_id).cloned().ok_or_else(|| {
+        let entry = state.windows.get(window_id).ok_or_else(|| {
             DecorationEvaluationError::RuntimeProtocol(format!(
                 "unknown cached window: {window_id}"
             ))
         })?;
-        let stale = state.stale.contains(window_id);
-        drop(state);
-        if force_full || stale {
+        if force_full || state.stale.contains(window_id) {
+            let snapshot = entry.snapshot.clone();
+            drop(state);
             return self.render_cached(&snapshot, now_ms, force_full);
         }
-        let mut cached: DecorationCachedEvaluationResult = result.into();
-        cached.node = None;
-        cached.managed_window_only = true;
-        cached.actions.clear();
-        Ok(cached)
+        Ok(entry.unchanged())
     }
 
     fn invoke_handler(
@@ -971,7 +1027,10 @@ impl DecorationEvaluator for DotNetDecorationEvaluator {
             .map(|_| response.managed_window.unwrap_or_default());
         if let (Some(node), Some(managed)) = (&node, &managed_window) {
             state.refreshed(window_id);
-            if let Some((_, cached)) = state.windows.get_mut(window_id) {
+            if let Some(entry) = state.windows.get_mut(window_id) {
+                // Handler replies carry a full tree without a cache ID.
+                entry.tree_id = 0;
+                let cached = &mut entry.result;
                 cached.node = node.clone();
                 cached.window_effects = window_effects.clone();
                 cached.transform = managed.transform;

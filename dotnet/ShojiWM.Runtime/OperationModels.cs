@@ -14,7 +14,7 @@ public sealed record EvaluationContext(ulong NowMs,
 public sealed record EvaluateRequest(WaylandWindowSnapshot Snapshot, string? WindowId, EvaluationContext Context);
 public sealed record EvaluatePreviewRequest(WaylandWindowSnapshot Snapshot, string? WindowId, EvaluationContext Context);
 public sealed record EvaluateCandidatePreviewRequest(WaylandWindowSnapshot Snapshot, string? WindowId, EvaluationContext Context);
-public sealed record EvaluateCachedRequest(WaylandWindowSnapshot? Snapshot, string WindowId, EvaluationContext Context);
+public sealed record EvaluateCachedRequest(WaylandWindowSnapshot? Snapshot, string WindowId, EvaluationContext Context, ulong TreeId = 0);
 public sealed record InvokeHandlerRequest(string WindowId, string HandlerId, EvaluationContext Context);
 internal sealed record DeviceStateRequest(EvaluationContext Context, KeyboardLayoutSnapshot? Layout);
 internal sealed record PointerMoveRequest(PointerMoveEventSnapshot Event, bool Async);
@@ -42,6 +42,8 @@ public sealed record LifecycleDisableRequest(string Reason);
 
 public sealed record EvaluationResult(WireDecorationNode Node, IReadOnlyList<RuntimeWindowAction> Actions)
 {
+    internal ulong TreeId { get; init; }
+    internal bool ReuseTree { get; init; }
     public WindowEffects? WindowEffects { get; init; }
     internal WireManagedWindow? ManagedWindow { get; init; }
     internal WireUpdates? Updates { get; init; }

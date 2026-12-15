@@ -48,7 +48,7 @@ internal static unsafe class ArenaTests
         Check(sizeof(SwmWorkspaceActivateInput) == 24 && Alignment<SwmWorkspaceActivateInput>() == 8);
         Check(sizeof(SwmEvaluateInput) == 56 && Alignment<SwmEvaluateInput>() == 8);
         Check(sizeof(SwmEvaluatePreviewInput) == 56 && sizeof(SwmEvaluateCandidatePreviewInput) == 56);
-        Check(sizeof(SwmEvaluateCachedInput) == 64 && sizeof(SwmInvokeHandlerInput) == 72 && sizeof(SwmEvaluationContext) == 40);
+        Check(sizeof(SwmEvaluateCachedInput) == 72 && sizeof(SwmInvokeHandlerInput) == 72 && sizeof(SwmEvaluationContext) == 40);
         Check(Marshal.OffsetOf<SwmEvaluationContext>(nameof(SwmEvaluationContext.Displays)) == 8);
         Check(Marshal.OffsetOf<SwmEvaluationContext>(nameof(SwmEvaluationContext.Inputs)) == 24);
         Check(Marshal.OffsetOf<SwmEvaluateInput>(nameof(SwmEvaluateInput.WindowId)) == 8);
@@ -84,7 +84,9 @@ internal static unsafe class ArenaTests
         Check(Marshal.OffsetOf<SwmCommitAssemblyResult>(nameof(SwmCommitAssemblyResult.Value)) == 24);
         Check(Marshal.OffsetOf<SwmCommitAssemblyResult>(nameof(SwmCommitAssemblyResult.Error)) == 32);
         Check(sizeof(AbiDimension) == 24 && sizeof(AbiClickDescriptor) == 24 && sizeof(AbiFontFamily) == 16 && sizeof(AbiResizeHitArea) == 16);
-        Check(sizeof(SwmEvaluateResult) == 40 && sizeof(EvaluateResult) == 48);
+        Check(sizeof(SwmEvaluateResult) == 40 && sizeof(EvaluateResult) == 56);
+        Check(Marshal.OffsetOf<SwmEvaluateCachedInput>(nameof(SwmEvaluateCachedInput.TreeId)) == 64);
+        Check(Marshal.OffsetOf<EvaluateResult>(nameof(EvaluateResult.TreeId)) == 48);
         Check(Marshal.OffsetOf<SwmEvaluateResult>(nameof(SwmEvaluateResult.Arena)) == 8);
         Check(Marshal.OffsetOf<SwmEvaluateResult>(nameof(SwmEvaluateResult.Value)) == 24);
         Check(Marshal.OffsetOf<SwmEvaluateResult>(nameof(SwmEvaluateResult.Error)) == 32);

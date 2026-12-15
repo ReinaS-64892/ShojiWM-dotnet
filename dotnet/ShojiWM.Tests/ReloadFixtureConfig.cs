@@ -293,6 +293,8 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
 
     public WindowEffects? EvaluateWindowEffects(WaylandWindow window)
     {
+        if (window.Id == "5" && !window.IsFocused)
+            return new() { Behind = new() { Effect = new() { Pipeline = [EffectStage.DualKawaseBlur()] } } };
         if (failure == "effect")
             return new() { Replace = new() { Effect = new() { Pipeline = [EffectStage.Blend(EffectInput.Window(), "invalid")] } } };
         if (text != "initial" || window.Id != "1" || window.Title == "patch-label") return null;

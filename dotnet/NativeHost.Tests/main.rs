@@ -4,10 +4,10 @@ use host::InProcessDotNetHost;
 use serde_json::json;
 #[path = "../../src/bridge/arena.rs"]
 mod arena;
-#[path = "../../src/bridge/native.rs"]
-mod native;
 #[path = "../../src/bridge/effects.rs"]
 mod effects;
+#[path = "../../src/bridge/native.rs"]
+mod native;
 #[path = "../../src/bridge/native_generated.rs"]
 mod native_generated;
 use std::{
@@ -165,7 +165,14 @@ fn main() {
         .unwrap();
     assert!(enabled.debug_config.is_some());
     let first = evaluate(&host).unwrap();
-    assert_eq!(child(&first.node, 0).props.text.as_deref().unwrap(), text);
+    assert_eq!(
+        child(first.node.as_ref().unwrap(), 0)
+            .props
+            .text
+            .as_deref()
+            .unwrap(),
+        text
+    );
     let preview = host
         .lock()
         .unwrap()
@@ -180,17 +187,36 @@ fn main() {
         .lock()
         .unwrap()
         .evaluate_cached(native::EvaluateCachedRequest {
+            tree_id: 0,
             snapshot: None,
             window_id: "1".into(),
             context: context(),
         })
         .unwrap();
     assert_eq!(
-        child(&cached.node, 0).props.text,
-        child(&first.node, 0).props.text
+        child(cached.node.as_ref().unwrap(), 0).props.text,
+        child(first.node.as_ref().unwrap(), 0).props.text
     );
+    let cached_tree = |tree_id| {
+        let mut window = snapshot();
+        window.id = "5".into();
+        host.lock()
+            .unwrap()
+            .evaluate_cached(native::EvaluateCachedRequest {
+                snapshot: Some(window),
+                window_id: "5".into(),
+                context: context(),
+                tree_id,
+            })
+            .unwrap()
+    };
+    let full = cached_tree(0);
+    assert!(full.tree_id != 0 && full.node.is_some());
+    let reused = cached_tree(full.tree_id);
+    assert!(reused.node.is_none() && reused.tree_id == full.tree_id);
+    assert!(cached_tree(full.tree_id + 1).node.is_some());
     assert!(host.lock().unwrap().drain_preload().is_ok());
-    let mut previous = handler(&first.node).unwrap().to_owned();
+    let mut previous = handler(first.node.as_ref().unwrap()).unwrap().to_owned();
     let mut ids = HashSet::from([previous.clone()]);
     for generation in 0..20 {
         settings(&format!("generation-{generation}"), "");
@@ -208,10 +234,14 @@ fn main() {
         assert!(invoke(&host, &previous).unwrap().invoked == false);
         let tree = evaluate(&host).unwrap();
         assert_eq!(
-            child(&tree.node, 0).props.text.as_deref().unwrap(),
+            child(tree.node.as_ref().unwrap(), 0)
+                .props
+                .text
+                .as_deref()
+                .unwrap(),
             format!("generation-{generation}")
         );
-        previous = handler(&tree.node).unwrap().into();
+        previous = handler(tree.node.as_ref().unwrap()).unwrap().into();
         assert!(ids.insert(previous.clone()));
         let action = invoke(&host, &previous).unwrap();
         assert!(action.invoked);
@@ -261,7 +291,7 @@ fn main() {
             .contains("still referenced")
     );
     let tree = evaluate(&host).unwrap();
-    let id = handler(&tree.node).unwrap();
+    let id = handler(tree.node.as_ref().unwrap()).unwrap();
     assert!(invoke(&host, id).is_ok());
     assert!(prepare(&host, &fixture).is_ok());
     assert!(host.lock().unwrap().abort_assembly().is_ok());

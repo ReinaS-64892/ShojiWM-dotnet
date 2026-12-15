@@ -1,4 +1,4 @@
-//! Local ABI v26 memory primitives. Foreign pointers never leave the host thread.
+//! Local ABI v27 memory primitives. Foreign pointers never leave the host thread.
 #![allow(non_snake_case)]
 use std::mem::{align_of, size_of};
 pub const MAX_ARENA_SIZE: usize = 8 * 1024 * 1024;

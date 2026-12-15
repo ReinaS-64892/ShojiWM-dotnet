@@ -14,7 +14,14 @@
 初回起動の `preload()` は同期処理です。managed configuration の初期化・検証・切り替えも
 反映時点の同期処理ですが、reload の C# コンパイルは compositor thread で実行しません。
 
-## Native transport ABI v26
+## Native transport ABI v27
+
+v27 では `SwmEvaluateCachedInput` と `EvaluateResult` の末尾に 64 bit の `TreeId` を追加しました。
+Rust と .NET の両方を再ビルドしてください。ID は設定世代内で採番し、0 は再利用不可です。
+同じウィンドウの前回の ID が双方で一致し、今回の評価でも変わらなければ、
+`SWMEvaluateCached` はツリーのポインターを NULL にして返します。
+効果、コマンド、設定更新は引き続き反映されます。
+全評価とプレビューでは常にツリーが必要です。
 
 Rust ↔ .NET の実行時通信は、操作別 `SWM*` unmanaged export に移行しました。
 JSON invoke、requestId、ExternalRuntimeRequest/Response は廃止しています。
@@ -118,7 +125,7 @@ native response allocation が一回であることは回帰テストでも検�
 | window.composition | 一部（ManagedWindow、ShaderEffect、WindowBorder、Box、Label、Button、AppIcon、Image、ClientWindow、FontWeight、Fragment、キー付き子要素、ReactiveChildren） | プロパティ単位のリアクティブ更新 |
 | window.decoration / event | 一部（装飾方針、評価、プレビュー、クリック、ホバー、押下状態、open、initial configure、first commit、focus、start close、close） | アニメーション描画、実セッションでの装飾切り替え |
 | window の操作と要求 | 一部（移動・リサイズ通知、最大化・最小化・全画面・activate 要求への応答、close、focus などの発行） | リアクティブ更新 |
-| signals / scheduler / runtime | 一部（ウィンドウ単位の依存追跡・状態、派生値のキャッシュ、同期 effect、ルート・子要素の依存追跡、差分ノードの送信、SchedulerTick、次回実行時刻） | C ABI のツリー転送量の削減 |
+| signals / scheduler / runtime | 一部（ウィンドウ単位の依存追跡・状態、派生値のキャッシュ、同期 effect、ルート・子要素の依存追跡、差分ノードの送信、SchedulerTick、次回実行時刻） | 部分変更時の C ABI 差分転送 |
 | animation / effect | 一部（配置・変形、矩形・オフセット・透明度のアニメーション予約と取消、装飾シェーダー、背景・ウィンドウ効果） | 実画面での補間・描画確認 |
 | layer / popup | 一部（出力別の効果、ポップアップの不透明領域方針、レイヤー通知、作業領域、レイヤー効果のシグナル依存） | レイヤーのアニメーション、実画面での確認 |
 | debug | 一部（DebugConfig の enable / commit 時反映） | 動的変更、設定解除 |
@@ -460,7 +467,7 @@ public object WindowRenderInputs(WaylandWindow window, RenderContext context) =>
 戻り値には子要素や操作ハンドラーが参照するシグナル以外の入力も含めてください。
 すべてシグナルなら固定値の `true` を返せます。既定の `null` は毎回ルートを構築します。
 描画時にコマンドを発行する設定では、発行も省略されるため既定のまま使ってください。
-C ABI へのツリー転送は毎回実行します。
+変更のないツリーはキャッシュ評価で C ABI への転送も省きます。部分変更時はツリー全体を転送し、
 compositor へ送る差分は従来どおり Rust 側で判定します。
 
 ## ManagedWindow による配置

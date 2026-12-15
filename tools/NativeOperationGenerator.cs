@@ -31,9 +31,10 @@ internal static class NativeOperationGenerator
             new($"Wayland{kind}SnapshotSlice", "Snapshots", $"ReadWayland{kind}SnapshotSlice(input.Snapshots, 0)"),
         ]), SurfaceEffects);
     private static readonly Result Evaluation = new("Evaluate", "EvaluateResult", "EvaluationResult", [
-        new("AbiWireDecorationNode*", "Node", "w.Put(WriteWireDecorationNode(v.Node, w, 0))"),
+        new("AbiWireDecorationNode*", "Node", "v.ReuseTree ? null : w.Put(WriteWireDecorationNode(v.Node, w, 0))"),
         new("RuntimeWindowActionSlice", "Actions", "WriteRuntimeWindowActionSlice(v.Actions, w, 0)"),
         Updates, ManagedWindow, WindowEffects,
+        new("ulong", "TreeId", "v.TreeId"),
     ]);
     private static readonly Result Handler = new("InvokeHandler", "InvokeHandlerResult", "HandlerInvocationResult", [
         new("AbiWireDecorationNode*", "Node", "v.Node is {} node ? w.Put(WriteWireDecorationNode(node, w, 0)) : null"),
@@ -69,6 +70,7 @@ internal static class NativeOperationGenerator
             new("AbiWaylandWindowSnapshot*", "Snapshot", "input.Snapshot == null ? null : ReadWaylandWindowSnapshot(*input.Snapshot, 0)"),
             new("ArenaString", "WindowId", "ReadString(input.WindowId)"),
             new("SwmEvaluationContext", "Context", "ReadContext(input.Context)"),
+            new("ulong", "TreeId", "input.TreeId"),
         ]), Evaluation),
         new("InvokeHandler", new("InvokeHandler", "SwmInvokeHandlerInput", [
             new("ArenaString", "WindowId", "ReadString(input.WindowId)"),

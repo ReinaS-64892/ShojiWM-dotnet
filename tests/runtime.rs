@@ -405,6 +405,20 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
         label(&evaluate(runtime.as_mut(), &subscriber)),
         Some("count=0")
     );
+    // Focus is an effect input only. Refresh it even when the managed
+    // runtime and the evaluator agree that the composition tree is unchanged.
+    for focused in [false, true] {
+        subscriber.is_focused = focused;
+        let update = RuntimeRequest::Decoration(DecorationRequest::EvaluateCached {
+            window_id: "5",
+            window: Some(&subscriber),
+            force_full: false,
+        });
+        assert!(matches!(runtime.request(2000., update).unwrap(),
+            RuntimeReply::CachedEvaluation(reply) if reply.managed_window_only &&
+                reply.node.is_none() && reply.node_patches.is_empty() &&
+                reply.window_effects.is_some() != focused));
+    }
     let cached_signal = RuntimeRequest::Decoration(DecorationRequest::EvaluateCached {
         window_id: "5",
         window: None,
