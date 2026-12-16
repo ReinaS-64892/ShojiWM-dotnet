@@ -322,13 +322,15 @@ public sealed partial class RuntimeSession : IDisposable
         var placement = new RuntimeUpdates.ReadSet();
         var managed = preview ? ResolvePlacement() : updates.Capture(placement, ResolvePlacement);
         if (!preview) window.Signals.UpdatePlacement(managed?.Rect);
-        var effects = current.EvaluateWindowEffects(window);
+        var effectReads = new RuntimeUpdates.ReadSet();
+        var effects = preview ? current.EvaluateWindowEffects(window)
+            : updates.Capture(effectReads, () => current.EvaluateWindowEffects(window));
         // Transport IDs also cover configurations that rebuild their root
         // every time. Only a reused render cache preserves the same ID.
         var treeId = preview ? 0 : cache is not null && ReferenceEquals(cache, prior)
             ? previous!.TreeId : checked(++nextTreeId);
         if (!preview) {
-            updates.EndRender(snapshot.Id, nodes, placement);
+            updates.EndRender(snapshot.Id, nodes, placement, effectReads);
             if (cache is null || !ReferenceEquals(cache, prior)) updates.FinishComponents(snapshot.Id, components);
             windows[snapshot.Id] = windows[snapshot.Id] with { Handlers = handlers, Regions = regions, Cache = cache, TreeId = treeId, Tree = tree };
         }

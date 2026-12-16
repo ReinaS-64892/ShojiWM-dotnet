@@ -7,6 +7,13 @@ internal sealed partial class RuntimeUpdates : ISignals, IWindowStateStore
     // Layer and window IDs are independent, even when their text is identical.
     internal readonly record struct SignalTarget(string Id, bool IsLayer = false);
 
+    // Keep overlapping reads separate until we decide which updates to deliver.
+    internal readonly record struct SourceScope(bool Decoration, bool Placement, bool Effect, string[]? Nodes)
+    {
+        internal static readonly SourceScope Structure = new(true, false, false, null);
+        internal string[]? Paths => Effect || (Decoration && Placement) ? null : Placement ? [] : Nodes;
+    }
+
     internal readonly record struct SignalValue(ulong Version, object? Value);
     // Never reuse a version from an aborted transaction.
     private ulong nextVersion;
@@ -24,9 +31,11 @@ internal sealed partial class RuntimeUpdates : ISignals, IWindowStateStore
         internal ImmutableDictionary<string, WindowSignals> Windows { get; init; } = ImmutableDictionary<string, WindowSignals>.Empty;
         internal ImmutableDictionary<(string Window, object Key), object> Local { get; init; } = ImmutableDictionary<(string, object), object>.Empty;
 
-        // Missing scope means full refresh. Empty paths mean placement only.
-        internal ImmutableDictionary<SignalTarget, ImmutableDictionary<object, string[]>> Scopes { get; init; } =
-            ImmutableDictionary<SignalTarget, ImmutableDictionary<object, string[]>>.Empty;
+        internal ImmutableDictionary<SignalTarget, ImmutableDictionary<object, SourceScope>> Scopes { get; init; } =
+            ImmutableDictionary<SignalTarget, ImmutableDictionary<object, SourceScope>>.Empty;
+
+        internal SourceScope ScopeFor(SignalTarget target, object source) =>
+            Scopes.GetValueOrDefault(target)?.GetValueOrDefault(source, SourceScope.Structure) ?? SourceScope.Structure;
 
         internal SignalGraph WithReads(SignalTarget id, ImmutableHashSet<object> next)
         {
@@ -150,7 +159,7 @@ internal sealed partial class RuntimeUpdates : ISignals, IWindowStateStore
                 owner.Graph = graph with { Values = graph.Values.SetItem(this, new(++owner.nextVersion, value)) };
                 if (graph.Readers.TryGetValue(this, out var targets))
                     foreach (var target in targets)
-                        owner.Invalidate(target, graph.Scopes.GetValueOrDefault(target)?.GetValueOrDefault(this));
+                        owner.Invalidate(target, graph.ScopeFor(target, this).Paths);
                 owner.Notify(this);
                 if (graph.Listeners.TryGetValue(this, out var listener)) listener();
             }
@@ -396,25 +405,29 @@ internal sealed partial class RuntimeUpdates : ISignals, IWindowStateStore
         finally { reads = saved; }
     }
 
-    internal void EndRender(string id, ReadSet tree, ReadSet? placement)
+    internal void EndRender(string id, ReadSet tree, ReadSet? placement, ReadSet? effects = null)
     {
         var target = new SignalTarget(id);
-        var full = reads!.Sources;
-        var scopes = ImmutableDictionary.CreateBuilder<object, string[]>();
-        if (tree.Nodes is { } nodes)
-            foreach (var (source, paths) in nodes)
-                if (!full.Contains(source) && placement?.Sources.Contains(source) != true)
-                    scopes.Add(source, paths.ToArray());
-        if (placement is not null) {
-            foreach (var source in placement.Sources)
-                if (!full.Contains(source) && !tree.Sources.Contains(source))
-                    scopes.Add(source, []);
-            full.UnionWith(placement.Sources);
+        var root = reads!.Sources;
+        var scopes = ImmutableDictionary.CreateBuilder<object, SourceScope>();
+        foreach (var source in tree.Sources) {
+            if (root.Contains(source)) continue;
+            var paths = tree.Nodes?.GetValueOrDefault(source);
+            scopes[source] = new(true, false, false, paths?.ToArray());
         }
-        full.UnionWith(tree.Sources);
+        if (placement is not null)
+            foreach (var source in placement.Sources)
+                scopes[source] = Scope(source) with { Placement = true };
+        if (effects is not null)
+            foreach (var source in effects.Sources)
+                scopes[source] = Scope(source) with { Effect = true };
+        root.UnionWith(scopes.Keys);
         EndRender(target);
         Graph = Graph with { Scopes = scopes.Count == 0 ? Graph.Scopes.Remove(target)
             : Graph.Scopes.SetItem(target, scopes.ToImmutable()) };
+
+        SourceScope Scope(object source) => scopes.TryGetValue(source, out var scope)
+            ? scope : root.Contains(source) ? SourceScope.Structure : default;
     }
 
     internal void EndRender(string id) => EndRender(new SignalTarget(id));

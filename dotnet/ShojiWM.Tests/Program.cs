@@ -700,6 +700,31 @@ Test("reactive key bindings publish sorted snapshots and roll back discarded edi
     }
 });
 
+Test("window dependencies retain overlapping decoration, placement and effect reads", () =>
+{
+    var updates = new RuntimeUpdates();
+    using var call = updates.Begin();
+    var root = updates.Create(1);
+    var node = updates.Create(2);
+    var effect = updates.Create(3);
+    updates.BeginRender();
+    _ = root.Value;
+    var tree = new RuntimeUpdates.ReadSet();
+    tree.Visit("root.Label");
+    updates.Capture(tree, () => root.Value + node.Value);
+    var placement = new RuntimeUpdates.ReadSet();
+    updates.Capture(placement, () => root.Value + node.Value);
+    var effects = new RuntimeUpdates.ReadSet();
+    updates.Capture(effects, () => effect.Value + node.Value);
+    updates.EndRender("1", tree, placement, effects);
+    node.Value++;
+    Check(call.Complete() is { DirtyWindowIds: ["1"], WindowScopes: [] });
+    var graph = updates.Committed.Signals;
+    Check(graph.ScopeFor(new("1"), root) is { Decoration: true, Placement: true, Effect: false, Nodes: null });
+    Check(graph.ScopeFor(new("1"), node) is { Decoration: true, Placement: true, Effect: true, Nodes: ["root.Label"] });
+    Check(graph.ScopeFor(new("1"), effect) is { Decoration: false, Placement: false, Effect: true });
+});
+
 Test("node notifications preserve full reads, merge placement and roll back changed paths", () =>
 {
     var updates = new RuntimeUpdates();
