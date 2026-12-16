@@ -87,16 +87,29 @@ internal sealed class WireManagedWindow
         AllowTearing = signals?.AllowTearing?.Value ?? root.AllowTearing;
         ZIndex = signals?.ZIndex?.Value ?? root.ZIndex;
         var transform = signals?.Transform?.Value ?? root.Transform;
+        var fields = transform.Signals;
+        var scale = fields?.Scale?.Value ?? transform.ExplicitScale;
         Transform = new() {
-            Origin = transform.ExplicitOrigin ?? boundTransform?.Origin?.Value ?? fallback.Origin,
-            TranslateX = transform.ExplicitX ?? boundTransform?.TranslateX?.Value ?? fallback.TranslateX,
-            TranslateY = transform.ExplicitY ?? boundTransform?.TranslateY?.Value ?? fallback.TranslateY,
-            ScaleX = transform.ScaleX ?? transform.ExplicitScale ?? boundTransform?.ScaleX?.Value ?? fallback.ScaleX,
-            ScaleY = transform.ScaleY ?? transform.ExplicitScale ?? boundTransform?.ScaleY?.Value ?? fallback.ScaleY,
+            Origin = ResolveOrigin(transform, fallback),
+            TranslateX = fields?.TranslateX?.Value ?? transform.ExplicitX ?? boundTransform?.TranslateX?.Value ?? fallback.TranslateX,
+            TranslateY = fields?.TranslateY?.Value ?? transform.ExplicitY ?? boundTransform?.TranslateY?.Value ?? fallback.TranslateY,
+            ScaleX = fields?.ScaleX?.Value ?? transform.ScaleX ?? scale ?? boundTransform?.ScaleX?.Value ?? fallback.ScaleX,
+            ScaleY = fields?.ScaleY?.Value ?? transform.ScaleY ?? scale ?? boundTransform?.ScaleY?.Value ?? fallback.ScaleY,
             Opacity = Visible && !Idle ? signals?.Opacity?.Value ?? root.ExplicitOpacity
                 ?? (float)(boundTransform?.Opacity?.Value ?? fallback.Opacity) : 0,
         };
         OpaqueRegion = root.OpaqueRegion;
+    }
+
+    private static TransformOrigin ResolveOrigin(ManagedWindowTransform transform, WindowTransformSettings fallback)
+    {
+        var fields = transform.Signals;
+        var origin = fields?.Origin?.Value ?? transform.ExplicitOrigin;
+        var inherited = origin is null ? fallback.Signals : null;
+        origin ??= inherited?.Origin?.Value ?? fallback.Origin;
+        var x = fields?.OriginX ?? inherited?.OriginX;
+        var y = fields?.OriginY ?? inherited?.OriginY;
+        return x is null && y is null ? origin : new() { X = x?.Value ?? origin.X, Y = y?.Value ?? origin.Y };
     }
     public ManagedWindowRectSnapshot? Rect { get; init; }
     public string? WorkspaceName { get; init; }

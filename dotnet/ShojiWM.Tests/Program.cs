@@ -1142,6 +1142,44 @@ Test("window transforms survive cached renders, isolate preview, roll back and e
     Check(session.Evaluate(Evaluate()).ManagedWindow!.Transform.TranslateX == 12);
 });
 
+Test("managed transform fields track cached placement and roll back failed updates", () =>
+{
+    var config = new BoundTransformConfig();
+    using var session = new RuntimeSession(config);
+    session.LifecycleEnable(new("initial"));
+    var first = session.Evaluate(Evaluate());
+    Check(first.ManagedWindow!.Transform is { Origin: { X: .5, Y: .25 }, TranslateX: 8, TranslateY: -2,
+        ScaleX: .5, ScaleY: 1, Opacity: .75f });
+    var cached = Cached() with { TreeId = first.TreeId };
+    Check(Failure(() => session.InvokeKeyBinding(new("fail"))).Contains("rejected"));
+    Check(session.EvaluateCached(cached).ManagedWindow!.Transform.ScaleX == .5);
+    Check(session.InvokeKeyBinding(new("change")).Updates!.WindowScopes is [{ NodeIds: [] }]);
+    var after = session.EvaluateCached(cached);
+    Check(after.ReuseTree && config.Renders == 1);
+    Check(after.ManagedWindow!.Transform is { Origin: { X: 0, Y: .25 }, TranslateX: 8, TranslateY: 0,
+        ScaleX: 0, ScaleY: 1, Opacity: .75f });
+});
+
+Test("managed transform signals override static axes and snapshot a shared scale once", () =>
+{
+    var updates = new RuntimeUpdates();
+    using var call = updates.Begin();
+    var shared = updates.Create(.75);
+    var reads = 0;
+    var fields = new ManagedWindowTransformSignals {
+        Scale = shared.Map(x => { reads++; return x; }),
+        Origin = updates.Create(new TransformOrigin { X = .25, Y = .5 }),
+        OriginY = shared,
+    };
+    WireManagedWindow Snapshot(ManagedWindowTransformSignals bindings) => new(new() {
+        Transform = new() { Signals = bindings, Scale = 1, TranslateX = -1 },
+    }, new() { Signals = new() { OriginX = shared } });
+    Check(Snapshot(fields).Transform is { ScaleX: .75, ScaleY: .75, Origin: { X: .25, Y: .75 } });
+    Check(reads == 1);
+    var overridden = fields with { ScaleX = updates.Create(1d), ScaleY = updates.Create(.5), TranslateX = updates.Create(0d) };
+    Check(Snapshot(overridden).Transform is { ScaleX: 1, ScaleY: .5, TranslateX: 0 });
+});
+
 Test("managed transforms inherit per axis and respect explicit identity overrides", () =>
 {
     var fallback = new WindowTransformSettings {
@@ -2293,6 +2331,33 @@ sealed class StackConfig : IWindowConfig
     public CompositionNode RenderWindow(WaylandWindow window, RenderContext context) => new ManagedWindow {
         Signals = new() { ZIndex = Stack.ZIndex(window) }, Children = [new ClientWindow()],
     };
+}
+
+sealed class BoundTransformConfig : IWindowConfig
+{
+    private ISignal<double> value = null!;
+    public int Renders;
+    public void Configure(IConfigBuilder config)
+    {
+        value = config.Signals.Create(.5);
+        config.Events.Open += window => window.Transform = new() {
+            TranslateX = 8, Opacity = .75, Signals = new() { OriginY = config.Signals.Create(.25) },
+        };
+        config.Key.Bind("fail", "Super+F", () => { value.Value = 2; throw new InvalidOperationException("rejected"); });
+        config.Key.Bind("change", "Super+C", () => value.Value = 0);
+    }
+    public object WindowRenderInputs(WaylandWindow window, RenderContext context) => true;
+    public CompositionNode RenderWindow(WaylandWindow window, RenderContext context)
+    {
+        Renders++;
+        return new ManagedWindow {
+            Transform = new() {
+                Scale = 3, ScaleY = 1, TranslateY = 7,
+                Signals = new() { OriginX = value, Scale = value, TranslateY = value.Map(x => -4 * x) },
+            },
+            Children = [new ClientWindow()],
+        };
+    }
 }
 
 sealed class TransformConfig : IWindowConfig

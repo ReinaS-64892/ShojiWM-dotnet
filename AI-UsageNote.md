@@ -894,7 +894,24 @@ public void Configure(IConfigBuilder config)
 イベントから `window.Transform = window.Transform with { TranslateX = 12 };` のように変更できます。
 
 `ManagedWindow` で明示した項目はウィンドウ側の値より優先されます。
+`ManagedWindow.Transform.Signals` で変形の各項目を個別にバインドできます。
+同じ項目に固定値とシグナルがある場合はシグナルを優先し、
 拡大率は軸ごとの指定、両軸共通の `Scale`、ウィンドウ側の値の順に解決します。
+たとえば次の設定は右端を固定し、水平方向だけを伸縮します。
+
+```csharp
+new ManagedWindow {
+    Transform = new() {
+        Origin = new() { X = 1, Y = .5 },
+        Signals = new() { ScaleX = scale },
+    },
+    Children = [new ClientWindow()],
+}
+```
+
+`window.Transform.Signals` と `ManagedWindow.Transform.Signals` はどちらも `OriginX` と
+`OriginY` を受け取ります。軸ごとのシグナルは同じ側の `Origin` より優先されます。
+`ManagedWindow` で原点の片軸だけを指定すると、もう一方はウィンドウ側の値を引き継ぎます。
 `Visible = false` または `Idle = true` のとき透明度は 0 です。
 シグナルによる変形だけが変わる場合は配置の変更として通知します。
 

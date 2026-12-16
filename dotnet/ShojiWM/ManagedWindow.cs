@@ -15,6 +15,7 @@ public enum OpaqueRegionPolicy { Trust, Ignore }
 
 public sealed class ManagedWindowTransform
 {
+    public ManagedWindowTransformSignals? Signals { get; init; }
     // Explicit identity values override a per-window transform too.
     internal TransformOrigin? ExplicitOrigin { get; private init; }
     internal double? ExplicitX { get; private init; }

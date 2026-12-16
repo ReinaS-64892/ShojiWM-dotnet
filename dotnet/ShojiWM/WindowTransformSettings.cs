@@ -14,12 +14,23 @@ public sealed record WindowTransformSettings
     public WindowTransformSignals? Signals { get; init; }
 }
 
-public sealed record WindowTransformSignals
+public abstract record TransformSignals
 {
     public IReadOnlySignal<TransformOrigin>? Origin { get; init; }
+    public IReadOnlySignal<double>? OriginX { get; init; }
+    public IReadOnlySignal<double>? OriginY { get; init; }
     public IReadOnlySignal<double>? TranslateX { get; init; }
     public IReadOnlySignal<double>? TranslateY { get; init; }
     public IReadOnlySignal<double>? ScaleX { get; init; }
     public IReadOnlySignal<double>? ScaleY { get; init; }
+}
+
+public sealed record ManagedWindowTransformSignals : TransformSignals
+{
+    public IReadOnlySignal<double>? Scale { get; init; }
+}
+
+public sealed record WindowTransformSignals : TransformSignals
+{
     public IReadOnlySignal<double>? Opacity { get; init; }
 }
