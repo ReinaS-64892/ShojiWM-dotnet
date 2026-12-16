@@ -16,6 +16,7 @@ public sealed partial class RuntimeSession
             if (windows.TryGetValue(snapshot.Id, out var entry))
                 windows[snapshot.Id] = entry with { DurationMs = duration };
         }) {
+            StateStore = registrations.Updates,
             Signals = registrations.Updates.ObserveSignals(snapshot),
             Animation = registrations.Updates.Animation(new(snapshot.Id)),
         };

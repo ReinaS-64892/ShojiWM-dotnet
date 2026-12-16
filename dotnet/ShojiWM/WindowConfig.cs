@@ -42,6 +42,13 @@ public sealed class WaylandWindow(WaylandWindowSnapshot snapshot, Action<Runtime
         get => field ?? throw new InvalidOperationException("No active window animation controller");
         internal init;
     }
+    internal IWindowStateStore? StateStore { get; init; }
+    public ISignal<T> State<T>(WindowStateKey<T> key)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        return (StateStore ?? throw new InvalidOperationException("No active window state store")).Get(this, key);
+    }
+
     public WindowSignals Signals { get => field ??= new(Snapshot); internal init; }
     public WindowTransformSettings Transform
     {

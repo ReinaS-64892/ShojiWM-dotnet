@@ -2,7 +2,7 @@ using System.Collections.Immutable;
 
 namespace ShojiWM.Runtime;
 
-internal sealed partial class RuntimeUpdates : ISignals
+internal sealed partial class RuntimeUpdates : ISignals, IWindowStateStore
 {
     // Layer and window IDs are independent, even when their text is identical.
     internal readonly record struct SignalTarget(string Id, bool IsLayer = false);
@@ -22,7 +22,7 @@ internal sealed partial class RuntimeUpdates : ISignals
         internal ImmutableDictionary<object, ImmutableHashSet<SignalTarget>> Readers { get; init; } = ImmutableDictionary<object, ImmutableHashSet<SignalTarget>>.Empty;
         internal ImmutableDictionary<string, LayerSignals> LayerSources { get; init; } = ImmutableDictionary<string, LayerSignals>.Empty;
         internal ImmutableDictionary<string, WindowSignals> Windows { get; init; } = ImmutableDictionary<string, WindowSignals>.Empty;
-        internal ImmutableDictionary<(string Window, string Key), object> Local { get; init; } = ImmutableDictionary<(string, string), object>.Empty;
+        internal ImmutableDictionary<(string Window, object Key), object> Local { get; init; } = ImmutableDictionary<(string, object), object>.Empty;
 
         // Missing scope means full refresh. Empty paths mean placement only.
         internal ImmutableDictionary<SignalTarget, ImmutableDictionary<object, string[]>> Scopes { get; init; } =
@@ -133,7 +133,8 @@ internal sealed partial class RuntimeUpdates : ISignals
         }
     }
 
-    private sealed class Source<T>(RuntimeUpdates owner, T initial, bool component = false) : ISignal<T>
+    private sealed class Source<T>(RuntimeUpdates owner, T initial, bool component = false,
+        (string Window, object Key)? local = null) : ISignal<T>
     {
         public T Value
         {
@@ -158,6 +159,8 @@ internal sealed partial class RuntimeUpdates : ISignals
         public T Peek() => owner.Graph.Values.TryGetValue(this, out var value) ? (T)value.Value! : initial;
         private void CheckMounted()
         {
+            if (local is { } key && owner.Graph.Local.GetValueOrDefault(key) != this)
+                throw new ObjectDisposedException(nameof(WaylandWindow));
             if (component && !owner.Graph.HookValues.ContainsKey(this))
                 throw new ObjectDisposedException("Component");
         }
@@ -339,12 +342,32 @@ internal sealed partial class RuntimeUpdates : ISignals
     {
         CheckActive();
         ArgumentException.ThrowIfNullOrEmpty(key);
+        ArgumentNullException.ThrowIfNull(initialize);
+        return LocalState(window, key, initialize);
+    }
+
+    ISignal<T> IWindowStateStore.Get<T>(WaylandWindow window, WindowStateKey<T> key)
+    {
+        CheckActive();
+        return LocalState<T>(window, key);
+    }
+
+    private readonly HashSet<(string Window, object Key)> initializing = [];
+
+    private ISignal<T> LocalState<T>(WaylandWindow window, object key, Func<T>? initialize = null)
+    {
+        window.Signals.EnsureCurrent();
         var id = (window.Id, key);
         if (Graph.Local.TryGetValue(id, out var signal))
             return signal as ISignal<T> ?? throw new InvalidOperationException($"Window state '{key}' has a different type");
-        var result = Create(initialize());
-        Graph = Graph with { Local = Graph.Local.Add(id, result) };
-        return result;
+        if (!initializing.Add(id)) throw new InvalidOperationException($"Circular window state initializer '{key}'");
+        try {
+            var result = key is WindowStateKey<T> typed
+                ? new Source<T>(this, typed.Initialize(window), local: id)
+                : Create(initialize!());
+            Graph = Graph with { Local = Graph.Local.Add(id, result) };
+            return result;
+        } finally { initializing.Remove(id); }
     }
 
     internal WindowSignals ObserveSignals(Wire.WaylandWindowSnapshot snapshot)

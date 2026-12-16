@@ -7,19 +7,20 @@ namespace ShojiWM.NestedTests;
 public sealed class NestedConfig : IWindowConfig
 {
     private readonly AnimationVariable slide = new("slide");
-    private ISignal<string> color = null!;
+    private readonly WindowStateKey<string> markerColor = new("marker", "#1375cd");
+    private bool reloaded;
     private WaylandWindow? client;
     private IWindowStack stack = null!;
 
     public void Configure(IConfigBuilder config)
     {
-        color = config.Signals.Create("#1375cd");
         stack = config.CreateWindowStack();
         config.Key.Bind("raise", "Super+F9", () => stack.Raise(client!));
         config.Key.Bind("lower", "Super+F10", () => stack.Lower(client!));
-        config.Key.Bind("recolor", "Super+F8", () => color.Value = "#de3174");
+        config.Key.Bind("recolor", "Super+F8", () => { if (client is not null) client.State(markerColor).Value = "#de3174"; });
         config.Events.Open += window => {
             client ??= window;
+            if (reloaded) window.State(markerColor).Value = "#27b653";
             stack.Add(window);
             window.Transform = new() { Signals = new() { TranslateX = window.Animation.Signal(slide) } };
         };
@@ -35,13 +36,14 @@ public sealed class NestedConfig : IWindowConfig
 
     public void OnEnable(string reason)
     {
-        if (reason == "reload") color.Value = "#27b653";
+        reloaded = reason == "reload";
     }
 
     public object WindowRenderInputs(WaylandWindow window, RenderContext context) => true;
 
     public CompositionNode RenderWindow(WaylandWindow window, RenderContext context)
     {
+        var color = window.State(markerColor);
         var primary = client is null || client.Id == window.Id;
         return new ManagedWindow {
             Rect = new() { X = 80, Y = 80, Width = 256, Height = 256 },
@@ -50,7 +52,7 @@ public sealed class NestedConfig : IWindowConfig
                 Children = [new Box {
                     Direction = LayoutDirection.Column,
                     Children = [
-                        new Component(hooks => Marker(hooks, primary)),
+                        new Component(hooks => Marker(hooks, primary, color)),
                         new ClientWindow(),
                     ],
                 }],
@@ -58,7 +60,7 @@ public sealed class NestedConfig : IWindowConfig
         };
     }
 
-    private CompositionNode Marker(IComponentContext hooks, bool primary)
+    private static CompositionNode Marker(IComponentContext hooks, bool primary, ISignal<string> color)
     {
         var active = hooks.UseState(false);
         var markerColor = hooks.UseState(color.Peek());

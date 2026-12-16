@@ -480,6 +480,46 @@ Test("handler IDs cannot invoke another window's delegate", () =>
     Check(response.Invoked == false && response.Actions.Count == 0);
 });
 
+Test("typed window state shares event and render values while isolating identical key names", () =>
+{
+    var config = new TypedStateConfig();
+    using var session = new RuntimeSession(config);
+    session.LifecycleEnable(new("initial"));
+    var request = new WindowMinimizeRequest(snapshot, new() {
+        Minimized = true, Timestamp = 42, Source = WindowStateRequestSourceSnapshot.ClientCsd,
+    });
+    Check(session.WindowMinimize(request).Invoked);
+    var original = config.LastWindow!;
+    var saved = config.LastSignal!;
+    Check(saved.Peek() && config.Created == 1);
+    Check(session.EvaluatePreview(Preview()).ManagedWindow is { Visible: false });
+    var first = session.Evaluate(Evaluate());
+    Check(first.ManagedWindow is { Visible: false } && first.Node.Props.Text == "1:False:legacy");
+    Check(config.Created == 1 && ReferenceEquals(saved, config.LastSignal));
+    var other = Parse<WaylandWindowSnapshot>(fixture.Replace("\"id\": \"1\"", "\"id\": \"2\""));
+    var second = session.Evaluate(Evaluate(other));
+    Check(second.ManagedWindow is { Visible: true } && second.Node.Props.Text == "2:False:legacy");
+    Check(config.Created == 2 && !ReferenceEquals(saved, config.LastSignal));
+    var restore = new WindowMinimizeRequest(snapshot, new() {
+        Minimized = false, Timestamp = 43, Source = WindowStateRequestSourceSnapshot.Api,
+    });
+    Check(Failure(() => session.Publish<WindowMinimizeRequest, int>(snapshot.Id, restore, (s, r) => {
+        s.WindowMinimize(r);
+        throw new InvalidOperationException("rejected");
+    })) == "rejected");
+    Check(saved.Peek());
+    Check(session.WindowMinimize(restore).Updates is { DirtyWindowIds: ["1"], WindowScopes: [{ NodeIds: [] }] });
+    Check(session.EvaluateCached(Cached()).ManagedWindow is { Visible: true });
+    config.Retained = original;
+    config.RetainedSignal = saved;
+    session.WindowClosed(new(snapshot.Id));
+    Check(session.Evaluate(Evaluate()).ManagedWindow is { Visible: true });
+    Check(config.Created == 3 && !ReferenceEquals(saved, config.LastSignal));
+    Check(Failure(() => session.InvokeKeyBinding(new("old-window"))).Contains("disposed"));
+    Check(Failure(() => session.InvokeKeyBinding(new("old-signal"))).Contains("disposed"));
+    Check(Failure(() => session.InvokeKeyBinding(new("cycle"))).Contains("Circular"));
+});
+
 Test("closed window state is released even if the listener or native result fails", () =>
 {
     var config = new WindowStateConfig();
@@ -1761,6 +1801,47 @@ sealed class LifecycleConfig : IWindowConfig
         Disables++;
     }
     public CompositionNode RenderWindow(WaylandWindow window, RenderContext context) => new ClientWindow();
+}
+
+sealed class TypedStateConfig : IWindowConfig
+{
+    private readonly WindowStateKey<bool> minimized = new("value", false);
+    private readonly WindowStateKey<bool> independent = new("value", false);
+    private readonly WindowStateKey<string> name;
+    private ISignals signals = null!;
+    public int Created;
+    public WaylandWindow? LastWindow, Retained;
+    public ISignal<bool>? LastSignal, RetainedSignal;
+
+    public TypedStateConfig() => name = new("value", window => { Created++; return window.Id; });
+
+    public void Configure(IConfigBuilder config)
+    {
+        signals = config.Signals;
+        config.Events.Open += window => _ = window.State(name);
+        config.Events.WindowMinimizeRequest += (window, request) => {
+            LastWindow = window;
+            LastSignal = window.State(minimized);
+            LastSignal.Value = request.Minimized;
+        };
+        config.Key.Bind("old-window", "Super+F7", () => Retained!.State(minimized).Value = true);
+        config.Key.Bind("old-signal", "Super+F8", () => RetainedSignal!.Value = true);
+        WindowStateKey<int> cycle = null!;
+        cycle = new("cycle", window => window.State(cycle).Value);
+        config.Key.Bind("cycle", "Super+F9", () => LastWindow!.State(cycle));
+    }
+
+    public CompositionNode RenderWindow(WaylandWindow window, RenderContext context)
+    {
+        LastWindow = window;
+        LastSignal = window.State(minimized);
+        var text = string.Join(":", window.State(name).Value, window.State(independent).Value,
+            signals.WindowState(window, "value", () => "legacy").Value);
+        return new ManagedWindow {
+            Signals = new() { Visible = LastSignal.Map(value => !value) },
+            Children = [new Label { Text = text }],
+        };
+    }
 }
 
 sealed class WindowStateConfig : IWindowConfig

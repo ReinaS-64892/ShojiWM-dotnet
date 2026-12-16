@@ -274,6 +274,7 @@ public sealed partial class RuntimeSession : IDisposable
         var context = new RenderContext(request.NowMs, preview, request.Displays, request.Inputs);
         var updates = registrations.Updates;
         var window = preview ? new WaylandWindow(snapshot, _ => { }) {
+            StateStore = updates,
             Animation = updates.Animation(new(snapshot.Id)),
             Signals = new(snapshot) { Transform = updates.PreviewTransform(snapshot.Id) },
         } : ObserveWindow(snapshot, commit: true);

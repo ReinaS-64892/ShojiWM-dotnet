@@ -610,6 +610,30 @@ public void Configure(IConfigBuilder config)
 同じシグナルを返し、Close で破棄します。設定世代全体で使うシグナルは Configure 中に作成し、
 書き込みや購読変更はランタイムのコールバック内で行ってください。
 
+TS の `createWindowState` に対応する `WindowStateKey<T>` は設定のフィールドなどに一度だけ宣言します。
+同名でも別のキーは独立し、文字列版とも衝突しません。初期値には定数または
+`new WindowStateKey<string>("name", window => window.Title)` のような初回だけ呼ぶ関数を渡せます。
+未設定を区別する例は `new WindowStateKey<int?>("count", initial: null)` です。
+
+```csharp
+private readonly WindowStateKey<bool> minimized = new("minimized", false);
+
+public void Configure(IConfigBuilder config)
+{
+    config.Events.WindowMinimizeRequest += (window, request) =>
+        window.State(minimized).Value = request.Minimized;
+}
+
+public CompositionNode RenderWindow(WaylandWindow window, RenderContext context) =>
+    new ManagedWindow {
+        Signals = new() { Visible = window.State(minimized).Map(value => !value) },
+        Children = [new ClientWindow()],
+    };
+```
+
+同じウィンドウのイベント・プレビュー・本描画で状態を共有します。close で状態を破棄し、
+同じ ID が再利用されても古いウィンドウや型付きシグナルからの書き込みは拒否します。
+
 ### ウィンドウ情報を購読する
 
 `window.Title` はその呼び出しの値です。`window.Signals.Title` は同じウィンドウの
