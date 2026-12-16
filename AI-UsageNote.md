@@ -253,7 +253,7 @@ reload によるサービスの維持・再起動、セッションと設定世�
 | 機能 | C# の対応 | 残る実装・検証 |
 |---|---|---|
 | 起動・終了・reload | 対応（既定設定の探索、enable、disable、失敗時の旧世代維持、開発時監視、世代間の persist / restore） | 仮想画面で reload と終了を確認済み、実機での切り替え確認 |
-| key | 対応（実行中の登録・置換・解除、シグナル連動、press / release、ホイール） | 実機での入力確認 |
+| key | 対応（実行中の登録・置換・解除、シグナル連動、press / release、ホイール） | 仮想画面で押下・解放、上下スクロール、実行中の置換と reload 後の復元を確認。実機入力は未検証 |
 | process / env | 対応（once、service、spawn、実行中の登録・置換、共通・個別の環境変数） | 仮想セッションで再起動方針を確認済み、実デスクトップでの環境変数の公開確認 |
 | workspace | 対応（グループ設定、Activate 通知、再設定、ウィンドウ操作） | 仮想画面で ext-workspace による切り替えと reload 後の重なり順を確認済み。複数出力は未検証 |
 | input | 対応（共通・機器別設定、追加・変更・削除通知、配列変更） | 実機での入力確認 |
@@ -292,7 +292,22 @@ public void Configure(IConfigBuilder config)
 }
 ```
 
-同じ ID は最後の登録が有効です。修飾キー単体は Release、ホイールは Press を指定します。
+同じ ID は最後の登録が有効です。同じキーの押下と解放を別々に扱う場合は ID を分けます。
+修飾キー単体は Release、ホイールは Press を指定します。ホイールの方向は
+`WheelScrollUp`、`WheelScrollDown`、`WheelScrollLeft`、`WheelScrollRight` です。
+上流ではホイールのショートカットとタッチパッドの連続スクロールを区別します。
+解放時にも修飾キーを照合するため、次の例で `stop` が呼ばれるのは Super を押したまま
+j を離した場合です。
+
+```csharp
+var lastPhase = config.Signals.Create(KeyPhase.Release);
+config.Key.Bind("start", "Super+j", () => lastPhase.Value = KeyPhase.Press);
+config.Key.Bind("stop", "Super+j", () => lastPhase.Value = KeyPhase.Release, KeyPhase.Release);
+var zoom = config.Signals.Create(1d);
+config.Key.Bind("zoom-in", "Super+WheelScrollUp", () => zoom.Value += .1);
+config.Key.Bind("zoom-out", "Super+WheelScrollDown", () => zoom.Value -= .1);
+```
+
 キーやボタンなどのコールバック内でも `Bind` で登録・置換できます。
 C# では `config.Key.Unbind("terminal")` で解除でき、未登録なら `false` を返します。
 コールバックの成功時に ID 順の全一覧を一度通知します。無効なショートカットは

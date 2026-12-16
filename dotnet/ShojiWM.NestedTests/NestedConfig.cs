@@ -87,7 +87,20 @@ public sealed class NestedConfig : IWindowConfig
         });
         config.Key.Bind("raise", "Super+F9", () => stack.Raise(client!));
         config.Key.Bind("lower", "Super+F10", () => stack.Lower(client!));
-        config.Key.Bind("recolor", "Super+F8", () => { if (client is not null) client.State(markerColor).Value = "#de3174"; });
+        void Recolor(string color)
+        {
+            if (client is not null) client.State(markerColor).Value = color;
+        }
+        const string wheelUpBinding = "recolor-wheel-up";
+        const string wheelUpShortcut = "Super+WheelScrollUp";
+        config.Key.Bind("recolor", "Super+F8", () => Recolor("#de3174"));
+        config.Key.Bind("recolor-press", "Super+j", () => Recolor("#da6921"), KeyPhase.Press);
+        config.Key.Bind("recolor-release", "Super+j", () => Recolor("#613db7"), KeyPhase.Release);
+        config.Key.Bind(wheelUpBinding, wheelUpShortcut, () => Recolor("#ad4263"));
+        config.Key.Bind("recolor-wheel-down", "Super+WheelScrollDown", () => {
+            Recolor("#3ca7cb");
+            config.Key.Bind(wheelUpBinding, wheelUpShortcut, () => Recolor("#73ca46"));
+        });
         config.Events.Open += window => {
             if (window.AppId == ProbeId) return;
             client ??= window;

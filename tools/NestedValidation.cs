@@ -192,6 +192,26 @@ internal static class NestedValidation
             Until("workspace activation hides the client", () => frame.Marker(0x1375cd) < 0 && frame.Marker(0x00ff00) < 0);
             Activate("work", "main");
             Until("returning to main restores the client", () => frame.Marker(0x1375cd) == start);
+            try {
+                Input("keydown", "Super_L");
+                try {
+                    Input("keydown", "j");
+                    Until("key press updates decoration color", () => frame.Marker(0xda6921) == start);
+                } finally {
+                    Input("keyup", "j");
+                }
+                Until("key release updates decoration color", () => frame.Marker(0x613db7) == start);
+                Input("mousemove", (start + 128).ToString(), (top + 128).ToString());
+                Input("click", "4");
+                Until("wheel up updates decoration color", () => frame.Marker(0xad4263) == start);
+                Input("click", "5");
+                Until("wheel down updates decoration color", () => frame.Marker(0x3ca7cb) == start);
+                Input("click", "4");
+                Until("replacement wheel up binding updates decoration color", () => frame.Marker(0x73ca46) == start);
+            } finally {
+                Input("keyup", "Super_L");
+                Input("mousemove", "700", "500");
+            }
             Key("Super_L+F8");
             Until("key updates decoration color", () => frame.Marker(0xde3174) == start);
             Until("shader input paints the marker strip", () => frame.Marker(0x00ff00) == start);
@@ -335,6 +355,17 @@ internal static class NestedValidation
                 frame.Marker(0x4463bf) < 0 && frame.Marker(0xe2af13) < 0 && frame.Marker(0x00ff00) < 0);
             Activate("work", "main");
             Until("returning to main preserves stacking", () => frame.Marker(0x4463bf) == start && frame.Marker(0xe2af13) < 0);
+            Key("Super_L+F9");
+            Until("raise the first client for the reload binding check", () => frame.Marker(0xe2af13) == start + 64);
+            try {
+                Input("mousemove", (start + 192).ToString(), (top + 128).ToString());
+                Input("keydown", "Super_L");
+                Input("click", "4");
+                Until("reload restores the original wheel binding", () => frame.Marker(0xad4263) == start + 64);
+            } finally {
+                Input("keyup", "Super_L");
+                Input("mousemove", "700", "500");
+            }
             Key("Super_L+Shift_L+q");
             if (!wm.WaitForExit(10000) || wm.ExitCode != 0 || File.Exists(socket))
                 throw new Exception("Compositor shutdown or IPC cleanup failed");
