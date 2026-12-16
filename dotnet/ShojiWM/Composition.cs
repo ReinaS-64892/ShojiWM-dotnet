@@ -29,11 +29,12 @@ public abstract class CompositionNode
         ToWire(register, path, static (_, region) => region.Render());
 
     internal WireDecorationNode ToWire(Func<string, Action, string> register, string path,
-        Func<string, Reactive, IReadOnlyList<CompositionNode>> resolve, Action<string>? visit = null)
+        Func<string, Reactive, IReadOnlyList<CompositionNode>> resolve, Action<string>? visit = null,
+        Func<string, Component, CompositionNode>? expand = null)
     {
         visit?.Invoke(path);
         var content = this is ManagedWindow root ? root.Content(resolve) : this;
-        return content.ToWireCore(register, path, 0, new(StringComparer.Ordinal), resolve, visit);
+        return content.ToWireCore(register, path, 0, new(StringComparer.Ordinal), resolve, visit, expand);
     }
 
     internal IReadOnlyList<CompositionNode> ResolveChildren(string path,
@@ -60,9 +61,20 @@ public abstract class CompositionNode
     }
 
     private WireDecorationNode ToWireCore(Func<string, Action, string> register, string path, int depth, HashSet<string> paths,
-        Func<string, Reactive, IReadOnlyList<CompositionNode>> resolve, Action<string>? visit)
+        Func<string, Reactive, IReadOnlyList<CompositionNode>> resolve, Action<string>? visit, Func<string, Component, CompositionNode>? expand)
     {
         if (depth > 30) throw new InvalidOperationException("decoration tree maximum depth exceeded");
+        if (this is Component component) {
+            if (expand is null) throw new InvalidOperationException("Component requires a runtime session");
+            if (Id is not null || Style is not null || Children.Count != 0 || ReactiveChildren is not null ||
+                OnHoverChange is not null || OnActiveChange is not null)
+                throw new InvalidOperationException("Set decoration properties on the component result");
+            var method = component.Render.Method;
+            path = $"{path}/{method.DeclaringType?.FullName}.{method.Name}#{Key}";
+            visit?.Invoke(path);
+            var result = expand(path, component);
+            return result.ToWireCore(register, path, depth + 1, paths, resolve, visit, expand);
+        }
         if (!paths.Add(path)) throw new InvalidOperationException($"duplicate decoration node path: {path}");
         if (depth > 0) visit?.Invoke(path);
         var props = Props(register, path);
@@ -76,7 +88,7 @@ public abstract class CompositionNode
         return new() {
             Kind = Kind, NodeId = path, Props = props,
             Children = ResolveChildren(path, resolve).Select((child, index) =>
-                child.ToWireCore(register, child.ChildPath(path, index), depth + 1, paths, resolve, visit)).ToList(),
+                child.ToWireCore(register, child.ChildPath(path, index), depth + 1, paths, resolve, visit, expand)).ToList(),
         };
     }
 }

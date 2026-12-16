@@ -57,6 +57,7 @@ internal sealed partial class RuntimeUpdates : ISignals
                     : Windows.GetValueOrDefault(removed.Id)?.Sources) ?? [])
                 .Concat(tracks.Select(k => Tracks[k].Source)).ToArray();
             var graph = WithReads(removed, ImmutableHashSet<object>.Empty);
+            if (!removed.IsLayer) graph = graph.WithoutComponents(removed.Id);
             if (!removed.IsLayer)
                 foreach (var stack in Stacks.Keys)
                     graph = graph.WithoutStackEntry(stack, removed.Id);
@@ -132,7 +133,7 @@ internal sealed partial class RuntimeUpdates : ISignals
         }
     }
 
-    private sealed class Source<T>(RuntimeUpdates owner, T initial) : ISignal<T>
+    private sealed class Source<T>(RuntimeUpdates owner, T initial, bool component = false) : ISignal<T>
     {
         public T Value
         {
@@ -142,6 +143,7 @@ internal sealed partial class RuntimeUpdates : ISignals
             }
             set {
                 owner.CheckActive();
+                CheckMounted();
                 if (EqualityComparer<T>.Default.Equals(Peek(), value)) return;
                 var graph = owner.Graph;
                 owner.Graph = graph with { Values = graph.Values.SetItem(this, new(++owner.nextVersion, value)) };
@@ -153,10 +155,15 @@ internal sealed partial class RuntimeUpdates : ISignals
         }
 
         public T Peek() => owner.Graph.Values.TryGetValue(this, out var value) ? (T)value.Value! : initial;
+        private void CheckMounted()
+        {
+            if (component && !owner.Graph.HookValues.ContainsKey(this))
+                throw new ObjectDisposedException("Component");
+        }
         public void Update(Func<T, T> update) => Value = update(Peek());
         public event Action Changed
         {
-            add => owner.Listen(this, value, true);
+            add { CheckMounted(); owner.Listen(this, value, true); }
             remove => owner.Listen(this, value, false);
         }
     }

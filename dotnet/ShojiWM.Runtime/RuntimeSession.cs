@@ -284,6 +284,7 @@ public sealed partial class RuntimeSession : IDisposable
         var handlers = new Dictionary<string, (string Id, Action Callback)>();
         RuntimeUpdates.Regions? regions = null;
         var nodes = new RuntimeUpdates.ReadSet();
+        RuntimeUpdates.ComponentPass? components = null;
         WireDecorationNode BuildTree() => composition.ToWire((key, callback) => {
             var id = previous is not null && previous.Handlers.TryGetValue(key, out var existing)
                 ? existing.Id : $"handler-{generationId}-{checked(++nextHandlerId)}";
@@ -291,7 +292,8 @@ public sealed partial class RuntimeSession : IDisposable
             return id;
         }, "root", (path, binding) => preview ? binding.Render() :
             (regions ??= new(updates)).Resolve(path, binding, reuse ? previous?.Regions : null),
-            preview ? null : nodes.Visit);
+            preview ? null : nodes.Visit,
+            (path, component) => (components ??= new(updates, snapshot.Id, preview)).Expand(path, component));
 
         RenderCache? cache = null;
         if (reuseRoot && prior!.Tree.TryReuse(updates, subscribe: false)) {
@@ -319,8 +321,10 @@ public sealed partial class RuntimeSession : IDisposable
             ? previous!.TreeId : checked(++nextTreeId);
         if (!preview) {
             updates.EndRender(snapshot.Id, nodes, placement);
+            if (cache is null || !ReferenceEquals(cache, prior)) updates.FinishComponents(snapshot.Id, components);
             windows[snapshot.Id] = windows[snapshot.Id] with { Handlers = handlers, Regions = regions, Cache = cache, TreeId = treeId, Tree = tree };
         }
+        if (preview) components?.Discard();
         return new(tree, [.. actions]) {
             TreeId = treeId,
             WindowEffects = effects,

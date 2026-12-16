@@ -999,6 +999,42 @@ Test("label, image and style signals resolve to stable snapshots during renderin
     Check(call.Complete()!.DirtyWindowIds.SequenceEqual(["viewer"]));
 });
 
+Test("component state follows keys and windows across cache, preview, rollback and removal", () =>
+{
+    var config = new ComponentConfig();
+    using var session = new RuntimeSession(config);
+    session.LifecycleEnable(new("initial"));
+    var first = session.Evaluate(Evaluate()).Node;
+    var click = first.Children[0].Props.OnClick!.Handler!.Id;
+    var state = config.State;
+    var derived = config.Derived;
+    var handle = config.Handle;
+    Check(ReferenceEquals(first, session.EvaluateCached(Cached()).Node));
+    Check(session.InvokeHandler(Invoke(click)).Node!.Children[0].Children[0].Props.Text == "a2");
+    Check(config.Initialized == 2 && config.Memos == 3 && config.State == state &&
+        config.Derived == derived && config.Handle == handle);
+    config.Keys = "ba";
+    var reordered = session.EvaluateCached(Cached()).Node;
+    Check(reordered.Children[1].Props.OnClick!.Handler!.Id == click && config.Memos == 3);
+    Check(session.EvaluatePreview(Preview()).Node.Children[1].Children[0].Props.Text == "a0");
+    Check(session.Evaluate(Evaluate(Parse<WaylandWindowSnapshot>(fixture.Replace("\"id\": \"1\"", "\"id\": \"2\"")))).Node.Children[1].Children[0].Props.Text == "a0");
+    Check(Failure(() => session.Publish<InvokeHandlerRequest, int>(snapshot.Id, Invoke(click), (s, r) => {
+        s.InvokeHandler(r);
+        throw new InvalidOperationException("rejected");
+    })) == "rejected");
+    Check(state.Peek() == 1 && derived.Peek() == 2);
+    config.Keys = "";
+    session.EvaluateCached(Cached());
+    Check(!session.InvokeHandler(Invoke(click)).Invoked);
+    Check(Failure(() => derived.Peek()).Contains("Component"));
+    config.Keys = "a";
+    Check(session.EvaluateCached(Cached()).Node.Children[0].Children[0].Props.Text == "a0");
+    Check(config.State != state);
+    var mounted = config.Derived;
+    session.WindowClosed(new(snapshot.Id));
+    Check(Failure(() => mounted.Peek()).Contains("Component"));
+});
+
 Test("reactive children retain handlers and isolate preview, failed publication and removed paths", () =>
 {
     var config = new ReactiveConfig();
@@ -1551,6 +1587,27 @@ sealed class LiveWindowConfig : IWindowConfig
         }
         return new Label(window.Signals.Title);
     }
+}
+
+sealed class ComponentConfig : IWindowConfig
+{
+    public string Keys = "ab";
+    public int Initialized, Memos;
+    public ISignal<int> State = null!;
+    public IReadOnlySignal<int> Derived = null!;
+    public ComponentRef<int> Handle = null!;
+    public object WindowRenderInputs(WaylandWindow window, RenderContext context) => Keys;
+    public CompositionNode RenderWindow(WaylandWindow window, RenderContext context) => new Box {
+        Children = Keys.Select(key => new Component(hooks => {
+            var state = hooks.UseState(() => { Initialized++; return 0; });
+            var twice = hooks.UseComputed(() => state.Value * 2);
+            var handle = hooks.UseRef(0);
+            if (key == 'a') (State, Derived, Handle) = (state, twice, handle);
+            var value = twice.Value;
+            var text = hooks.UseMemo(() => { Memos++; return key.ToString() + value; }, value);
+            return new Button { OnClick = () => state.Value++, Children = [new Label { Text = text }] };
+        }) { Key = key.ToString() }).ToArray(),
+    };
 }
 
 sealed class ReactiveConfig : IWindowConfig

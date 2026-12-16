@@ -8,18 +8,12 @@ public sealed class NestedConfig : IWindowConfig
 {
     private readonly AnimationVariable slide = new("slide");
     private ISignal<string> color = null!;
-    private ISignal<bool> active = null!;
-    private IReadOnlySignal<string> background = null!;
     private WaylandWindow? client;
     private IWindowStack stack = null!;
 
     public void Configure(IConfigBuilder config)
     {
         color = config.Signals.Create("#1375cd");
-        active = config.Signals.Create(false);
-        // Click is dispatched on press. Keep its result under the pressed
-        // style until release so both callbacks produce observable frames.
-        background = config.Signals.Computed(() => active.Value ? "#9e36ea" : color.Value);
         stack = config.CreateWindowStack();
         config.Key.Bind("raise", "Super+F9", () => stack.Raise(client!));
         config.Key.Bind("lower", "Super+F10", () => stack.Lower(client!));
@@ -49,8 +43,6 @@ public sealed class NestedConfig : IWindowConfig
     public CompositionNode RenderWindow(WaylandWindow window, RenderContext context)
     {
         var primary = client is null || client.Id == window.Id;
-        var marker = primary ? new Style { Height = 28, Signals = new() { Background = background } }
-            : new Style { Height = 28, Background = "#4463bf" };
         return new ManagedWindow {
             Rect = new() { X = 80, Y = 80, Width = 256, Height = 256 },
             Signals = new() { ZIndex = stack.ZIndex(window) },
@@ -58,17 +50,27 @@ public sealed class NestedConfig : IWindowConfig
                 Children = [new Box {
                     Direction = LayoutDirection.Column,
                     Children = [
-                        new Button {
-                            Id = "marker",
-                            Style = marker,
-                            OnHoverChange = hovered => { if (hovered) color.Value = "#36cbea"; },
-                            OnActiveChange = pressed => active.Value = pressed,
-                            OnClick = () => color.Value = "#e2af13",
-                        },
+                        new Component(hooks => Marker(hooks, primary)),
                         new ClientWindow(),
                     ],
                 }],
             }],
+        };
+    }
+
+    private CompositionNode Marker(IComponentContext hooks, bool primary)
+    {
+        var active = hooks.UseState(false);
+        // Keep the click result under the pressed style until release.
+        var background = hooks.UseComputed(() => active.Value ? "#9e36ea" : color.Value);
+        var marker = primary ? new Style { Height = 28, Signals = new() { Background = background } }
+            : new Style { Height = 28, Background = "#4463bf" };
+        return new Button {
+            Id = "marker",
+            Style = marker,
+            OnHoverChange = hovered => { if (hovered) color.Value = "#36cbea"; },
+            OnActiveChange = pressed => active.Value = pressed,
+            OnClick = () => color.Value = "#e2af13",
         };
     }
 }
