@@ -107,8 +107,10 @@ public sealed partial class RuntimeSession
         actions.Clear();
         try {
             if (!windows.Remove(request.WindowId, out var entry)) return new(false, null, []);
-            registrations.Updates.Events.Close?.Invoke(Window(entry.Snapshot));
-            current.OnWindowClosed(request.WindowId);
+            try {
+                registrations.Updates.Events.Close?.Invoke(Window(entry.Snapshot));
+                current.OnWindowClosed(request.WindowId);
+            } finally { registrations.Updates.UnmountComponents(request.WindowId); }
             registrations.Updates.ForgetWindow(request.WindowId);
             return new(true, null, []) { Updates = changes.Complete() };
         } catch {

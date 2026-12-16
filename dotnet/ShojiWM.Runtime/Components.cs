@@ -30,13 +30,14 @@ internal sealed partial class RuntimeUpdates
     internal sealed class ComponentPass(RuntimeUpdates owner, string id, bool preview)
     {
         internal readonly Dictionary<string, Instance> Next = [];
+        internal readonly List<(EffectSlot? Old, EffectSlot New)> Layout = [], Effects = [];
 
         internal CompositionNode Expand(string path, Component component)
         {
             var previous = preview ? null : owner.Graph.Components.GetValueOrDefault(id)?.GetValueOrDefault(path);
             var next = new Instance();
             if (!Next.TryAdd(path, next)) throw new InvalidOperationException($"duplicate component path: {path}");
-            var hooks = new Hooks(owner, previous, next);
+            var hooks = new Hooks(owner, previous, next, this);
             try {
                 var node = component.Render(hooks) ?? throw new InvalidOperationException("Component returned no decoration");
                 if (previous is not null && next.Slots.Count != previous.Slots.Count)
@@ -50,13 +51,96 @@ internal sealed partial class RuntimeUpdates
 
     internal void FinishComponents(string id, ComponentPass? pass)
     {
+        if (Graph.Components.TryGetValue(id, out var previous)) {
+            var removed = previous.Where(p => pass?.Next.ContainsKey(p.Key) != true).Select(p => p.Value).ToArray();
+            foreach (var effect in Slots(removed)) Retire(effect);
+            Graph = Graph.DropInstances(removed);
+        }
         if (pass is null) {
-            Graph = Graph.WithoutComponents(id);
+            if (Graph.Components.ContainsKey(id)) Graph = Graph with { Components = Graph.Components.Remove(id) };
             return;
         }
-        if (Graph.Components.TryGetValue(id, out var previous))
-            Graph = Graph.DropInstances(previous.Where(p => !pass.Next.ContainsKey(p.Key)).Select(p => p.Value));
         Graph = Graph with { Components = Graph.Components.SetItem(id, pass.Next) };
+        foreach (var (old, next) in pass.Layout.Concat(pass.Effects)) {
+            if (old is not null) Retire(old);
+            next.Start();
+            (started ??= []).Add(next);
+        }
+    }
+
+    internal enum Phase { Layout, Effect, Cleanup }
+
+    internal sealed class EffectSlot(Phase phase, Func<Action?> run, object?[] dependencies)
+    {
+        internal readonly Phase Kind = phase;
+        internal readonly object?[] Dependencies = dependencies;
+        private Action? cleanup;
+        internal void Start() => cleanup = run();
+        internal void Stop()
+        {
+            var callback = cleanup;
+            cleanup = null;
+            callback?.Invoke();
+        }
+    }
+
+    private static IEnumerable<EffectSlot> Slots(IEnumerable<Instance> instances) =>
+        instances.SelectMany(instance => instance.Slots.OfType<EffectSlot>());
+
+    // Close and disable are final. A faulty cleanup must not skip later callbacks.
+    internal void UnmountComponents(string? id = null)
+    {
+        List<Exception>? errors = null;
+        foreach (var (window, tree) in Graph.Components) {
+            if (id is not null && window != id) continue;
+            foreach (var effect in Slots(tree.Values)) {
+                try { effect.Stop(); }
+                catch (Exception error) { (errors ??= []).Add(error); }
+            }
+        }
+        if (errors is not null) throw new AggregateException(errors);
+    }
+
+    // Effects run inside the update scope so writes reach this frame's dirty list.
+    // Keep their inverse operations until the native result has also been encoded.
+    private List<EffectSlot>? started, retired;
+    internal bool PublishingComponents;
+    private bool awaitingEncoding;
+    private void Retire(EffectSlot slot)
+    {
+        (retired ??= []).Add(slot);
+        slot.Stop();
+    }
+
+    internal void AcceptComponents()
+    {
+        started = retired = null;
+        awaitingEncoding = false;
+    }
+
+    internal void RejectEncoding(SignalGraph previous)
+    {
+        if (!awaitingEncoding) return;
+        using var scope = Begin();
+        RevertComponents(previous);
+    }
+
+    private void RevertComponents(SignalGraph previous)
+    {
+        if (started is null && retired is null) return;
+        if (started is not null)
+            for (var i = started.Count - 1; i >= 0; i--) TryRestore(started[i].Stop);
+        Graph = previous;
+        if (retired is not null)
+            foreach (var slot in retired)
+                if (slot.Kind != Phase.Cleanup) TryRestore(slot.Start);
+        AcceptComponents();
+
+        static void TryRestore(Action callback)
+        {
+            try { callback(); }
+            catch (Exception error) { Console.Error.WriteLine($"ShojiWM component rollback: {error}"); }
+        }
     }
 
     private sealed class ComponentComputed<T>(RuntimeUpdates owner) : IReadOnlySignal<T>
@@ -69,7 +153,7 @@ internal sealed partial class RuntimeUpdates
 
     private sealed record Memo<T>(T Value, object?[] Dependencies);
 
-    private sealed class Hooks(RuntimeUpdates owner, Instance? previous, Instance next) : IComponentContext
+    private sealed class Hooks(RuntimeUpdates owner, Instance? previous, Instance next, ComponentPass pass) : IComponentContext
     {
         internal bool Finished;
 
@@ -106,6 +190,22 @@ internal sealed partial class RuntimeUpdates
         }
 
         public ComponentRef<T> UseRef<T>(T initial) => Save(Prior<ComponentRef<T>>() ?? new(initial));
+
+        public void UseLayoutEffect(Func<Action?> run, params object?[] dependencies) => Queue(Phase.Layout, run, dependencies);
+        public void UseEffect(Func<Action?> run, params object?[] dependencies) => Queue(Phase.Effect, run, dependencies);
+        public void OnCleanup(Action cleanup) => Queue(Phase.Cleanup, () => cleanup, []);
+
+        private void Queue(Phase phase, Func<Action?> run, object?[] dependencies)
+        {
+            var old = Prior<EffectSlot>();
+            if (old is not null && old.Kind != phase) throw new InvalidOperationException("Component hook order changed");
+            if (phase != Phase.Cleanup && old is not null && old.Dependencies.SequenceEqual(dependencies)) {
+                Save(old);
+                return;
+            }
+            var slot = Save(new EffectSlot(phase, run, [.. dependencies]));
+            (phase == Phase.Layout ? pass.Layout : pass.Effects).Add((old, slot));
+        }
 
         public T UseMemo<T>(Func<T> compute, params object?[] dependencies)
         {

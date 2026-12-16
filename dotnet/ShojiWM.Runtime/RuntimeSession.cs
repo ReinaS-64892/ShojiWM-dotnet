@@ -34,9 +34,15 @@ public sealed partial class RuntimeSession : IDisposable
     {
         WindowEntry? previous = null;
         if (windowId is not null) windows.TryGetValue(windowId, out previous);
-        var checkpoint = registrations.Updates.Committed;
-        try { return renderAndEncode(this, request); }
-        catch {
+        var updates = registrations.Updates;
+        var checkpoint = updates.Committed;
+        updates.PublishingComponents = true;
+        try {
+            var result = renderAndEncode(this, request);
+            updates.AcceptComponents();
+            return result;
+        } catch {
+            updates.RejectEncoding(checkpoint.Signals);
             registrations.Updates.Committed = checkpoint;
             // Close is a notification about a window that is already gone.
             if (request is WindowClosedRequest closed) registrations.Updates.ReleaseClosedWindow(closed.WindowId);
@@ -44,7 +50,7 @@ public sealed partial class RuntimeSession : IDisposable
             if (previous is null) windows.Remove(windowId);
             else windows[windowId] = previous;
             throw;
-        }
+        } finally { updates.PublishingComponents = false; }
     }
 
     public EvaluationResult Evaluate(EvaluateRequest request)
@@ -336,7 +342,10 @@ public sealed partial class RuntimeSession : IDisposable
         // Let OnDisable unsubscribe normally. Its changes belong to the
         // retiring generation and must never replace the new host filter.
         using var changes = registrations.Updates.Begin();
-        try { if (enabled) config?.OnDisable(reason); }
+        try {
+            try { if (enabled) config?.OnDisable(reason); }
+            finally { registrations.Updates.UnmountComponents(); }
+        }
         finally { enabled = false; startup = null; registrations.Clear(); windows.Clear(); actions.Clear(); }
     }
     public void Dispose()

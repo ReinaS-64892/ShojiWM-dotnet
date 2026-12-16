@@ -219,10 +219,14 @@ internal sealed partial class RuntimeUpdates : IRuntimeEnvironment, ICursor, IPo
                 owner.pending?.Pointer ?? owner.Committed.Pointer, owner.Events, owner.Polls, owner.Graph) {
                     Layers = owner.Layers, Bindings = owner.Bindings, Debug = debug
                 };
+            if (owner.PublishingComponents)
+                owner.awaitingEncoding = owner.started is not null || owner.retired is not null;
+            else owner.AcceptComponents();
             return owner.pending;
         }
         public void Dispose()
         {
+            if (!owner.awaitingEncoding) owner.RevertComponents(owner.Committed.Signals);
             owner.active = false;
             owner.layers = null;
             owner.fpsCounter = owner.profile = null;

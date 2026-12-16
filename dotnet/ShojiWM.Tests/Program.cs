@@ -999,6 +999,60 @@ Test("label, image and style signals resolve to stable snapshots during renderin
     Check(call.Complete()!.DirtyWindowIds.SequenceEqual(["viewer"]));
 });
 
+Test("component effects run after render in phase order and release on removal, close and reload", () =>
+{
+    var config = new ComponentEffectConfig();
+    using var session = new RuntimeSession(config);
+    session.LifecycleEnable(new("initial"));
+    session.EvaluatePreview(Preview());
+    session.EvaluateCandidatePreview(CandidatePreview());
+    Check(config.Log.Count == 0);
+    var first = session.Evaluate(Evaluate());
+    Check(first.Updates is { DirtyWindowIds: ["1"] });
+    Check(config.Log.SequenceEqual(["layout", "+1"]));
+    var next = session.EvaluateCached(Cached());
+    Check(next.Node.Props.Text == "ready" && config.Log.SequenceEqual(["layout", "+1", "cleanup1"]));
+    session.EvaluateCached(Cached());
+    Check(config.Log.Count == 3);
+    config.Version = 2;
+    session.EvaluateCached(Cached());
+    Check(config.Log.TakeLast(3).SequenceEqual(["-1", "+2", "cleanup1"]));
+    config.Version = 0;
+    session.EvaluateCached(Cached());
+    Check(config.Log.TakeLast(3).SequenceEqual(["-2", "unlayout", "cleanup2"]));
+    config.Version = 3;
+    session.Evaluate(Evaluate());
+    session.WindowClosed(new(snapshot.Id));
+    Check(config.Log.TakeLast(3).SequenceEqual(["-3", "unlayout", "cleanup3"]));
+    session.Evaluate(Evaluate());
+    session.LifecycleDisable(new("reload"));
+    Check(config.Log.TakeLast(3).SequenceEqual(["-3", "unlayout", "cleanup3"]));
+    var count = config.Log.Count;
+    session.Dispose();
+    Check(config.Log.Count == count);
+});
+
+Test("component effect rollback releases new subscriptions and restores previous effects", () =>
+{
+    var config = new ComponentEffectConfig();
+    using var session = new RuntimeSession(config);
+    session.LifecycleEnable(new("initial"));
+    session.Evaluate(Evaluate());
+    config.Version = 2;
+    Check(Failure(() => session.Publish<EvaluateRequest, int>(snapshot.Id, Evaluate(), (s, r) => {
+        s.Evaluate(r);
+        throw new InvalidOperationException("rejected");
+    })) == "rejected");
+    Check(config.Log.Where(x => x[0] is '+' or '-').SequenceEqual(["+1", "-1", "+2", "-2", "+1"]));
+    config.Version = -1;
+    Check(Failure(() => session.Evaluate(Evaluate())) == "effect failed");
+    Check(config.Log.TakeLast(2).SequenceEqual(["-1", "+1"]));
+    config.FailCleanup = true;
+    Check(Failure(() => session.WindowClosed(new(snapshot.Id))).Contains("cleanup failed"));
+    Check(config.Log.TakeLast(2).SequenceEqual(["-1", "unlayout"]));
+    Check(!session.WindowClosed(new(snapshot.Id)).Invoked);
+});
+
 Test("component state follows keys and windows across cache, preview, rollback and removal", () =>
 {
     var config = new ComponentConfig();
@@ -1586,6 +1640,36 @@ sealed class LiveWindowConfig : IWindowConfig
             Roots++;
         }
         return new Label(window.Signals.Title);
+    }
+}
+
+sealed class ComponentEffectConfig : IWindowConfig
+{
+    public int Version = 1;
+    public bool FailCleanup;
+    public List<string> Log = [];
+    public object WindowRenderInputs(WaylandWindow window, RenderContext context) => Version;
+    public CompositionNode RenderWindow(WaylandWindow window, RenderContext context)
+    {
+        var version = Version;
+        return version == 0 ? new Box() : new Component(hooks => {
+            var ready = hooks.UseState(false);
+            hooks.UseEffect(() => {
+                if (version < 0) throw new InvalidOperationException("effect failed");
+                Log.Add("+" + version);
+                return () => {
+                    Log.Add("-" + version);
+                    if (FailCleanup) throw new InvalidOperationException("cleanup failed");
+                };
+            }, version);
+            hooks.UseLayoutEffect(() => {
+                ready.Value = true;
+                Log.Add("layout");
+                return () => Log.Add("unlayout");
+            });
+            hooks.OnCleanup(() => Log.Add("cleanup" + version));
+            return new Label { Text = ready.Value ? "ready" : "waiting" };
+        });
     }
 }
 
