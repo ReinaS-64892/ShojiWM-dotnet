@@ -366,6 +366,18 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
 
     public WindowEffects? EvaluateWindowEffects(WaylandWindow window)
     {
+        if (window.Title.StartsWith("shader-", StringComparison.Ordinal) ||
+            window.Title.StartsWith("effect-only-", StringComparison.Ordinal)) {
+            var level = window.Title.EndsWith("-bright", StringComparison.Ordinal) ? .8f : .4f;
+            return new() { Behind = new() {
+                Outsets = window.Title == "effect-only-expanded" ? 2 : 0,
+                Effect = new() { Pipeline = [EffectStage.FromShader(new() {
+                    Path = "background.glsl",
+                    Uniforms = [window.Title == "shader-resized" ? ShaderUniform.Value("level", level, level)
+                        : ShaderUniform.Value("level", level)],
+                })] },
+            } };
+        }
         if (window.Id == "5" && !window.IsFocused)
             return new() { Behind = new() { Effect = new() { Pipeline = [EffectStage.DualKawaseBlur()] } } };
         if (failure == "effect")

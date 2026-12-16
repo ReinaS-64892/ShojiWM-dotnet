@@ -94,6 +94,10 @@ impl CachedWindow {
             reply.managed_window_only = false;
             return reply;
         }
+        reply.window_effect_uniform_only = super::composition::window_uniform_only(
+            previous.and_then(|old| old.result.window_effects.as_ref()),
+            self.result.window_effects.as_ref(),
+        );
         reply.managed_window_only = reply.node_patches.is_empty();
         reply.dirty_node_ids = reply
             .node_patches
@@ -879,8 +883,13 @@ impl DotNetDecorationEvaluator {
             let managed = response.managed_window.unwrap_or_default();
             entry.result.transform = managed.transform;
             entry.result.managed_window = managed;
+            let uniform_only = super::composition::window_uniform_only(
+                entry.result.window_effects.as_ref(),
+                effects.as_ref(),
+            );
             entry.result.window_effects = effects;
             let mut cached = entry.unchanged();
+            cached.window_effect_uniform_only = uniform_only;
             cached.actions = response.actions;
             return Ok(cached);
         }

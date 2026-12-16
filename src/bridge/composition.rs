@@ -1,8 +1,9 @@
 use shojiwm_lib::{
     runtime_api::{CompositionPatch, SHADER_INPUT_STAGE_INDEX},
     ssd::{
-        DecorationEvaluationError, DecorationNode, DecorationNodeKind, DecorationTree, EffectInput,
-        EffectStage, ShaderStage, WireDecorationNode,
+        CompiledEffect, DecorationEvaluationError, DecorationNode, DecorationNodeKind,
+        DecorationTree, EffectInput, EffectStage, ShaderStage, ShaderUniformValue,
+        WindowEffectConfig, WireDecorationNode,
     },
 };
 use std::collections::{HashMap, HashSet};
@@ -69,11 +70,10 @@ pub(super) fn merge_subtrees(
 // The compositor can address a shader input and top-level shader stages.
 // Changes to nested effects, bindings or array lengths require a replacement.
 fn stage_changes(
-    node_id: &str,
     stage_index: usize,
     old: &ShaderStage,
     new: &ShaderStage,
-    patches: &mut Vec<CompositionPatch>,
+    emit: &mut impl FnMut(usize, &str, &ShaderUniformValue),
 ) -> bool {
     if old.shader != new.shader
         || old.textures != new.textures
@@ -91,12 +91,7 @@ fn stage_changes(
         if !prior.shape_matches(value) {
             return false;
         }
-        patches.push(CompositionPatch::ShaderUniform {
-            node_id: node_id.to_owned(),
-            stage_index,
-            name: name.clone(),
-            value: value.clone(),
-        });
+        emit(stage_index, name, value);
     }
     true
 }
@@ -111,9 +106,23 @@ fn uniform_changes(
     else {
         return false;
     };
-    let (left, right) = (&a.shader, &b.shader);
-    if a.direction != b.direction
-        || left.capture_padding != right.capture_padding
+    a.direction == b.direction
+        && effect_changes(&a.shader, &b.shader, |stage_index, name, value| {
+            patches.push(CompositionPatch::ShaderUniform {
+                node_id: node_id.to_owned(),
+                stage_index,
+                name: name.to_owned(),
+                value: value.clone(),
+            });
+        })
+}
+
+fn effect_changes(
+    left: &CompiledEffect,
+    right: &CompiledEffect,
+    mut emit: impl FnMut(usize, &str, &ShaderUniformValue),
+) -> bool {
+    if left.capture_padding != right.capture_padding
         || left.invalidate != right.invalidate
         || left.alpha != right.alpha
         || left.pipeline.len() != right.pipeline.len()
@@ -122,7 +131,7 @@ fn uniform_changes(
     }
     match (&left.input, &right.input) {
         (EffectInput::Shader(x), EffectInput::Shader(y)) => {
-            if !stage_changes(node_id, SHADER_INPUT_STAGE_INDEX, x, y, patches) {
+            if !stage_changes(SHADER_INPUT_STAGE_INDEX, x, y, &mut emit) {
                 return false;
             }
         }
@@ -135,10 +144,41 @@ fn uniform_changes(
         .enumerate()
         .all(|(index, (x, y))| match (x, y) {
             (EffectStage::Shader(x), EffectStage::Shader(y)) => {
-                stage_changes(node_id, index, x, y, patches)
+                stage_changes(index, x, y, &mut emit)
             }
             _ => x == y,
         })
+}
+
+// The compositor can reuse shader buffers only if every slot keeps its
+// geometry, sources, pipeline and uniform shapes. An unchanged effect is idle.
+pub(super) fn window_uniform_only(
+    previous: Option<&WindowEffectConfig>,
+    current: Option<&WindowEffectConfig>,
+) -> bool {
+    let (Some(a), Some(b)) = (previous, current) else {
+        return false;
+    };
+    let mut changed = false;
+    for (left, right) in [
+        (&a.behind, &b.behind),
+        (&a.behind_root_surface, &b.behind_root_surface),
+        (&a.in_front, &b.in_front),
+        (&a.replace, &b.replace),
+        (&a.replace_subsurfaces, &b.replace_subsurfaces),
+        (&a.behind_subsurfaces, &b.behind_subsurfaces),
+    ] {
+        match (left, right) {
+            (None, None) => (),
+            (Some(x), Some(y)) if x.outsets == y.outsets && x.region == y.region => {
+                if !effect_changes(&x.effect, &y.effect, |_, _, _| changed = true) {
+                    return false;
+                }
+            }
+            _ => return false,
+        }
+    }
+    changed
 }
 
 // Both trees are validated. A replacement owns its whole subtree, so never

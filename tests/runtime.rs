@@ -1627,18 +1627,34 @@ fn exercise_shaders(runtime: &mut dyn ConfigRuntime, window: &WaylandWindowSnaps
     };
     let updated = cached("shader-bright");
     assert!(updated.node.is_none() && !updated.managed_window_only);
+    assert!(updated.window_effect_uniform_only);
     assert_eq!(updated.dirty_node_ids, ["root"]);
     assert!(matches!(updated.node_patches.as_slice(), [
         CompositionPatch::ShaderUniform { stage_index: SHADER_INPUT_STAGE_INDEX, name: level, value: Uniform::Float(0.8), .. },
         CompositionPatch::ShaderUniform { stage_index: 3, name: tint, value: Uniform::Vec4([0.8, 0.1, 0.2, 1.]), .. }
     ] if level == "level" && tint == "tint"));
-    assert!(cached("shader-bright").node_patches.is_empty());
+    let same = cached("shader-bright");
+    assert!(same.node_patches.is_empty() && !same.window_effect_uniform_only);
     // An array length change requires replacing the shader. The earlier
     // input uniform change must not remain as a second, redundant patch.
     let resized = cached("shader-resized");
+    assert!(!resized.window_effect_uniform_only);
     assert!(
         matches!(resized.node_patches.as_slice(), [CompositionPatch::ReplaceNode { node_id, .. }] if node_id == "root")
     );
+    assert!(!cached("effect-only-dim").window_effect_uniform_only);
+    let effect = cached("effect-only-bright");
+    assert!(
+        effect.managed_window_only
+            && effect.node_patches.is_empty()
+            && effect.window_effect_uniform_only
+    );
+    let slot = effect.window_effects.unwrap().behind.unwrap();
+    assert!(
+        matches!(&slot.effect.pipeline[0], EffectStage::Shader(stage)
+        if stage.uniforms["level"] == Uniform::Float(0.8))
+    );
+    assert!(!cached("effect-only-expanded").window_effect_uniform_only);
 }
 
 fn exercise_window_lifecycle(
