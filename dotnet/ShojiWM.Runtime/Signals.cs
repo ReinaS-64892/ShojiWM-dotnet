@@ -20,6 +20,7 @@ internal sealed partial class RuntimeUpdates : ISignals
         internal ImmutableDictionary<object, Action> Listeners { get; init; } = ImmutableDictionary<object, Action>.Empty;
         internal ImmutableDictionary<SignalTarget, ImmutableHashSet<object>> Reads { get; init; } = ImmutableDictionary<SignalTarget, ImmutableHashSet<object>>.Empty;
         internal ImmutableDictionary<object, ImmutableHashSet<SignalTarget>> Readers { get; init; } = ImmutableDictionary<object, ImmutableHashSet<SignalTarget>>.Empty;
+        internal ImmutableDictionary<string, LayerSignals> LayerSources { get; init; } = ImmutableDictionary<string, LayerSignals>.Empty;
         internal ImmutableDictionary<string, WindowSignals> Windows { get; init; } = ImmutableDictionary<string, WindowSignals>.Empty;
         internal ImmutableDictionary<(string Window, string Key), object> Local { get; init; } = ImmutableDictionary<(string, string), object>.Empty;
 
@@ -52,12 +53,13 @@ internal sealed partial class RuntimeUpdates : ISignals
             var keys = Local.Keys.Where(k => !removed.IsLayer && k.Window == removed.Id).ToArray();
             var tracks = Tracks.Keys.Where(k => k.Target == removed).ToArray();
             var sources = keys.Select(k => Local[k])
-                .Concat(removed.IsLayer ? [] : Windows.GetValueOrDefault(removed.Id)?.Sources ?? [])
+                .Concat((removed.IsLayer ? LayerSources.GetValueOrDefault(removed.Id)?.Sources
+                    : Windows.GetValueOrDefault(removed.Id)?.Sources) ?? [])
                 .Concat(tracks.Select(k => Tracks[k].Source)).ToArray();
             var graph = WithReads(removed, ImmutableHashSet<object>.Empty);
             var effects = Effects;
             if (sources.Length > 0) {
-                // A panel or another window may have read this window's signals.
+                // Other windows or layers may have read these signals.
                 var targets = new HashSet<SignalTarget>();
                 foreach (var source in sources)
                     if (graph.Readers.TryGetValue(source, out var readers)) targets.UnionWith(readers);
@@ -73,6 +75,7 @@ internal sealed partial class RuntimeUpdates : ISignals
             }
             return graph with {
                 Effects = effects,
+                LayerSources = removed.IsLayer ? LayerSources.Remove(removed.Id) : LayerSources,
                 Windows = removed.IsLayer ? Windows : Windows.Remove(removed.Id),
                 Controllers = Controllers.Remove(removed),
                 Active = Active.RemoveRange(tracks.Select(k => Tracks[k].Id)),

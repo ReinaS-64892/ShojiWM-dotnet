@@ -115,6 +115,83 @@ Test("layer lifecycle, snapshot isolation and output usable area", () =>
     Check(layers.List.Count == 0);
 });
 
+Test("live layer fields track only changed sources, roll back and detach across ID reuse", () =>
+{
+    var builder = new ConfigurationBuilder();
+    var updates = builder.Updates;
+    var layers = builder.Layer;
+    var panel = new WaylandLayerSnapshot {
+        Id = "panel", OutputName = "screen", Layer = LayerKindSnapshot.Top,
+        Position = new() { X = 1, Y = 2, Width = 100, Height = 30 },
+        Anchor = new() { Top = true, Left = true, Right = true, Bottom = false },
+        ExclusiveZone = new() { Mode = LayerZoneMode.Exclusive, Size = 30 },
+        Margin = new() { Left = 0, Top = 0, Right = 0, Bottom = 0 },
+        DesiredSize = new() { Width = 0, Height = 30 }, KeyboardInteractivity = default,
+    };
+    LayerSignals live = null!;
+    int updatesSeen = 0, effects = 0;
+    using (var call = updates.Begin()) {
+        builder.Events.CreateLayer += layer => live = layers.Signals(layer);
+        builder.Events.UpdateLayer += layer => {
+            Check(live.OutputName.Value == layer.OutputName);
+            updatesSeen++;
+        };
+        builder.Events.DestroyLayer += layer => {
+            Check(ReferenceEquals(live, layers.Signals(layer)));
+            Check(live.PositionX.Peek() == layer.Position.X);
+        };
+        updates.SyncLayers([panel]);
+        Check(live.PositionX is not ISignal<int> && live.Id.Value == "panel");
+        updates.Effect(() => {
+            _ = (live.Anchor.Value, live.Margin.Value, live.ExclusiveZone.Value, live.DesiredSize.Value);
+            effects++;
+        });
+        updates.BeginRender();
+        _ = live.PositionX.Value;
+        updates.EndRender("panel");
+        updates.BeginRender();
+        _ = live.PositionY.Value;
+        updates.EndLayerRender("mirror");
+        call.Complete();
+    }
+    var moved = panel with { Position = panel.Position with { X = 90, Y = 91 } };
+    using (updates.Begin()) {
+        updates.SyncLayers([moved]);
+        Check(live.PositionX.Value == 90);
+    }
+    Check(live.PositionX.Peek() == 1 && live.PositionY.Peek() == 2);
+    using (var call = updates.Begin()) {
+        updates.SyncLayers([Parse<WaylandLayerSnapshot>(Json(panel))]);
+        Check(call.Complete() is null && effects == 1);
+    }
+    using (var call = updates.Begin()) {
+        updates.SyncLayers([panel with { Position = panel.Position with { Y = 91 } }]);
+        Check(call.Complete() is { DirtyWindowIds: [], DirtyLayerIds: ["mirror"] });
+    }
+    using (var call = updates.Begin()) {
+        updates.SyncLayers([moved]);
+        Check(ReferenceEquals(layers.Signals(panel), live) && live.PositionX.Value == 90);
+        Check(call.Complete() is { DirtyWindowIds: ["panel"], DirtyLayerIds: [] });
+    }
+    Check(updatesSeen == 0);
+    using (var call = updates.Begin()) {
+        updates.SyncLayers([moved with { OutputName = "next", Margin = moved.Margin with { Top = 3 } }]);
+        Check(effects == 2 && updatesSeen == 1);
+        updates.SyncLayers([]);
+        Check(Failure(() => layers.Signals(panel)).Contains("no longer active"));
+        call.Complete();
+    }
+    var graph = updates.Committed.Signals;
+    Check(graph.LayerSources.IsEmpty && graph.Readers.IsEmpty && graph.Reads.IsEmpty &&
+        graph.Effects.IsEmpty && graph.Listeners.IsEmpty && graph.Values.IsEmpty);
+    var retired = live;
+    using (var call = updates.Begin()) {
+        updates.SyncLayers([panel]);
+        Check(!ReferenceEquals(retired, live) && live.PositionX.Value == 1);
+        call.Complete();
+    }
+});
+
 Test("invalid shader descriptors fail before crossing the ABI", () =>
 {
     string Reject(CompiledEffect effect) => Failure(() => AbiConvert.WriteEvaluate(new(

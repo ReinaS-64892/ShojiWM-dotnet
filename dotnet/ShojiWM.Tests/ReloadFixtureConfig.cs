@@ -363,6 +363,12 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
             return new() { Behind = new() { Effect = new() {
                 Pipeline = [EffectStage.DualKawaseBlur((int)layers!.Animation(layer).Signal(fade).Value + 1)],
             } } };
+        if (layer.Id == "mirror") {
+            var source = layers!.Signals(layers.Current["source"]);
+            return new() { Behind = new() { Effect = new() {
+                Pipeline = [EffectStage.DualKawaseBlur(3 + source.PositionY.Value)],
+            } } };
+        }
         if (layer.Id == "other") throw new Exception("wrong output");
         if (layer.Id == "invalid") return new() { Replace = new() {
             Effect = new() { Input = EffectInput.Window(), Pipeline = [EffectStage.Noise()] },

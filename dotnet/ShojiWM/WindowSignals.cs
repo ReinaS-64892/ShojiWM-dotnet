@@ -1,4 +1,5 @@
 using ShojiWM.Wire;
+using static ShojiWM.SnapshotFields;
 
 namespace ShojiWM;
 
@@ -27,14 +28,7 @@ public sealed class WindowSignals
     public IReadOnlySignal<WindowIconSnapshot?> Icon { get; }
     public IReadOnlySignal<DecorationInteractionSnapshot> Interaction { get; }
 
-    private sealed class Field<T>(T initial, ISignal<T>? source) : IReadOnlySignal<T>
-    {
-        public T Value => source is null ? initial : source.Value;
-        public T Peek() => source is null ? initial : source.Peek();
-        internal void Update(T value) => source!.Value = value;
-    }
-
-    internal List<object> Sources { get; } = [];
+    internal SnapshotFields Sources { get; } = new();
 
     internal static WindowTransformSettings Identity { get; } = new();
     private readonly ISignal<WindowTransformSettings?>? transform;
@@ -56,12 +50,7 @@ public sealed class WindowSignals
         this.isCurrent = isCurrent;
         transform = signals?.Create<WindowTransformSettings?>(null);
         if (transform is not null) Sources.Add(transform);
-        Field<T> Bind<T>(T value)
-        {
-            var source = signals?.Create(value);
-            if (source is not null) Sources.Add(source);
-            return new(value, source);
-        }
+        IReadOnlySignal<T> Bind<T>(T value) => Sources.Bind(signals, value);
 
         Id = Bind(snapshot.Id);
         Title = Bind(snapshot.Title);
@@ -88,7 +77,6 @@ public sealed class WindowSignals
 
     internal void Update(WaylandWindowSnapshot snapshot)
     {
-        static void Set<T>(IReadOnlySignal<T> field, T value) => ((Field<T>)field).Update(value);
         Set(Title, snapshot.Title);
         Set(AppId, snapshot.AppId);
         Set(Position, snapshot.Position);

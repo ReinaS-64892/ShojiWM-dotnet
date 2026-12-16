@@ -1551,6 +1551,64 @@ fn exercise_surface_effects(runtime: &mut dyn ConfigRuntime) {
     );
     assert!(matches!(runtime.request(0.,key("操作")).unwrap(),
         RuntimeReply::KeyBinding(reply) if reply.next_poll_in_ms.is_none()));
+    // An effect on one output reads a single coordinate from a layer on another.
+    let mut pair = [test_layer("mirror", "画面"), test_layer("source", "DP-1")];
+    let mirror = |runtime: &mut dyn ConfigRuntime,
+                  pair: &[shojiwm_lib::ssd::WaylandLayerSnapshot],
+                  radius| {
+        let RuntimeReply::LayerEffects(reply) = runtime
+            .request(
+                0.,
+                RuntimeRequest::Effect(EffectRequest::Layers {
+                    output_name: "画面",
+                    layers: pair,
+                }),
+            )
+            .unwrap()
+        else {
+            panic!("missing mirror effect")
+        };
+        let behind = reply.effects[0]
+            .effects
+            .as_ref()
+            .unwrap()
+            .behind
+            .as_ref()
+            .unwrap();
+        assert!(
+            matches!(&behind.effect.pipeline[0], shojiwm_lib::ssd::EffectStage::DualKawaseBlur(blur) if blur.radius == radius)
+        );
+        assert!(reply.next_poll_in_ms.is_none());
+    };
+    let source = |runtime: &mut dyn ConfigRuntime,
+                  pair: &[shojiwm_lib::ssd::WaylandLayerSnapshot]| {
+        let RuntimeReply::LayerEffects(reply) = runtime
+            .request(
+                0.,
+                RuntimeRequest::Effect(EffectRequest::Layers {
+                    output_name: "DP-1",
+                    layers: pair,
+                }),
+            )
+            .unwrap()
+        else {
+            panic!("missing source effect")
+        };
+        reply.next_poll_in_ms
+    };
+    mirror(runtime, &pair, 3);
+    pair[1].position.x += 1;
+    assert_eq!(source(runtime, &pair), None);
+    pair[1].position.y = 4;
+    assert_eq!(source(runtime, &pair), Some(0));
+    assert!(
+        matches!(runtime.request(0., RuntimeRequest::SchedulerTick).unwrap(),
+        RuntimeReply::SchedulerTick(tick) if tick.dirty && !tick.runtime_dirty
+        && tick.dirty_layer_ids == ["mirror"] && tick.dirty_window_ids.is_empty())
+    );
+    mirror(runtime, &pair, 7);
+    assert_eq!(source(runtime, &pair), None);
+    runtime.request(0., request(&[])).unwrap();
     let invalid = test_layer("invalid", "画面");
     assert!(
         runtime

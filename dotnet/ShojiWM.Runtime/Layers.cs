@@ -30,14 +30,26 @@ internal sealed partial class RuntimeUpdates
     private IReadOnlyDictionary<string, WaylandLayerSnapshot>? layers;
     internal IReadOnlyDictionary<string, WaylandLayerSnapshot> Layers => layers ?? Committed.Layers;
 
-    private string? destroyingLayer;
+    private WaylandLayerSnapshot? destroyingLayer;
 
-    internal IAnimationController LayerAnimation(string id)
+    private WaylandLayerSnapshot RequireLayer(string id)
     {
         CheckActive();
-        if (id != destroyingLayer && !Layers.ContainsKey(id))
-            throw new ObjectDisposedException(nameof(WaylandLayerSnapshot), $"Layer {id} is no longer active");
-        return Animation(new(id, IsLayer: true));
+        if (destroyingLayer?.Id == id) return destroyingLayer;
+        return Layers.TryGetValue(id, out var current) ? current
+            : throw new ObjectDisposedException(nameof(WaylandLayerSnapshot), $"Layer {id} is no longer active");
+    }
+
+    internal IAnimationController LayerAnimation(string id) =>
+        Animation(new(RequireLayer(id).Id, IsLayer: true));
+
+    internal LayerSignals ObserveLayer(string id)
+    {
+        var snapshot = RequireLayer(id);
+        if (Graph.LayerSources.TryGetValue(id, out var existing)) return existing;
+        var signals = new LayerSignals(snapshot, this);
+        Graph = Graph with { LayerSources = Graph.LayerSources.Add(id, signals) };
+        return signals;
     }
 
     internal void SyncLayers(List<WaylandLayerSnapshot> snapshots)
@@ -46,6 +58,9 @@ internal sealed partial class RuntimeUpdates
         // Callbacks see the new complete table, including other outputs.
         layers = snapshots.ToDictionary(s => s.Id, StringComparer.Ordinal).AsReadOnly();
         foreach (var next in snapshots) {
+            // Position-only changes must reach readers even when the
+            // reserved work area (and thus UpdateLayer) is unchanged.
+            if (Graph.LayerSources.TryGetValue(next.Id, out var signals)) signals.Update(next);
             if (!previous.TryGetValue(next.Id, out var old))
                 Events.CreateLayer?.Invoke(next);
             else if (old.OutputName != next.OutputName || old.ExclusiveEdge != next.ExclusiveEdge ||
@@ -54,7 +69,7 @@ internal sealed partial class RuntimeUpdates
         }
         foreach (var old in previous.Values) {
             if (layers.ContainsKey(old.Id)) continue;
-            destroyingLayer = old.Id;
+            destroyingLayer = old;
             try { Events.DestroyLayer?.Invoke(old); }
             finally { destroyingLayer = null; }
             ForgetLayer(old.Id);
@@ -64,6 +79,7 @@ internal sealed partial class RuntimeUpdates
 
 internal sealed class LayerRegistry(RuntimeUpdates updates, IOutputs outputs) : ILayers
 {
+    public LayerSignals Signals(WaylandLayerSnapshot layer) => updates.ObserveLayer(layer.Id);
     public IAnimationController Animation(WaylandLayerSnapshot layer) =>
         updates.LayerAnimation(layer.Id);
 

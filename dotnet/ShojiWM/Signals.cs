@@ -20,3 +20,24 @@ public interface ISignals
     IDisposable Effect(Action run);
     ISignal<T> WindowState<T>(WaylandWindow window, string key, Func<T> initialize);
 }
+
+// Keep mutable sources private while exposing stable, read-only handles.
+// The runtime removes all sources together when a window or layer disappears.
+internal sealed class SnapshotFields : List<object>
+{
+    private sealed class Field<T>(T initial, ISignal<T>? source) : IReadOnlySignal<T>
+    {
+        public T Value => source is null ? initial : source.Value;
+        public T Peek() => source is null ? initial : source.Peek();
+        internal void Update(T value) => source!.Value = value;
+    }
+
+    internal IReadOnlySignal<T> Bind<T>(ISignals? signals, T initial)
+    {
+        var source = signals?.Create(initial);
+        if (source is not null) Add(source);
+        return new Field<T>(initial, source);
+    }
+
+    internal static void Set<T>(IReadOnlySignal<T> field, T value) => ((Field<T>)field).Update(value);
+}

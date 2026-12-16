@@ -6,6 +6,7 @@ public sealed record LayerInsets(double Top, double Right, double Bottom, double
 
 public interface ILayers
 {
+    LayerSignals Signals(WaylandLayerSnapshot layer);
     IAnimationController Animation(WaylandLayerSnapshot layer);
     IReadOnlyList<string> List { get; }
     IReadOnlyDictionary<string, WaylandLayerSnapshot> Current { get; }

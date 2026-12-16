@@ -238,7 +238,7 @@ reload 後の同じ Wayland クライアントの再描画、IPC の再接続、
 | window の操作と要求 | 一部（移動・リサイズ通知、最大化・最小化・全画面・activate 要求への応答、close、focus などの発行、スナップショットのシグナル、変形と透明度のシグナル追跡） | 仮想画面で平行移動を確認済み、拡縮・透明度の描画確認 |
 | signals / scheduler / runtime | 一部（ウィンドウ単位の依存追跡・状態、派生値のキャッシュ、同期 effect、ルート・子要素の依存追跡、変更ノード・配置の通知、C ABI の部分木転送、SchedulerTick、次回実行時刻） | 仮想画面でシグナルによる色変更を確認済み、部分更新の描画負荷測定 |
 | animation / effect | 一部（数値シグナルの補間と繰り返し、配置・変形、矩形・オフセット・透明度のアニメーション予約と取消、装飾シェーダー、背景・ウィンドウ効果） | 仮想画面で移動の補間を確認済み、シェーダーの描画確認 |
-| layer / popup | 一部（出力別の効果、ポップアップの不透明領域方針、レイヤー通知、作業領域、レイヤー効果のシグナル依存と数値アニメーション） | 実画面での確認 |
+| layer / popup | 一部（出力別の効果、ポップアップの不透明領域方針、レイヤー通知、位置・属性のシグナル、作業領域、レイヤー効果のシグナル依存と数値アニメーション） | 実画面での確認 |
 | debug | 対応（FPS 表示・プロファイルの変更、reload 時の解除） | 実画面での表示確認 |
 | IPC | 対応（Unix ソケット、同期・非同期応答、通知、reload と終了時の接続管理） | 仮想画面で外部クライアントからの接続と終了時の削除を確認済み、異常終了時の残存ソケットの扱い |
 
@@ -937,6 +937,21 @@ public OpaqueRegionPolicy? PopupOpaqueRegion(ShojiWM.Wire.WaylandPopupSnapshot p
 `ReservedInsets(name)` は各辺の予約量、`UsableArea(name)` は出力位置と倍率を考慮した
 作業領域を返します。解像度が取得できない場合は `null` です。
 どちらも第 2 引数に `layer => layer.Namespace != "overlay"` などの条件を指定できます。
+
+`config.Layer.Signals(layer)` でレイヤーごとの読み取り専用シグナルを取得できます。
+`PositionX`、`PositionY`、`PositionWidth`、`PositionHeight` は個別に購読できます。
+次の例は `UpdateLayer` が発生しない位置だけの変更も検出します。
+
+```csharp
+config.Events.CreateLayer += layer => {
+    var panel = config.Layer.Signals(layer);
+    config.Signals.Effect(() => Console.WriteLine($"{panel.Id.Value} y={panel.PositionY.Value}"));
+};
+```
+
+`Namespace`、`Layer`、`OutputName`、`Anchor`、`ExclusiveZone`、`ExclusiveEdge`、
+`Margin`、`KeyboardInteractivity`、`DesiredSize` も最新の値を返します。
+`DestroyLayer` 内では破棄直前の値を参照できます。同じ ID で再作成した場合は新しいシグナルになります。
 
 ABI v25 から `EvaluateLayerEffects` で読み取ったシグナルをレイヤー単位で追跡します。
 値が変わると、次の `SchedulerTick` で対象のレイヤー ID を通知します。
