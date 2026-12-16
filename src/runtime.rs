@@ -545,25 +545,29 @@ impl ConfigRuntime for DotNetRuntime {
                 self.evaluator()?.window_closed(window_id)?;
                 RuntimeReply::Done
             }
-            RuntimeRequest::Effect(shojiwm_lib::runtime_api::EffectRequest::Background)
-                if self.enabled =>
-            {
+            // Keep dispatch exhaustive so new upstream requests require an explicit decision.
+            RuntimeRequest::Effect(_) | RuntimeRequest::SchedulerTick if !self.enabled => {
+                RuntimeReply::Unhandled
+            }
+            RuntimeRequest::Effect(shojiwm_lib::runtime_api::EffectRequest::Background) => {
                 RuntimeReply::BackgroundEffect(self.evaluator()?.background_effect()?)
             }
             RuntimeRequest::Effect(shojiwm_lib::runtime_api::EffectRequest::Layers {
                 output_name,
                 layers,
-            }) if self.enabled => RuntimeReply::LayerEffects(
-                self.evaluator()?
-                    .evaluate_layer_effects(output_name, layers, now)?,
-            ),
+            }) => RuntimeReply::LayerEffects(self.evaluator()?.evaluate_layer_effects(
+                output_name,
+                layers,
+                now,
+            )?),
             RuntimeRequest::Effect(shojiwm_lib::runtime_api::EffectRequest::Popups {
                 output_name,
                 popups,
-            }) if self.enabled => RuntimeReply::PopupEffects(
-                self.evaluator()?
-                    .evaluate_popup_effects(output_name, popups, now)?,
-            ),
+            }) => RuntimeReply::PopupEffects(self.evaluator()?.evaluate_popup_effects(
+                output_name,
+                popups,
+                now,
+            )?),
             RuntimeRequest::Window(event) => self.evaluator()?.window_request(event)?,
             RuntimeRequest::Workspace(WorkspaceRequest::Activate(event)) => {
                 RuntimeReply::Handler(Box::new(self.evaluator()?.workspace_activate(event)?))
@@ -577,7 +581,7 @@ impl ConfigRuntime for DotNetRuntime {
             RuntimeRequest::Input(InputRequest::KeyBinding { binding_id }) => {
                 RuntimeReply::KeyBinding(self.evaluator()?.invoke_key_binding(binding_id)?)
             }
-            RuntimeRequest::SchedulerTick if self.enabled => {
+            RuntimeRequest::SchedulerTick => {
                 let mut tick = self.evaluator()?.tick()?;
                 for (id, deadline) in &mut self.close_deadlines {
                     if deadline.is_some_and(|at| at <= now) {
@@ -596,9 +600,6 @@ impl ConfigRuntime for DotNetRuntime {
                 }
                 RuntimeReply::SchedulerTick(tick)
             }
-            // Old .NET implementation used DecorationEvaluator's defaults here.
-            // Generic upstream fallback preserves those semantics.
-            _ => RuntimeReply::Unhandled,
         };
         if !self.device_actions.is_empty() && !preview {
             let target = match &mut reply {
@@ -662,7 +663,12 @@ impl ConfigRuntime for DotNetRuntime {
                     evaluator.set_keyboard_layout(self.layout.clone());
                 }
             }
-            _ => {}
+            // Disabled hooks and unchanged snapshots.
+            RuntimeEvent::PointerMove(_)
+            | RuntimeEvent::GestureSwipe(_)
+            | RuntimeEvent::DisplayState(_)
+            | RuntimeEvent::InputState(_)
+            | RuntimeEvent::KeyboardLayout(_) => {}
         }
     }
 
