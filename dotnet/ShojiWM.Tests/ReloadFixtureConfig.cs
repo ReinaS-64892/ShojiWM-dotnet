@@ -446,6 +446,21 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
     public CompositionNode RenderWindow(WaylandWindow window, RenderContext context)
     {
         Trace("render");
+        if (window.Id == "preconfigure") return new WindowBorder { Children = [
+            new Component(hooks => {
+                var changes = hooks.UseState(0);
+                hooks.UseEffect(() => {
+                    window.Focus();
+                    var subscription = window.Signals.Title.Subscribe(() => changes.Value++);
+                    return () => {
+                        subscription.Dispose();
+                        Trace("preconfigure-cleanup");
+                    };
+                });
+                return new Label { Text = $"changes={changes.Value}" };
+            }),
+            new ClientWindow(),
+        ] };
         if (window.Id == "transform") return new WindowBorder { Children = [new ClientWindow()] };
         if (window.Id == "animated")
             return new WindowBorder { Children = [

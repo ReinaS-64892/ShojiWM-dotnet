@@ -274,6 +274,7 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
     exercise_policy(runtime.as_mut(), &window, true);
     assert!(!fs::read_to_string(&traces).unwrap().contains("open-1:"));
     exercise_window_requests(runtime.as_mut(), &host, &window, &traces);
+    exercise_preconfigured_component(runtime.as_mut(), &host, &window, &traces);
     exercise_window_lifecycle(runtime.as_mut(), &host, &window, &traces, &config_dir);
     let background = |runtime: &mut dyn ConfigRuntime| {
         let RuntimeReply::BackgroundEffect(effect) = runtime
@@ -1958,6 +1959,57 @@ fn exercise_shaders(
             && stage.uniforms["level"] == Uniform::Float(0.8))
     );
     assert!(!cached("effect-only-expanded").window_effect_uniform_only);
+}
+
+fn exercise_preconfigured_component(
+    runtime: &mut dyn ConfigRuntime,
+    host: &RuntimeHost,
+    original: &WaylandWindowSnapshot,
+    traces: &Path,
+) {
+    let mut window = original.clone();
+    window.id = "preconfigure".into();
+    for (title, preview, expected) in [
+        ("opening", true, "changes=0"),
+        ("sizing", true, "changes=1"),
+        ("visible", false, "changes=2"),
+    ] {
+        window.title = title.into();
+        let request = RuntimeRequest::Decoration(DecorationRequest::Evaluate {
+            window: &window,
+            preview,
+        });
+        let RuntimeReply::Evaluation(result) = runtime.request(0., request).unwrap() else {
+            panic!("missing component evaluation");
+        };
+        assert_eq!(label(&result.node), Some(expected));
+        if title == "opening" {
+            assert!(
+                matches!(result.actions.as_slice(), [action] if action.window_id == window.id
+                && action.action == WaylandWindowAction::Focus)
+            );
+        } else {
+            assert!(result.actions.is_empty());
+        }
+    }
+    runtime
+        .request(
+            0.,
+            RuntimeRequest::Decoration(DecorationRequest::Closed {
+                window_id: &window.id,
+            }),
+        )
+        .unwrap();
+    assert!(
+        matches!(host.pop(), Some(HostMessage::Env(env)) if env.operations[0].value.as_deref() == Some("preconfigure"))
+    );
+    assert_eq!(
+        fs::read_to_string(traces)
+            .unwrap()
+            .matches("preconfigure-cleanup:")
+            .count(),
+        1
+    );
 }
 
 fn exercise_window_lifecycle(

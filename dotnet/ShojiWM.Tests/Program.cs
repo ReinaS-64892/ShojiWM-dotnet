@@ -2210,14 +2210,14 @@ Test("component effects run after render in phase order and release on removal, 
     var config = new ComponentEffectConfig();
     using var session = new RuntimeSession(config);
     session.LifecycleEnable(new("initial"));
-    session.EvaluatePreview(Preview());
-    session.EvaluateCandidatePreview(CandidatePreview());
-    Check(config.Log.Count == 0);
-    var first = session.Evaluate(Evaluate());
-    Check(first.Updates is { DirtyWindowIds: ["1"] });
+    Check(session.EvaluateCandidatePreview(CandidatePreview()).Node.Props.Text == "waiting" && config.Log.Count == 0);
+    var initial = session.EvaluatePreview(Preview());
+    Check(initial.Node.Props.Text == "waiting" && initial.Updates is { DirtyWindowIds: ["1"] });
     Check(config.Log.SequenceEqual(["layout", "+1"]));
-    var next = session.EvaluateCached(Cached());
-    Check(next.Node.Props.Text == "ready" && config.Log.SequenceEqual(["layout", "+1", "cleanup1"]));
+    var first = session.Evaluate(Evaluate());
+    Check(first.Node.Props.Text == "ready" && config.Log.SequenceEqual(["layout", "+1", "cleanup1"]));
+    Check(session.EvaluatePreview(Preview()).Node.Props.Text == "waiting");
+    Check(session.EvaluateCandidatePreview(CandidatePreview()).Node.Props.Text == "waiting");
     session.EvaluateCached(Cached());
     Check(config.Log.Count == 3);
     config.Version = 2;
@@ -2236,6 +2236,46 @@ Test("component effects run after render in phase order and release on removal, 
     var count = config.Log.Count;
     session.Dispose();
     Check(config.Log.Count == count);
+});
+
+Test("preconfigured components retain state, refs and memos through the first live render", () =>
+{
+    var config = new ComponentConfig { Keys = "a" };
+    using var session = new RuntimeSession(config);
+    session.LifecycleEnable(new("initial"));
+    Check(session.EvaluatePreview(Preview()).Node.Children[0].Children[0].Props.Text == "a0");
+    var state = config.State;
+    var handle = config.Handle;
+    handle.Current = 42;
+
+    CheckRetained(session.EvaluatePreview(Preview()));
+    CheckRetained(session.Evaluate(Evaluate()));
+
+    void CheckRetained(EvaluationResult result)
+    {
+        Check(result.Node.Children[0].Children[0].Props.Text == "a0");
+        Check(config.Initialized == 1 && config.Memos == 1);
+        Check(ReferenceEquals(config.State, state) && ReferenceEquals(config.Handle, handle));
+        Check(config.Handle.Current == 42);
+    }
+});
+
+Test("initial preview publication rolls back effects and preview-only close cleans up the retry", () =>
+{
+    var config = new ComponentEffectConfig();
+    using var session = new RuntimeSession(config);
+    session.LifecycleEnable(new("initial"));
+    Check(Failure(() => session.Publish<EvaluatePreviewRequest, int>(snapshot.Id, Preview(), (s, r) => {
+        Check(s.EvaluatePreview(r).Node.Props.Text == "waiting");
+        throw new InvalidOperationException("rejected");
+    })) == "rejected");
+    Check(config.Log.SequenceEqual(["layout", "+1", "cleanup1", "-1", "unlayout"]));
+
+    Check(session.EvaluatePreview(Preview()).Node.Props.Text == "waiting");
+    Check(config.Log.TakeLast(2).SequenceEqual(["layout", "+1"]));
+    Check(session.WindowClosed(new(snapshot.Id)).Invoked);
+    Check(config.Log.TakeLast(3).SequenceEqual(["-1", "unlayout", "cleanup1"]));
+    Check(!session.WindowClosed(new(snapshot.Id)).Invoked);
 });
 
 Test("component effect rollback releases new subscriptions and restores previous effects", () =>

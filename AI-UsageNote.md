@@ -774,12 +774,14 @@ public CompositionNode RenderWindow(WaylandWindow window, RenderContext context)
 アイコンのバイト列や操作対象の一覧が同じ内容なら、別インスタンスでも変更通知を抑えます。
 
 `window.Position` は `window.Signals.Position.Value` と同じ最新の位置です。
-`window.Rect` は直近の本描画で決めた `ManagedWindow.Rect` を返し、配置の指定がなければ
+`window.Rect` は直近の初期サイズ評価または本描画で決めた `ManagedWindow.Rect` を返し、配置の指定がなければ
 最新の compositor の矩形に戻ります。`RenderWindow` の中では前回の配置を読めます。
 この読み取りは再描画の依存に加わりません。compositor の矩形の変更を追跡するには
 `window.Signals.Rect.Value`、呼び出し時点の固定値には `window.Snapshot.Rect` を使います。
 
-プレビューの `RenderWindow` にはプレビュー時点の固定値を渡します。
+初期サイズの評価では `RenderContext.IsPreview` が `true` でも、`RenderWindow` から
+ウィンドウのシグナルを購読できます。初期評価で登録した購読は本描画後も有効です。
+reload 候補のプレビューと描画済みウィンドウのサイズ確認には、その時点の固定値を渡します。
 ウィンドウを閉じると購読は解除され、同じ ID で開き直したウィンドウには別のシグナルを割り当てます。
 
 ### 文字列・画像・スタイルにシグナルを指定する
@@ -1431,6 +1433,6 @@ new Button {
 `RenderWindow` が返す装飾ツリーに `new Component(hooks => ...)` を置く。返すのは装飾ノードで、配置用の `ManagedWindow` は外側に置く。使用例は `dotnet/ShojiWM.NestedTests/NestedConfig.cs` の Marker。ウィンドウ、親パス、描画メソッド、兄弟内の位置または `Key` ごとに状態を保持する。並べ替える兄弟には固定キーを付ける。
 
 - 描画ごとに同じ順番で `UseState`（初期値または初期化関数）、`UseComputed`（派生シグナル）、`UseMemo`（依存引数を C# の等値比較で判定）、`UseRef`（通知しない可変参照）を呼ぶ。依存引数を省いたメモは初回だけ計算する。
-- プレビューは一時的な状態を使う。削除や close でシグナルを解放する。通常の C# オブジェクトと同様、ref の内容を直接変更した場合は描画失敗時も変更が残る。
-- `UseLayoutEffect` → `UseEffect` の順に描画後に実行し、依存引数の変更時は前回返した `Action` を呼んでから再実行する。依存引数を省くと初回だけ実行する。`OnCleanup` は上流の実装に合わせ、再描画で登録を置き換えるときにも前回分を呼ぶ。ツリー全体のキャッシュ再利用時とプレビュー時には実行しない。
+- 初期サイズの評価から本描画まで同じコンポーネントの状態を保持する。reload 候補のプレビューと描画済みウィンドウのサイズ確認では一時的な状態を使う。削除や close でシグナルを解放する。通常の C# オブジェクトと同様、ref の内容を直接変更した場合は描画失敗時も変更が残る。
+- `UseLayoutEffect` → `UseEffect` の順に描画後に実行し、依存引数の変更時は前回返した `Action` を呼んでから再実行する。依存引数を省くと初回だけ実行する。`OnCleanup` は上流の実装に合わせ、再描画で登録を置き換えるときにも前回分を呼ぶ。初期サイズの評価でも実行し、本描画で依存引数が変わらなければ再実行しない。ツリー全体のキャッシュ再利用時、reload 候補のプレビュー、描画済みウィンドウのサイズ確認では実行しない。
 - 削除・close・reload・shutdown 時に後始末を行う。描画や ABI 結果の構築に失敗した場合は、新しい effect を停止し、停止済みの旧 effect を再実行する。外部 I/O や実行済みの `OnCleanup` 自体は取り消せない。再開が必要な購読は `UseEffect` で登録し、解除処理を返す。
