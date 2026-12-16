@@ -258,7 +258,7 @@ reload によるサービスの維持・再起動、セッションと設定世�
 | workspace | 対応（グループ設定、Activate 通知、再設定、ウィンドウ操作） | 仮想画面で ext-workspace による切り替えと reload 後の重なり順を確認済み。複数出力は未検証 |
 | input | 対応（共通・機器別設定、追加・変更・削除通知、配列変更） | 実機での入力確認 |
 | output | 対応（拡張・ミラー・無効化、設定と変更通知） | 実機でのモード変更確認 |
-| cursor / pointer | 一部（テーマ、サイズ、再読込、修飾キー、移動・スワイプの同期・非同期購読、解除、変更ノード・次回実行時刻の通知） | 上流でのノード通知の利用、実機検証 |
+| cursor / pointer | 一部（テーマ、サイズ、再読込、修飾キー、移動・スワイプの同期・非同期購読、解除、変更ノード・次回実行時刻の通知） | 仮想画面でポインター移動の同期・非同期購読と解除を確認。上流でのノード通知の利用と実機検証が残る |
 | window.composition | 一部（ManagedWindow、ShaderEffect、WindowBorder、Box、Label、Button、AppIcon、Image、ClientWindow、FontWeight、Fragment、キー付き子要素、ReactiveChildren、関数コンポーネントとフック、文字列・画像・スタイル・配置のシグナル） | 仮想画面でボタン・背景色・SVG・文字の描画を確認済み、空文字への変更時に残像が出る上流の制約あり |
 | window.decoration / event | 一部（装飾方針、評価、プレビュー、クリック、ホバー、押下状態、open、initial configure、first commit、focus、start close、close） | 仮想画面でボタン操作、xdg-decoration と KDE の装飾交渉を確認済み、XWayland は未検証 |
 | window の操作と要求 | 一部（移動・リサイズ通知、最大化・最小化・全画面・activate 要求への応答、close、focus などの発行、スナップショットのシグナル、変形と透明度のシグナル追跡） | 仮想画面で平行移動・重なり順・縮小・原点変更・不透明度を確認済み、実機での確認 |
@@ -547,6 +547,12 @@ config.Events.GestureSwipeAsync += async swipe =>
 `PointerMoveAsync` と `GestureSwipeAsync` は `ValueTask` を返し、登録順に実行します。
 通常の `await` 後もホストのスレッドに戻ります。設定を操作する場合は
 `ConfigureAwait(false)` や別スレッドに処理を移す方法を避けてください。
+
+`validate-nested` では起動後に両方の移動イベントを登録し、Ctrl を押しながら
+クライアント上でポインターを動かします。対象ウィンドウの ID、出力名の有無、修飾キーと
+移動方向で処理を分け、左移動では同期処理、右移動では `await Task.Yield()` 後の
+非同期処理で装飾の色が変わることを確認します。解除後に同じ操作を繰り返し、
+該当するコールバックの実行回数が増えないことも確認します。
 
 非同期の保留枠は上流と同じく移動・スワイプで一つです。最新の入力で上書きしますが、
 スワイプ終了・キャンセルを後続の移動では上書きしません。同期処理と競合すると

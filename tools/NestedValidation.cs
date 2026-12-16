@@ -212,6 +212,37 @@ internal static class NestedValidation
                 Input("keyup", "Super_L");
                 Input("mousemove", "700", "500");
             }
+            void WithControl(Action move)
+            {
+                try {
+                    Input("keydown", "Control_L");
+                    move();
+                } finally {
+                    Input("keyup", "Control_L");
+                }
+            }
+            var left = (start + 100).ToString();
+            var right = (start + 155).ToString();
+            var clientY = (top + 128).ToString();
+            try {
+                Key("Super_L+p");
+                WithControl(() => {
+                    Input("mousemove", left, clientY);
+                    Until("synchronous pointer motion updates decoration color", () => frame.Marker(0xf14682) == start);
+                    Input("mousemove", right, clientY);
+                    Until("asynchronous pointer motion updates decoration color", () => frame.Marker(0x7264dc) == start);
+                });
+                Key("Super_L+k");
+                Until("pointer motion bindings are removed", () => frame.Marker(0xac3251) == start);
+                WithControl(() => {
+                    Input("mousemove", left, clientY);
+                    Input("mousemove", right, clientY);
+                });
+                Key("Super_L+l");
+                Until("removed pointer motion bindings leave callback counts unchanged", () => frame.Marker(0x297d95) == start);
+            } finally {
+                Input("mousemove", "700", "500");
+            }
             Key("Super_L+F8");
             Until("key updates decoration color", () => frame.Marker(0xde3174) == start);
             Until("shader input paints the marker strip", () => frame.Marker(0x00ff00) == start);

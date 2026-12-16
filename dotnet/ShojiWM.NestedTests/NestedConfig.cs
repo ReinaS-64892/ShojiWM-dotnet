@@ -46,6 +46,7 @@ public sealed class NestedConfig : IWindowConfig
     {
         config.ConfigureDecoration(DecorationPolicy);
         RegisterProcesses(config);
+        RegisterPointerProbe(config);
         var activeWorkspace = config.Signals.Create("main");
         mainVisible = activeWorkspace.Map(id => id == "main");
         config.Workspace.Configure(() => [
@@ -87,10 +88,6 @@ public sealed class NestedConfig : IWindowConfig
         });
         config.Key.Bind("raise", "Super+F9", () => stack.Raise(client!));
         config.Key.Bind("lower", "Super+F10", () => stack.Lower(client!));
-        void Recolor(string color)
-        {
-            if (client is not null) client.State(markerColor).Value = color;
-        }
         const string wheelUpBinding = "recolor-wheel-up";
         const string wheelUpShortcut = "Super+WheelScrollUp";
         config.Key.Bind("recolor", "Super+F8", () => Recolor("#de3174"));
@@ -130,6 +127,56 @@ public sealed class NestedConfig : IWindowConfig
             client.Animation.Start(slide, new() { Duration = 750, From = 0, To = 64 });
             return JsonSerializer.SerializeToElement(true);
         });
+    }
+
+    private void Recolor(string color)
+    {
+        if (client is not null) client.State(markerColor).Value = color;
+    }
+
+    private void RegisterPointerProbe(IConfigBuilder config)
+    {
+        var registered = false;
+        var syncCount = 0;
+        var asyncCount = 0;
+
+        bool IsClientMotion(PointerMoveEventSnapshot motion) =>
+            motion.Modifiers.Ctrl && client is { } window && motion.Target.WindowId == window.Id
+            && !string.IsNullOrEmpty(motion.OutputName);
+
+        void OnMove(PointerMoveEventSnapshot motion)
+        {
+            if (motion.Delta.X < 0 && IsClientMotion(motion)) {
+                syncCount++;
+                Recolor("#f14682");
+            }
+        }
+
+        async ValueTask OnMoveAsync(PointerMoveEventSnapshot motion)
+        {
+            if (motion.Delta.X > 0 && IsClientMotion(motion)) {
+                await Task.Yield();
+                asyncCount++;
+                Recolor("#7264dc");
+            }
+        }
+
+        config.Key.Bind("register-pointer-probe", "Super+p", () => {
+            if (registered) return;
+            config.Events.PointerMove += OnMove;
+            config.Events.PointerMoveAsync += OnMoveAsync;
+            registered = true;
+        });
+        config.Key.Bind("unregister-pointer-probe", "Super+k", () => {
+            if (registered) {
+                config.Events.PointerMove -= OnMove;
+                config.Events.PointerMoveAsync -= OnMoveAsync;
+                registered = false;
+            }
+            Recolor("#ac3251");
+        });
+        config.Key.Bind("check-pointer-probe", "Super+l", () =>
+            Recolor(syncCount == 1 && asyncCount == 1 ? "#297d95" : "#ee0000"));
     }
 
     private static void RegisterProcesses(IConfigBuilder config)
