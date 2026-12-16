@@ -69,7 +69,7 @@ internal sealed partial class RuntimeUpdates
             var state = State;
             if (state.Entries.TryGetValue(window.Id, out var entry)) return entry;
             var source = owner.Create(baseZIndex);
-            entry = new(window, source, owner.Computed(() => source.Value));
+            entry = new(window, source, source.Map(static value => value));
             State = state with { Entries = state.Entries.SetItem(window.Id, entry) };
             return entry;
         }

@@ -6,6 +6,23 @@ public interface IReadOnlySignal<out T>
     T Peek();
 }
 
+public static class SignalExtensions
+{
+    /// Transform each read without creating an intermediate computed dependency.
+    public static IReadOnlySignal<TResult> Map<T, TResult>(this IReadOnlySignal<T> source, Func<T, TResult> map)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(map);
+        return new Mapped<T, TResult>(source, map);
+    }
+
+    private sealed class Mapped<T, TResult>(IReadOnlySignal<T> source, Func<T, TResult> map) : IReadOnlySignal<TResult>
+    {
+        public TResult Value => map(source.Value);
+        public TResult Peek() => map(source.Peek());
+    }
+}
+
 public interface ISignal<T> : IReadOnlySignal<T>
 {
     new T Value { get; set; }

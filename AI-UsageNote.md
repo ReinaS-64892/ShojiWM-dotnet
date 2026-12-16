@@ -587,6 +587,8 @@ public void Configure(IConfigBuilder config)
 `Peek()` を使います。`Computed` は初回の読み取り時に計算し、依存するシグナルが変わるまで結果を再利用します。
 入れ子の計算でも、直近の計算で読んだシグナルの変更が再描画の対象になります。
 計算内で `Peek()` した値や通常の C# フィールドの変更は再計算の契機になりません。
+`var length = title.Map(text => text.Length);` は読み取りのたびに変換します。
+`length.Value` は元のシグナルを追跡し、`length.Peek()` は元の値を追跡せずに変換します。
 書き込み可能なシグナルの `Changed` には `+=` と `-=` で購読・解除できます。
 同じ値の判定は `EqualityComparer<T>.Default` を使います。
 

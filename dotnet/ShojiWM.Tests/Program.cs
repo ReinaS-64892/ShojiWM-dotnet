@@ -1147,6 +1147,29 @@ Test("window render inputs separate root, child and effect dependencies", () =>
     Check(config.Roots == 5 && config.Renders == 5);
 });
 
+Test("mapped signals transform each read and track only the original sources", () =>
+{
+    var updates = new RuntimeUpdates();
+    using var call = updates.Begin();
+    var source = updates.Create(1);
+    var offset = 0;
+    var mapped = source.Map(x => x + offset).Map(x => $"{x % 2}");
+    Check(mapped.Value == "1");
+    offset = 1;
+    Check(mapped.Value == "0");
+    updates.BeginRender();
+    Check(mapped.Peek() == "0");
+    updates.EndRender("peek");
+    updates.BeginRender();
+    Check(mapped.Value == "0");
+    updates.EndRender("reader");
+    source.Value = 3;
+    Check(mapped.Peek() == "0");
+    Check(call.Complete() is { DirtyWindowIds: ["reader"] });
+    Check(updates.Committed.Signals.Reads[new("reader")].SetEquals([source]));
+    Check(updates.Committed.Signals.Listeners.IsEmpty);
+});
+
 Test("signal effects run synchronously, switch inputs and roll back disposal", () =>
 {
     var updates = new RuntimeUpdates();
