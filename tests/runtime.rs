@@ -1392,6 +1392,16 @@ fn exercise_animation_frames(runtime: &mut dyn ConfigRuntime, host: &RuntimeHost
     use shojiwm_lib::runtime_api::EffectRequest;
     let mut window = test_window();
     window.id = "transform".into();
+    // Opening during the sizing probe starts the track. The first real frame
+    // must restart it at the precise compositor time, including sub-milliseconds.
+    let preview = RuntimeRequest::Decoration(DecorationRequest::Evaluate {
+        window: &window,
+        preview: true,
+    });
+    assert!(matches!(runtime.request(1250.25, preview).unwrap(),
+        RuntimeReply::Evaluation(r) if r.transform.opacity == 0.));
+    assert!(matches!(runtime.request(1275.25, preview).unwrap(),
+        RuntimeReply::Evaluation(r) if r.transform.opacity == 0.25));
     let transform = RuntimeRequest::Decoration(DecorationRequest::Evaluate {
         window: &window,
         preview: false,

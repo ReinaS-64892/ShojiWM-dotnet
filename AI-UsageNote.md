@@ -1147,6 +1147,12 @@ public CompositionNode RenderWindow(WaylandWindow window, RenderContext context)
 `CubicBezier(x1, y1, x2, y2)` が使えます。数値には `Easing = t => t * t` のような関数も渡せます。
 同じ compositor 時刻での補間は 1 回です。対象の破棄で補間と購読が解除されます。
 
+初期サイズの評価中に `Open` などで開始し、本描画の時点でも実行中の数値アニメーションは、
+初回の本描画を起点に `From` から再開します。`FirstCommit` では開始値を読み取れます。
+停止済み・完了済みのものや別のウィンドウ、レイヤーのアニメーションは影響を受けません。
+初期サイズの評価で読んだシグナルの依存関係は本描画で置き換わります。reload 候補の
+プレビューや描画済みウィンドウのサイズ確認では、本描画の依存関係を置き換えません。
+
 ## ウィンドウのアニメーション
 
 ABI v21 から `WaylandWindow.ScheduleAnimation` で compositor に補間を依頼できます。

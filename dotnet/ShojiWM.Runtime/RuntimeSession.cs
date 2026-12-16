@@ -79,7 +79,7 @@ public sealed partial class RuntimeSession : IDisposable
                 windowId = snapshot.Id, phase = live is null ? "new-cache" : "existing-cache",
                 dirtyNodeIds = Array.Empty<string>(),
             });
-            var tree = Render(snapshot, request.Context, true);
+            var tree = Render(snapshot, request.Context, true, preconfigure: preconfigure);
             if (trace) RuntimeUpdates.WriteSuppressionDebug("runtime-preconfigure-result",
                 new { windowId = snapshot.Id, managedWindow = tree.ManagedWindow });
             return tree with { Actions = tree.Actions.Where(a => a.WindowId == snapshot.Id).ToArray(), Updates = changes.Complete() };
@@ -290,26 +290,29 @@ public sealed partial class RuntimeSession : IDisposable
             throw new InvalidOperationException("snapshot id must match windowId");
         return snapshot;
     }
-    private EvaluationResult Render(WaylandWindowSnapshot snapshot, EvaluationContext request, bool preview, bool reuse = false)
+    private EvaluationResult Render(WaylandWindowSnapshot snapshot, EvaluationContext request, bool preview, bool reuse = false, bool preconfigure = false)
     {
         var current = RequireConfig();
         var context = new RenderContext(request.NowMs, preview, request.Displays, request.Inputs);
         var updates = registrations.Updates;
         var trace = !preview && updates.SsdDebugEnabled;
-        WindowEntry? before = null;
-        if (trace) {
-            windows.TryGetValue(snapshot.Id, out before);
-            if (before is null || before is { InitialConfigured: true, Committed: false })
-                RuntimeUpdates.WriteSuppressionDebug(before is null ? "runtime-evaluate-new-cache"
-                    : "runtime-evaluate-preconfigured-to-render",
-                    new { nowMs = request.NowMs, snapshot = SnapshotForDebug(snapshot) });
-        }
+        windows.TryGetValue(snapshot.Id, out var before);
+        var firstRender = !preview && before is { InitialConfigured: true, Committed: false };
+        if (trace && (before is null || firstRender))
+            RuntimeUpdates.WriteSuppressionDebug(before is null ? "runtime-evaluate-new-cache"
+                : "runtime-evaluate-preconfigured-to-render",
+                new { nowMs = request.NowMs, snapshot = SnapshotForDebug(snapshot) });
+        // Rewind active opening tracks before focus and first-commit callbacks.
+        if (firstRender) updates.ReanchorAnimations(snapshot.Id, NativeEntryPoint.FrameTime ?? request.NowMs);
         var window = preview ? new WaylandWindow(snapshot, _ => { }) {
             StateStore = updates,
             Animation = updates.Animation(new(snapshot.Id)),
             Signals = new(snapshot) { Transform = updates.PreviewTransform(snapshot.Id) },
         } : ObserveWindow(snapshot, commit: true);
-        if (!preview) updates.BeginRender();
+        // Initial sizing owns dependencies until the first live render. A
+        // candidate or a later sizing probe must never replace live reads.
+        var trackReads = !preview || preconfigure;
+        if (trackReads) updates.BeginRender();
         windows.TryGetValue(snapshot.Id, out var previous);
         var held = !preview && previous?.Tree is not null && updates.HoldingTree(snapshot.Id);
         var inputs = preview || held ? null : current.WindowRenderInputs(window, context);
@@ -332,7 +335,7 @@ public sealed partial class RuntimeSession : IDisposable
             return id;
         }, "root", (path, binding) => preview ? binding.Render() :
             (regions ??= new(updates)).Resolve(path, binding, reuse ? previous?.Regions : null),
-            preview ? null : nodes.Visit,
+            trackReads ? nodes.Visit : null,
             (path, component) => (components ??= new(updates, snapshot.Id, preview)).Expand(path, component),
             preview ? null : (path, shader) => (uniforms ??= new(updates)).Bind(path, shader));
 
@@ -346,7 +349,7 @@ public sealed partial class RuntimeSession : IDisposable
             cache = new(inputs!, tracked, updates.Track(BuildTree, subscribe: false, capture: nodes), nodes);
         }
         var reusedTree = held || (cache is not null && ReferenceEquals(cache, prior));
-        var tree = reusedTree ? previous!.Tree! : cache?.Tree.Value ?? (preview ? BuildTree() : updates.Capture(nodes, BuildTree));
+        var tree = reusedTree ? previous!.Tree! : cache?.Tree.Value ?? (trackReads ? updates.Capture(nodes, BuildTree) : BuildTree());
         if (reusedTree && previous!.Uniforms is { } bindings)
             uniforms = bindings.Refresh(ref tree);
         // Track placement independently of the cached composition and wire tree.
@@ -359,17 +362,17 @@ public sealed partial class RuntimeSession : IDisposable
                 ? null : new WireManagedWindow(root, transform, policy);
         }
         var placement = new RuntimeUpdates.ReadSet();
-        var managed = preview ? ResolvePlacement() : updates.Capture(placement, ResolvePlacement);
+        var managed = trackReads ? updates.Capture(placement, ResolvePlacement) : ResolvePlacement();
         if (!preview) window.Signals.UpdatePlacement(managed?.Rect);
         var effectReads = new RuntimeUpdates.ReadSet();
         WindowEffects? ResolveEffects() => EffectSnapshot.Resolve(current.EvaluateWindowEffects(window));
-        var effects = preview ? ResolveEffects() : updates.Capture(effectReads, ResolveEffects);
+        var effects = trackReads ? updates.Capture(effectReads, ResolveEffects) : ResolveEffects();
         // Uniform changes replace wire values without remounting components.
         var treeId = preview ? 0 : reusedTree && ReferenceEquals(tree, previous!.Tree)
             ? previous!.TreeId : checked(++nextTreeId);
         if (trace) TraceTree(snapshot.Id, before, reuseRoot, reusedTree, held, treeId);
+        if (trackReads) updates.EndRender(snapshot.Id, nodes, placement, effectReads, uniforms?.Reads);
         if (!preview) {
-            updates.EndRender(snapshot.Id, nodes, placement, effectReads, uniforms?.Reads);
             if (!reusedTree) updates.FinishComponents(snapshot.Id, components);
             windows[snapshot.Id] = windows[snapshot.Id] with {
                 Handlers = handlers, Regions = regions, Cache = cache, TreeId = treeId, Tree = tree,

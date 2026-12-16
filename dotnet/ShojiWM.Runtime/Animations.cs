@@ -26,7 +26,8 @@ internal sealed partial class RuntimeUpdates
         public IDisposable Subscribe(Action listener) => source.Subscribe(listener);
     }
 
-    internal sealed record Timeline(Progress Track, double StartMs, double Duration, double From, AnimationStartOptions Options);
+    internal sealed record Timeline(SignalTarget Target, Progress Track, double StartMs, double Duration,
+        double From, AnimationStartOptions Options);
     private ulong nextTrack;
 
     internal IAnimationController Animation(SignalTarget target)
@@ -76,7 +77,7 @@ internal sealed partial class RuntimeUpdates
             var track = Ensure(variable);
             var from = options.From ?? track.Peek();
             var now = NativeEntryPoint.FrameTime ?? owner.nowMs;
-            var timeline = new Timeline(track, now, Math.Max(1, Math.Floor(options.Duration)), from, options);
+            var timeline = new Timeline(target, track, now, Math.Max(1, Math.Floor(options.Duration)), from, options);
             owner.Graph = owner.Graph with {
                 Active = owner.Graph.Active.SetItem(track.Id, timeline),
                 LastFrame = owner.Graph.Active.IsEmpty ? now : owner.Graph.LastFrame,
@@ -100,6 +101,18 @@ internal sealed partial class RuntimeUpdates
             if (track.Peek() == value) return;
             track.Source.Value = value;
             Invalidate();
+        }
+    }
+
+    internal void ReanchorAnimations(string windowId, double nowMs)
+    {
+        CheckActive();
+        var target = new SignalTarget(windowId);
+        foreach (var (id, timeline) in Graph.Active) {
+            // A progress listener may stop or replace a later timeline.
+            if (timeline.Target != target || !ReferenceEquals(Graph.Active.GetValueOrDefault(id), timeline)) continue;
+            Graph = Graph with { Active = Graph.Active.SetItem(id, timeline with { StartMs = nowMs }) };
+            timeline.Track.Source.Value = timeline.From;
         }
     }
 

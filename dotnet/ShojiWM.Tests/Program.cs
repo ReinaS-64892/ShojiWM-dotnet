@@ -478,6 +478,63 @@ Test("animation tracks isolate owners, retarget, loop, stop and roll back", () =
     Check(updates.Committed.Signals.Subscriptions.IsEmpty);
 });
 
+Test("initial preview animations reanchor once before the first committed render", () =>
+{
+    var config = new PreconfiguredAnimationConfig();
+    using var session = new RuntimeSession(config);
+    session.LifecycleEnable(new("initial"));
+    WireUpdates? Tick(double now) => session.SchedulerTick(new(new() { NowMs = now, Due = [], FrameOnly = true })).Updates;
+    EvaluateRequest RenderAt(ulong now) => Evaluate() with { Context = context with { NowMs = now } };
+
+    Tick(1000);
+    var preview = session.EvaluatePreview(Preview() with { Context = context with { NowMs = 1000 } });
+    Check(preview.ManagedWindow is { Transform.TranslateX: 10 } && config.FirstCommitValues.Count == 0);
+    Check(Tick(1050) is { RuntimeDirty: false, DirtyWindowIds: ["1"], WindowScopes: [{ NodeIds: [] }] });
+    Check(config.Progress.Peek() == 50);
+
+    Check(Failure(() => session.Publish<EvaluateRequest, int>(snapshot.Id, RenderAt(1060), (s, request) => {
+        Check(s.Evaluate(request).ManagedWindow is { Transform.TranslateX: 10 });
+        throw new InvalidOperationException("encoding rejected");
+    })) == "encoding rejected");
+    Check(config.FirstCommitValues.SequenceEqual([10]) && config.Progress.Peek() == 50);
+    Tick(1075);
+    Check(config.Progress.Peek() == 70);
+
+    Check(session.Evaluate(RenderAt(2000)).ManagedWindow is { Transform.TranslateX: 10 });
+    Check(config.FirstCommitValues.SequenceEqual([10, 10]));
+    Tick(2025);
+    Check(config.Progress.Peek() == 30);
+    Check(session.Evaluate(RenderAt(2040)).ManagedWindow is { Transform.TranslateX: 30 });
+    Check(config.FirstCommitValues.SequenceEqual([10, 10]));
+    Tick(2050);
+    Check(config.Progress.Peek() == 50);
+});
+
+Test("reanchoring respects animation ownership and synchronous retargeting", () =>
+{
+    var updates = new RuntimeUpdates();
+    using var call = updates.Begin();
+    var window = updates.Animation(new("one"));
+    var layer = updates.Animation(new("one", IsLayer: true));
+    var other = updates.Animation(new("two"));
+    var first = new AnimationVariable("first");
+    var second = new AnimationVariable("second");
+    var stopped = new AnimationVariable("stopped");
+    foreach (var owner in new[] { window, layer, other })
+        owner.Start(first, new() { Duration = 100 });
+    window.Start(second, new() { Duration = 100 });
+    window.Start(stopped, new() { Duration = 100 });
+    updates.Tick(new() { NowMs = 50, Due = [] });
+    window.Stop(stopped);
+    using (window.Signal(first).Subscribe(() => window.Start(second, new() { Duration = 100, From = 20, To = 40 })))
+        updates.ReanchorAnimations("one", 50);
+    updates.Tick(new() { NowMs = 75, Due = [] });
+    Check(window.Signal(first).Peek() == .25 && window.Signal(second).Peek() == 25);
+    Check(window.Signal(stopped).Peek() == .5 && !window.Running(stopped));
+    Check(layer.Signal(first).Peek() == .75 && other.Signal(first).Peek() == .75);
+    call.Complete();
+});
+
 Test("failed close releases the last animation and clears native polling", () =>
 {
     var updates = new RuntimeUpdates();
@@ -2972,6 +3029,27 @@ sealed class LifecycleConfig : IWindowConfig
         Disables++;
     }
     public CompositionNode RenderWindow(WaylandWindow window, RenderContext context) => new ClientWindow();
+}
+
+sealed class PreconfiguredAnimationConfig : IWindowConfig
+{
+    private readonly AnimationVariable slide = new("slide");
+    public IReadOnlySignal<double> Progress { get; private set; } = null!;
+    public List<double> FirstCommitValues { get; } = [];
+
+    public void Configure(IConfigBuilder config)
+    {
+        config.Events.Open += window => {
+            Progress = window.Animation.Signal(slide);
+            window.Animation.Start(slide, new() { From = 10, To = 90, Duration = 100 });
+        };
+        config.Events.FirstCommit += window => FirstCommitValues.Add(window.Animation.Signal(slide).Peek());
+    }
+
+    public CompositionNode RenderWindow(WaylandWindow window, RenderContext context) => new ManagedWindow {
+        Transform = new() { Signals = new() { TranslateX = window.Animation.Signal(slide) } },
+        Children = [new ClientWindow()],
+    };
 }
 
 sealed class ComponentArrayConfig : IWindowConfig
