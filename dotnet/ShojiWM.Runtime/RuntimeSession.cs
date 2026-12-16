@@ -8,11 +8,11 @@ public sealed partial class RuntimeSession : IDisposable
 {
     private IWindowConfig? config;
     public RuntimeSession(IWindowConfig config) => this.config = config;
-    private sealed record RenderCache(ulong TreeId, object Inputs, RuntimeUpdates.Tracked<CompositionNode> Root,
+    private sealed record RenderCache(object Inputs, RuntimeUpdates.Tracked<CompositionNode> Root,
         RuntimeUpdates.Tracked<WireDecorationNode> Tree);
     private sealed record WindowEntry(WaylandWindowSnapshot Snapshot, Dictionary<string, (string Id, Action Callback)> Handlers,
         bool InitialConfigured = false, bool Committed = false, bool Closing = false, ulong DurationMs = 0, RuntimeUpdates.Regions? Regions = null,
-        RenderCache? Cache = null);
+        RenderCache? Cache = null, ulong TreeId = 0, WireDecorationNode? Tree = null);
     private readonly Dictionary<string, WindowEntry> windows = [];
     private readonly List<RuntimeWindowAction> actions = [];
     private ulong nextHandlerId;
@@ -83,15 +83,41 @@ public sealed partial class RuntimeSession : IDisposable
             var snapshot = request.Snapshot ??
                 (windows.TryGetValue(request.WindowId, out var cached) ? cached.Snapshot : null)
                 ?? throw new InvalidOperationException("evaluate requires a snapshot or a known windowId");
-            var knownTree = request.TreeId != 0 && windows.TryGetValue(request.WindowId, out var entry)
-                && entry.Cache?.TreeId == request.TreeId;
+            windows.TryGetValue(request.WindowId, out var entry);
             var result = Render(ValidateSnapshot(snapshot, request.WindowId), request.Context, false, reuse: true);
-            return result with {
-                ReuseTree = knownTree && request.TreeId == result.TreeId,
-                Updates = changes.Complete(),
-            };
+            if (request.TreeId != 0 && entry?.TreeId == request.TreeId && entry.Tree is { } prior) {
+                if (request.TreeId == result.TreeId)
+                    result = result with { ReuseTree = true };
+                else if (TreeChanges(prior, result.Node) is { } changeset)
+                    result = result with { BaseTreeId = request.TreeId, Replacements = changeset };
+            }
+            return result with { Updates = changes.Complete() };
         } finally { actions.Clear(); }
     }
+    // A replacement owns all descendants. Different sibling identities
+    // require a full tree, as does replacing the root itself.
+    private static List<WireDecorationNode>? TreeChanges(WireDecorationNode previous, WireDecorationNode current)
+    {
+        var replacements = new List<WireDecorationNode>();
+        return Visit(previous, current) ? replacements : null;
+
+        bool Visit(WireDecorationNode old, WireDecorationNode next)
+        {
+            if (old.NodeId is null || old.NodeId != next.NodeId) return false;
+            // Shader pipelines and font name lists can contain mutable values.
+            // Re-send them on rebuild even if the config reused the reference.
+            if (old.Kind != next.Kind || old.Props != next.Props || next.Props.Shader is not null ||
+                next.Props.Style.FontFamily is not null || old.Children.Count != next.Children.Count) {
+                if (ReferenceEquals(next, current)) return false;
+                replacements.Add(next);
+                return true;
+            }
+            for (var i = 0; i < old.Children.Count; i++)
+                if (!Visit(old.Children[i], next.Children[i])) return false;
+            return true;
+        }
+    }
+
     public HandlerInvocationResult InvokeHandler(InvokeHandlerRequest request)
     {
         using var changes = registrations.Updates.Begin();
@@ -268,18 +294,22 @@ public sealed partial class RuntimeSession : IDisposable
             handlers = previous!.Handlers;
             regions = previous.Regions;
         } else if (tracked is not null) {
-            cache = new(checked(++nextTreeId), inputs!, tracked, updates.Track(BuildTree));
+            cache = new(inputs!, tracked, updates.Track(BuildTree));
         }
         var tree = cache?.Tree.Value ?? BuildTree();
         // Track placement independently of the cached composition and wire tree.
         var managed = composition is ManagedWindow root ? new WireManagedWindow(root) : null;
         var effects = current.EvaluateWindowEffects(window);
+        // Transport IDs also cover configurations that rebuild their root
+        // every time. Only a reused render cache preserves the same ID.
+        var treeId = preview ? 0 : cache is not null && ReferenceEquals(cache, prior)
+            ? previous!.TreeId : checked(++nextTreeId);
         if (!preview) {
             registrations.Updates.EndRender(snapshot.Id);
-            windows[snapshot.Id] = windows[snapshot.Id] with { Handlers = handlers, Regions = regions, Cache = cache };
+            windows[snapshot.Id] = windows[snapshot.Id] with { Handlers = handlers, Regions = regions, Cache = cache, TreeId = treeId, Tree = tree };
         }
         return new(tree, [.. actions]) {
-            TreeId = cache?.TreeId ?? 0,
+            TreeId = treeId,
             WindowEffects = effects,
             ManagedWindow = managed,
         };

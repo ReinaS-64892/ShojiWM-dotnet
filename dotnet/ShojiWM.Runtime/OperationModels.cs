@@ -44,6 +44,8 @@ public sealed record EvaluationResult(WireDecorationNode Node, IReadOnlyList<Run
 {
     internal ulong TreeId { get; init; }
     internal bool ReuseTree { get; init; }
+    internal ulong BaseTreeId { get; init; }
+    internal IReadOnlyList<WireDecorationNode> Replacements { get; init; } = [];
     public WindowEffects? WindowEffects { get; init; }
     internal WireManagedWindow? ManagedWindow { get; init; }
     internal WireUpdates? Updates { get; init; }

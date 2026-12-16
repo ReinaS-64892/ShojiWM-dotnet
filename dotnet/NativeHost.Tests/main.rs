@@ -197,6 +197,35 @@ fn main() {
         child(cached.node.as_ref().unwrap(), 0).props.text,
         child(first.node.as_ref().unwrap(), 0).props.text
     );
+    // A configuration without WindowRenderInputs still rebuilds on each
+    // request, but only the changed label crosses the native boundary.
+    let patch_label = |tree_id| {
+        let mut window = snapshot();
+        window.title = "patch-label".into();
+        host.lock()
+            .unwrap()
+            .evaluate_cached(native::EvaluateCachedRequest {
+                snapshot: Some(window),
+                window_id: "1".into(),
+                context: context(),
+                tree_id,
+            })
+            .unwrap()
+    };
+    let patch = patch_label(cached.tree_id);
+    assert!(patch.node.is_none() && patch.tree_id > cached.tree_id);
+    assert_eq!(patch.base_tree_id, cached.tree_id);
+    assert_eq!(patch.replacements.len(), 1);
+    assert_eq!(
+        patch.replacements[0].node_id.as_deref(),
+        Some("root.Label[0]")
+    );
+    assert_eq!(patch.replacements[0].props.text.as_deref(), Some("差分"));
+    let same = patch_label(patch.tree_id);
+    assert!(same.node.is_none() && same.replacements.is_empty());
+    assert_eq!(same.base_tree_id, patch.tree_id);
+    let recovered = patch_label(cached.tree_id);
+    assert!(recovered.node.is_some() && recovered.base_tree_id == 0);
     let cached_tree = |tree_id| {
         let mut window = snapshot();
         window.id = "5".into();

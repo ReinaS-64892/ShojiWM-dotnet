@@ -723,10 +723,21 @@ impl DotNetDecorationEvaluator {
         state: &mut RuntimeState,
         live: bool,
         response: EvaluationResponse,
+        cached_window: Option<&str>,
     ) -> Result<DecorationEvaluationResult, DecorationEvaluationError> {
-        let node = Self::decode_response_tree(response.node, true)?.ok_or_else(|| {
-            DecorationEvaluationError::RuntimeProtocol("missing composition tree".into())
-        })?;
+        let node = if response.base_tree_id != 0 {
+            let entry = cached_window
+                .and_then(|id| state.windows.get(id))
+                .filter(|entry| entry.tree_id == response.base_tree_id)
+                .ok_or_else(|| {
+                    DecorationEvaluationError::RuntimeProtocol("unknown base tree".into())
+                })?;
+            super::composition::merge_subtrees(&entry.result.node, response.replacements)?
+        } else {
+            Self::decode_response_tree(response.node, true)?.ok_or_else(|| {
+                DecorationEvaluationError::RuntimeProtocol("missing composition tree".into())
+            })?
+        };
         let window_effects = response.window_effects.map(TryInto::try_into).transpose()?;
         if live {
             self.publish_callback(state, response.updates)?;
@@ -755,7 +766,7 @@ impl DotNetDecorationEvaluator {
         };
         let response = self.use_host(&mut state, |host| host.evaluate(request))?;
         let tree_id = response.tree_id;
-        let result = self.evaluation_result(&mut state, true, response)?;
+        let result = self.evaluation_result(&mut state, true, response, None)?;
         state.refreshed(&snapshot.id);
         state.windows.insert(
             snapshot.id.clone(),
@@ -779,7 +790,7 @@ impl DotNetDecorationEvaluator {
             context: Self::context(&state, now_ms),
         };
         let response = self.use_host(&mut state, |host| host.evaluate_preview(request))?;
-        let result = self.evaluation_result(&mut state, true, response)?;
+        let result = self.evaluation_result(&mut state, true, response, None)?;
         Ok(result)
     }
     fn render_candidate_preview(
@@ -795,7 +806,7 @@ impl DotNetDecorationEvaluator {
         };
         let response =
             self.use_host(&mut state, |host| host.evaluate_candidate_preview(request))?;
-        let result = self.evaluation_result(&mut state, false, response)?;
+        let result = self.evaluation_result(&mut state, false, response, None)?;
         Ok(result)
     }
     fn render_cached(
@@ -817,8 +828,13 @@ impl DotNetDecorationEvaluator {
         };
         let response = self.use_host(&mut state, |host| host.evaluate_cached(request))?;
         let tree_id = response.tree_id;
-        if response.node.is_none() {
-            if tree_id == 0 || tree_id != previous_id {
+        if response.node.is_none() && response.replacements.is_empty() {
+            let base = if response.base_tree_id == 0 {
+                tree_id
+            } else {
+                response.base_tree_id
+            };
+            if base == 0 || base != previous_id {
                 return Err(DecorationEvaluationError::RuntimeProtocol(
                     "cached evaluation omitted an unknown tree".into(),
                 ));
@@ -831,6 +847,7 @@ impl DotNetDecorationEvaluator {
                 .get_mut(&snapshot.id)
                 .expect("matched cached tree");
             entry.snapshot.clone_from(snapshot);
+            entry.tree_id = tree_id;
             let managed = response.managed_window.unwrap_or_default();
             entry.result.transform = managed.transform;
             entry.result.managed_window = managed;
@@ -839,7 +856,7 @@ impl DotNetDecorationEvaluator {
             cached.actions = response.actions;
             return Ok(cached);
         }
-        let result = self.evaluation_result(&mut state, true, response)?;
+        let result = self.evaluation_result(&mut state, true, response, Some(&snapshot.id))?;
         state.refreshed(&snapshot.id);
         let previous = state.windows.insert(
             snapshot.id.clone(),

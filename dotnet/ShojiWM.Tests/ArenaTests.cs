@@ -84,9 +84,11 @@ internal static unsafe class ArenaTests
         Check(Marshal.OffsetOf<SwmCommitAssemblyResult>(nameof(SwmCommitAssemblyResult.Value)) == 24);
         Check(Marshal.OffsetOf<SwmCommitAssemblyResult>(nameof(SwmCommitAssemblyResult.Error)) == 32);
         Check(sizeof(AbiDimension) == 24 && sizeof(AbiClickDescriptor) == 24 && sizeof(AbiFontFamily) == 16 && sizeof(AbiResizeHitArea) == 16);
-        Check(sizeof(SwmEvaluateResult) == 40 && sizeof(EvaluateResult) == 56);
+        Check(sizeof(SwmEvaluateResult) == 40 && sizeof(EvaluateResult) == 80);
         Check(Marshal.OffsetOf<SwmEvaluateCachedInput>(nameof(SwmEvaluateCachedInput.TreeId)) == 64);
         Check(Marshal.OffsetOf<EvaluateResult>(nameof(EvaluateResult.TreeId)) == 48);
+        Check(Marshal.OffsetOf<EvaluateResult>(nameof(EvaluateResult.BaseTreeId)) == 56);
+        Check(Marshal.OffsetOf<EvaluateResult>(nameof(EvaluateResult.Replacements)) == 64);
         Check(Marshal.OffsetOf<SwmEvaluateResult>(nameof(SwmEvaluateResult.Arena)) == 8);
         Check(Marshal.OffsetOf<SwmEvaluateResult>(nameof(SwmEvaluateResult.Value)) == 24);
         Check(Marshal.OffsetOf<SwmEvaluateResult>(nameof(SwmEvaluateResult.Error)) == 32);
@@ -133,6 +135,23 @@ internal static unsafe class ArenaTests
             },
         }).ToList() },
         Enumerable.Range(0, count).Select(i => new RuntimeWindowAction { WindowId = i.ToString(), Action = WaylandWindowAction.Focus, Channel = "channel" }).ToList());
+    internal static void CheckDelta(EvaluationResult update)
+    {
+        var delta = AbiConvert.WriteEvaluate(update);
+        delegate* unmanaged<ResultArena, void> free = &NativeEntryPoint.SWMArenaFree;
+        try {
+            var full = AbiConvert.WriteEvaluate(update with { BaseTreeId = 0, Replacements = [] });
+            try {
+                Check(delta.Value->Node == null && full.Value->Node != null);
+                Check(delta.Value->BaseTreeId == update.BaseTreeId && delta.Value->TreeId == update.TreeId);
+                Check(delta.Arena.Length < full.Arena.Length);
+                var decoded = AbiConvert.ReadWireDecorationNodeSlice(delta.Value->Replacements, 0);
+                Check(decoded.Single().Props.Text == update.Replacements.Single().Props.Text);
+                Console.WriteLine($"Title change: {delta.Arena.Length} bytes, full tree: {full.Arena.Length} bytes");
+            } finally { free(full.Arena); }
+        } finally { free(delta.Arena); }
+    }
+
     public static void Graphs()
     {
         Check(Roundtrip(new(new() { Kind = "Window" }, [])).Actions.Count == 0);

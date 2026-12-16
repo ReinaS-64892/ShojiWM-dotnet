@@ -78,7 +78,12 @@ internal partial class ConfigJson : JsonSerializerContext;
 復元には `state.Restore("layout", ConfigJson.Default.LayoutState)` を使います。
 設定の型を変更する場合は、保存キーにバージョンを含めると異なる形式を区別できます。
 
-## Native transport ABI v30
+## Native transport ABI v31
+
+v31 では `EvaluateResult` に `BaseTreeId` と `Replacements` を追加しました。
+Rust と .NET の両方を再ビルドしてください。スタイルと関連する Wire 型を
+値で比較するため、`Style` と `WireStyle` などを record に変更しました。
+`WireStyle` を直接継承する独自の型も record にする必要があります。
 
 v30 では `SWMInitialize` に IPC 用の wake 関数を追加しました。Rust と .NET の両方を再ビルドしてください。
 受信時と非同期処理の再開時に `RuntimeHost.wake()` で scheduler tick を要求します。
@@ -200,7 +205,7 @@ native response allocation が一回であることは回帰テストでも検�
 | window.composition | 一部（ManagedWindow、ShaderEffect、WindowBorder、Box、Label、Button、AppIcon、Image、ClientWindow、FontWeight、Fragment、キー付き子要素、ReactiveChildren、文字列・画像・スタイル・配置のシグナル） | 実画面での確認 |
 | window.decoration / event | 一部（装飾方針、評価、プレビュー、クリック、ホバー、押下状態、open、initial configure、first commit、focus、start close、close） | アニメーション描画、実セッションでの装飾切り替え |
 | window の操作と要求 | 一部（移動・リサイズ通知、最大化・最小化・全画面・activate 要求への応答、close、focus などの発行、スナップショットのシグナル） | アニメーション中の変形値の追跡 |
-| signals / scheduler / runtime | 一部（ウィンドウ単位の依存追跡・状態、派生値のキャッシュ、同期 effect、ルート・子要素の依存追跡、差分ノードの送信、SchedulerTick、次回実行時刻） | 部分変更時の C ABI 差分転送 |
+| signals / scheduler / runtime | 一部（ウィンドウ単位の依存追跡・状態、派生値のキャッシュ、同期 effect、ルート・子要素の依存追跡、C ABI の部分木転送、SchedulerTick、次回実行時刻） | 実画面での部分更新の確認 |
 | animation / effect | 一部（配置・変形、矩形・オフセット・透明度のアニメーション予約と取消、装飾シェーダー、背景・ウィンドウ効果） | 実画面での補間・描画確認 |
 | layer / popup | 一部（出力別の効果、ポップアップの不透明領域方針、レイヤー通知、作業領域、レイヤー効果のシグナル依存） | レイヤーのアニメーション、実画面での確認 |
 | debug | 対応（FPS 表示・プロファイルの変更、reload 時の解除） | 実画面での表示確認 |
@@ -646,8 +651,14 @@ public object WindowRenderInputs(WaylandWindow window, RenderContext context) =>
 戻り値には子要素や操作ハンドラーが参照するシグナル以外の入力も含めてください。
 すべてシグナルなら固定値の `true` を返せます。既定の `null` は毎回ルートを構築します。
 描画時にコマンドを発行する設定では、発行も省略されるため既定のまま使ってください。
-変更のないツリーはキャッシュ評価で C ABI への転送も省きます。部分変更時はツリー全体を転送し、
-compositor へ送る差分は従来どおり Rust 側で判定します。
+キャッシュ評価では、毎回ルートを構築する設定でも直前のツリーと比較します。
+両側のツリー ID が一致すると、C ABI では変更した部分木だけを転送します。
+子の数が変わった場合はその親から下をまとめて置換します。ルート自体の変更、
+子の ID の並びの変更、キャッシュ ID の不一致では全体を再送します。
+再構築時にシェーダーやフォント一覧を持つノードは、内部のリストが変更される可能性があるので再送します。
+
+Rust は置換先の重複や親子の重なりを拒否し、合成後にウィンドウ領域が一つだけあることを検証します。
+compositor へ渡すノード差分とシェーダーの uniform 差分は、検証済みのツリーから判定します。
 
 ## ManagedWindow による配置
 

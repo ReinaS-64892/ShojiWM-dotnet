@@ -223,6 +223,27 @@ Test("example reuses a tree only while title, application and focus match", () =
     }
 });
 
+Test("cached ABI sends one changed label and resynchronizes on stale IDs or root changes", () =>
+{
+    using var session = new RuntimeSession(new ExampleConfig());
+    var first = session.Evaluate(Evaluate());
+    var changed = Parse<WaylandWindowSnapshot>(Json(snapshot).Replace("Kitty", "新しいタイトル"));
+    var request = Cached() with { Snapshot = changed, TreeId = first.TreeId };
+    Check(Failure(() => session.Publish<EvaluateCachedRequest, int>(snapshot.Id, request, (s, r) => {
+        var failed = s.EvaluateCached(r);
+        Check(failed.BaseTreeId == first.TreeId);
+        throw new InvalidOperationException("encoding failed");
+    })) == "encoding failed");
+    var update = session.EvaluateCached(request);
+    Check(update.BaseTreeId == first.TreeId && update.Replacements is [{ Kind: "Label" }]);
+    ArenaTests.CheckDelta(update);
+    var stale = session.EvaluateCached(request);
+    Check(stale.BaseTreeId == 0 && !stale.ReuseTree && stale.Replacements.Count == 0);
+    var focus = Parse<WaylandWindowSnapshot>(Json(changed).Replace("\"isFocused\":true", "\"isFocused\":false"));
+    var root = session.EvaluateCached(Cached() with { Snapshot = focus, TreeId = stale.TreeId });
+    Check(root.BaseTreeId == 0 && !root.ReuseTree && root.Replacements.Count == 0);
+});
+
 Test("callback IDs stable across render and isolated from preview/window close", () =>
 {
     using var session = new RuntimeSession(new ExampleConfig());

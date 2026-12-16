@@ -31,10 +31,12 @@ internal static class NativeOperationGenerator
             new($"Wayland{kind}SnapshotSlice", "Snapshots", $"ReadWayland{kind}SnapshotSlice(input.Snapshots, 0)"),
         ]), SurfaceEffects);
     private static readonly Result Evaluation = new("Evaluate", "EvaluateResult", "EvaluationResult", [
-        new("AbiWireDecorationNode*", "Node", "v.ReuseTree ? null : w.Put(WriteWireDecorationNode(v.Node, w, 0))"),
+        new("AbiWireDecorationNode*", "Node", "v.ReuseTree || v.BaseTreeId != 0 ? null : w.Put(WriteWireDecorationNode(v.Node, w, 0))"),
         new("RuntimeWindowActionSlice", "Actions", "WriteRuntimeWindowActionSlice(v.Actions, w, 0)"),
         Updates, ManagedWindow, WindowEffects,
         new("ulong", "TreeId", "v.TreeId"),
+        new("ulong", "BaseTreeId", "v.BaseTreeId"),
+        new("WireDecorationNodeSlice", "Replacements", "WriteWireDecorationNodeSlice(v.Replacements, w, 0)"),
     ]);
     private static readonly Result Handler = new("InvokeHandler", "InvokeHandlerResult", "HandlerInvocationResult", [
         new("AbiWireDecorationNode*", "Node", "v.Node is {} node ? w.Put(WriteWireDecorationNode(node, w, 0)) : null"),

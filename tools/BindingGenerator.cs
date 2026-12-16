@@ -188,8 +188,12 @@ internal static class BindingGenerator
             else
             {
                 // WireProps is copied when attaching interaction handlers.
-                // Immutable device and layer snapshots use value equality.
-                string declaration = name is "WireProps" or "RuntimeInputDeviceSnapshot" or "RuntimeInputDeviceKindSnapshot"
+                // Compare resolved decoration properties by value when selecting
+                // subtrees for cached evaluation, including nested style fields.
+                // Immutable device and layer snapshots also use value equality.
+                string declaration = name is "WireProps" or "WireStyle" or "WireBorderValue" or "WireNodeTransform"
+                    or "WireRuntimeHandler" or "WireStateChangeHandler" or "WireWindowBorderInteraction"
+                    or "RuntimeInputDeviceSnapshot" or "RuntimeInputDeviceKindSnapshot"
                     or "WindowPositionSnapshot" or "WindowDecorationStateSnapshot"
                     or "WindowSizeConstraintsSnapshot" or "WindowSizeSnapshot"
                     or "LayerAnchorSnapshot" or "LayerPositionSnapshot" or "LayerMarginSnapshot"

@@ -4,7 +4,7 @@ using ShojiWM.Wire;
 namespace ShojiWM;
 
 // Config authors use typed properties; all style fields come from serde DTOs.
-public sealed class Style : WireStyle
+public sealed record Style : WireStyle
 {
     [System.Text.Json.Serialization.JsonIgnore]
     public StyleSignals? Signals { get; init; }

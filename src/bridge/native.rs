@@ -101,6 +101,8 @@ pub struct EvaluateResult {
     pub managed_window: *const AbiWireManagedWindow,
     pub window_effects: *const AbiWindowEffects,
     pub tree_id: u64,
+    pub base_tree_id: u64,
+    pub replacements: Slice<AbiWireDecorationNode>,
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -203,6 +205,8 @@ pub struct EvaluationResponse {
     pub window_effects: Option<WireWindowEffectConfig>,
     pub updates: Option<Box<ConfigUpdates>>,
     pub tree_id: u64,
+    pub base_tree_id: u64,
+    pub replacements: Vec<WireDecorationNode>,
 }
 #[derive(Debug)]
 pub struct HandlerResponse {
@@ -455,8 +459,17 @@ impl DecodePayload for EvaluateResult {
         if self.node.is_null() && self.tree_id == 0 {
             return Err("missing composition tree without a cache ID".into());
         }
+        if self.base_tree_id != 0 {
+            if !self.node.is_null() || self.tree_id <= self.base_tree_id {
+                return Err("invalid composition delta header".into());
+            }
+        } else if self.replacements.length != 0 {
+            return Err("composition replacements without a base tree".into());
+        }
         Ok(EvaluationResponse {
             tree_id: self.tree_id,
+            base_tree_id: self.base_tree_id,
+            replacements: r.array(self.replacements, decode_WireDecorationNode, 0)?,
             node: r.optional(self.node, decode_WireDecorationNode, 0)?,
             actions: r.array(self.actions, decode_RuntimeWindowAction, 0)?,
             window_effects: r.optional(self.window_effects, decode_WindowEffects, 0)?,
@@ -1062,7 +1075,9 @@ mod tests {
         assert_eq!(size_of::<SwmCommitAssemblyResult>(), 40);
         assert_eq!(size_of::<SwmStatusResult>(), 32);
         assert_eq!(offset_of!(SwmStatusResult, error), 24);
-        assert_eq!(size_of::<EvaluateResult>(), 56);
+        assert_eq!(size_of::<EvaluateResult>(), 80);
+        assert_eq!(offset_of!(EvaluateResult, base_tree_id), 56);
+        assert_eq!(offset_of!(EvaluateResult, replacements), 64);
         assert_eq!(offset_of!(SwmEvaluateCachedInput, tree_id), 64);
         assert_eq!(offset_of!(EvaluateResult, tree_id), 48);
         assert_eq!(offset_of!(EvaluateResult, window_effects), 40);
@@ -1157,7 +1172,7 @@ mod tests {
         }
         let (ptr, arena) = allocation();
         let root = ptr.cast::<EvaluateResult>();
-        let node = unsafe { ptr.add(64).cast::<AbiWireDecorationNode>() };
+        let node = unsafe { ptr.add(80).cast::<AbiWireDecorationNode>() };
         unsafe {
             node.write(std::mem::zeroed());
             std::ptr::copy_nonoverlapping(b"Window".as_ptr(), ptr.add(640), 6);
@@ -1167,6 +1182,11 @@ mod tests {
             };
             root.write(EvaluateResult {
                 tree_id: 0,
+                base_tree_id: 0,
+                replacements: Slice {
+                    ptr: std::ptr::null(),
+                    length: 0,
+                },
                 managed_window: std::ptr::null(),
                 window_effects: std::ptr::null(),
                 updates: std::ptr::null(),
