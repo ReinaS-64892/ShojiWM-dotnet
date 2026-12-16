@@ -16,6 +16,7 @@ internal sealed class WireUpdates
     public RuntimeKeyBindingConfigUpdate? KeyBindings { get; set; }
     public List<string> DirtyLayerIds { get; set; } = [];
     public List<WireWindowScope> WindowScopes { get; init; } = [];
+    public bool RuntimeDirty { get; set; }
     public List<string> DirtyWindowIds { get; set; } = [];
     public List<WirePoll> Polls { get; init; } = [];
     public List<WireProcessEntry>? ProcessEntries { get; set; }

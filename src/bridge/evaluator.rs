@@ -148,6 +148,7 @@ struct RuntimeState {
     // Notification and cache invalidation have different lifetimes. Sending a
     // dirty ID does not mean the compositor has re-evaluated that window yet.
     notify: BTreeSet<String>,
+    runtime_dirty: bool,
     dirty_layers: BTreeSet<String>,
     stale: BTreeMap<String, DirtyScope>,
     scheduler: super::scheduler::Scheduler,
@@ -301,6 +302,7 @@ impl DotNetDecorationEvaluator {
             state.has_input_config = has_input_config;
             state.scheduler = Default::default();
             state.notify.clear();
+            state.runtime_dirty = false;
             state.dirty_layers.clear();
             state.stale.clear();
             self.publish(&mut state, *updates);
@@ -394,8 +396,10 @@ impl DotNetDecorationEvaluator {
     ) -> Result<(), DecorationEvaluationError> {
         use shojiwm_lib::runtime_api::RuntimeReply;
         let mut state = self.lock()?;
-        // Only a scheduler tick can carry whole-layer invalidations.
+        // Only a scheduler tick can invalidate the popup cache or whole layers.
         if let RuntimeReply::SchedulerTick(tick) = reply {
+            tick.runtime_dirty |= std::mem::take(&mut state.runtime_dirty);
+            tick.dirty |= tick.runtime_dirty;
             if !state.dirty_layers.is_empty() {
                 tick.dirty = true;
                 tick.dirty_layer_ids
@@ -433,7 +437,8 @@ impl DotNetDecorationEvaluator {
             RuntimeReply::SchedulerTick(r) => deliver!(r, Some(&mut r.dirty)),
             _ => return Ok(()),
         };
-        *delay = if state.notify.is_empty() && state.dirty_layers.is_empty() {
+        *delay = if !state.runtime_dirty && state.notify.is_empty() && state.dirty_layers.is_empty()
+        {
             state.scheduler.delay().into_iter().chain(next_close).min()
         } else {
             // Ask for a tick to deliver invalidations absent from this reply.
@@ -629,6 +634,7 @@ impl DotNetDecorationEvaluator {
                 state.invalidate(id, scope);
             }
         }
+        state.runtime_dirty |= updates.runtime_dirty;
         state.dirty_layers.extend(updates.dirty_layer_ids);
         state.scheduler.animating = updates.animating;
         state.scheduler.apply(updates.polls);
@@ -749,7 +755,7 @@ impl DotNetDecorationEvaluator {
             &mut result.dirty_window_node_ids,
         );
         result.dirty = !result.dirty_window_ids.is_empty();
-        if !state.dirty_layers.is_empty() {
+        if state.runtime_dirty || !state.dirty_layers.is_empty() {
             result.next_poll_in_ms = Some(0);
         }
         self.runtime_host

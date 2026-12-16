@@ -1115,6 +1115,11 @@
           "type": "List<WireWindowScope>"
         },
         {
+          "name": "RuntimeDirty",
+          "rust": "runtime_dirty",
+          "type": "bool"
+        },
+        {
           "name": "DirtyWindowIds",
           "rust": "dirty_window_ids",
           "type": "List<string>"

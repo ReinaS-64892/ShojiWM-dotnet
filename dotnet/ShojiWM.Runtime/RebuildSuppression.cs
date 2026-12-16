@@ -78,6 +78,7 @@ internal sealed partial class RuntimeUpdates : IRuntimeController
 
     private void RefreshAll()
     {
+        (pending ??= new()).RuntimeDirty = true;
         foreach (var id in Graph.Windows.Keys) Refresh(new(id));
         foreach (var id in Layers.Keys) Refresh(new(id, IsLayer: true));
         foreach (var target in Graph.Reads.Keys) Refresh(target);
@@ -165,13 +166,13 @@ internal sealed partial class RuntimeUpdates : IRuntimeController
             Graph = Graph with { Held = Graph.Held.SetItem(target, entry.Handle) };
     }
 
-    private void SignalChanged(object source)
+    private void SignalChanged(ISource source)
     {
         if (!Graph.Readers.TryGetValue(source, out var targets)) {
-            // The last resolved rect is internal bookkeeping, never a user write.
-            if (Graph.CurrentSuppression is { } entry &&
-                !Graph.Windows.Values.Any(w => w.IsPlacementSource(source)) &&
-                !Suppress(entry, "runtime", null)) RefreshAll();
+            // Snapshot synchronization and resolved placement are internal writes.
+            if (source.IsSnapshot) return;
+            if (Graph.CurrentSuppression is not { } entry || !Suppress(entry, "runtime", null))
+                RefreshAll();
             return;
         }
         foreach (var target in targets) {

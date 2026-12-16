@@ -159,14 +159,18 @@ internal sealed partial class RuntimeUpdates : ISignals, IWindowStateStore
     private interface ISource
     {
         Func<bool>? IsCurrent { set; }
+        bool IsSnapshot { get; set; }
         void CheckSubscription();
     }
 
     // The graph is transactional. A source retired by an aborted close must
     // become usable again when the previous graph is restored.
-    private void ScopeSources(IEnumerable<object> sources, Func<bool> isCurrent)
+    private void ScopeSources(IEnumerable<object> sources, Func<bool> isCurrent, bool snapshot = false)
     {
-        foreach (ISource source in sources) source.IsCurrent = isCurrent;
+        foreach (ISource source in sources) {
+            source.IsCurrent = isCurrent;
+            source.IsSnapshot = snapshot;
+        }
     }
 
     private static void CheckSubscriptions(IEnumerable<object> sources)
@@ -178,6 +182,7 @@ internal sealed partial class RuntimeUpdates : ISignals, IWindowStateStore
         (string Window, object Key)? local = null) : ISignal<T>, ISource
     {
         public Func<bool>? IsCurrent { private get; set; }
+        public bool IsSnapshot { get; set; }
         public void CheckSubscription()
         {
             CheckMounted();
@@ -431,7 +436,7 @@ internal sealed partial class RuntimeUpdates : ISignals, IWindowStateStore
         }
         var id = snapshot.Id;
         signals = new(snapshot, this, current => Graph.Windows.GetValueOrDefault(id) == current);
-        ScopeSources(signals.Sources, () => Graph.Windows.GetValueOrDefault(id) == signals);
+        ScopeSources(signals.Sources, () => Graph.Windows.GetValueOrDefault(id) == signals, snapshot: true);
         Graph = Graph with { Windows = Graph.Windows.Add(snapshot.Id, signals) };
         return signals;
     }

@@ -240,7 +240,7 @@ Test("uniform-only refresh keeps components and callbacks, rolls back and skips 
     Check(shader.Input!.Shader!.Uniforms.Single().Values.Single() == 1);
     Check(session.InvokeHandler(Invoke(id)).Invoked && config.Clicked == 1);
     session.WindowClosed(new(snapshot.Id));
-    Check(session.InvokeKeyBinding(new("level")).Updates is null);
+    Check(session.InvokeKeyBinding(new("level")).Updates is { RuntimeDirty: true, DirtyWindowIds: [], DirtyLayerIds: [] });
 });
 
 Test("uniform component arrays switch dependencies even when the new values match", () =>
@@ -254,7 +254,7 @@ Test("uniform component arrays switch dependencies even when the new values matc
     Check(Points(first.Node).SequenceEqual([0f, 1f]));
     Check(session.InvokeKeyBinding(new("switch")).Updates is not null);
     Check(session.EvaluateCached(cached).ReuseTree);
-    Check(session.InvokeKeyBinding(new("old")).Updates is null);
+    Check(session.InvokeKeyBinding(new("old")).Updates is { RuntimeDirty: true, DirtyWindowIds: ["1"], DirtyLayerIds: [] });
     Check(session.InvokeKeyBinding(new("next")).Updates is not null);
     var changed = session.EvaluateCached(cached);
     Check(Points(changed.Node).SequenceEqual([0f, 2f]) && Points(first.Node).SequenceEqual([0f, 1f]));
@@ -263,7 +263,7 @@ Test("uniform component arrays switch dependencies even when the new values matc
     Check(Points(session.EvaluateCached(cached).Node).SequenceEqual([0f, 2f, 1f, 2f]));
     Check(config.Renders == 1);
     session.WindowClosed(new(snapshot.Id));
-    Check(session.InvokeKeyBinding(new("next")).Updates is null);
+    Check(session.InvokeKeyBinding(new("next")).Updates is { RuntimeDirty: true, DirtyWindowIds: [], DirtyLayerIds: [] });
 });
 
 Test("mixed shader components snapshot their bindings and validate on every read", () =>
@@ -1229,6 +1229,62 @@ Test("SSD policies distinguish structural, node, effect and unscoped writes", ()
     });
 });
 
+Test("untracked signal writes refresh all known windows and layers", () =>
+{
+    var updates = new RuntimeUpdates();
+    var panel = new WaylandLayerSnapshot {
+        Id = "panel", OutputName = "screen", Layer = LayerKindSnapshot.Top,
+        Position = new() { X = 1, Y = 2, Width = 100, Height = 30 },
+        Anchor = new() { Top = true, Left = true, Right = true, Bottom = false },
+        ExclusiveZone = new() { Mode = LayerZoneMode.Exclusive, Size = 30 },
+        Margin = new() { Left = 0, Top = 0, Right = 0, Bottom = 0 },
+        DesiredSize = new() { Width = 0, Height = 30 }, KeyboardInteractivity = default,
+    };
+    ISignal<int> source;
+    using (var call = updates.Begin()) {
+        source = updates.Create(0);
+        updates.ObserveSignals(snapshot);
+        updates.ObserveSignals(Parse<WaylandWindowSnapshot>(fixture.Replace("\"id\": \"1\"", "\"id\": \"2\"")));
+        updates.SyncLayers([panel, panel with { Id = "other", OutputName = "second" }]);
+        call.Complete();
+    }
+
+    void CheckFullRefresh(WireUpdates? result) =>
+        Check(result is { RuntimeDirty: true, DirtyWindowIds: ["1", "2"], DirtyLayerIds: ["other", "panel"], WindowScopes: [] });
+
+    using (var call = updates.Begin()) {
+        source.Value = 1;
+        CheckFullRefresh(call.Complete());
+    }
+    using (var call = updates.Begin()) {
+        source.Value = 1;
+        Check(call.Complete() is null);
+    }
+
+    var fallbackLast = new SsdRebuildOptions { OnViolation = SsdRebuildPolicy.FallbackLast };
+    IDisposable disabled;
+    using (var call = updates.Begin()) {
+        disabled = updates.SuppressSsdRebuild(fallbackLast with { AllowManagedWindowOnly = false });
+        source.Value = 2;
+        CheckFullRefresh(call.Complete());
+    }
+    using (var call = updates.Begin()) {
+        disabled.Dispose();
+        Check(call.Complete() is null);
+    }
+
+    IDisposable held;
+    using (var call = updates.Begin()) {
+        held = updates.SuppressSsdRebuild(fallbackLast);
+        source.Value = 3;
+        Check(call.Complete() is null);
+    }
+    using (var call = updates.Begin()) {
+        held.Dispose();
+        CheckFullRefresh(call.Complete());
+    }
+});
+
 Test("SSD suppression respects stack order, copied filters and target destruction", () =>
 {
     var updates = new RuntimeUpdates();
@@ -1473,7 +1529,7 @@ Test("layer and window signals use independent IDs and roll back failed renders"
         _ = source.Peek();
         updates.EndLayerRender("shared");
         source.Value++;
-        Check(call.Complete() is null);
+        Check(call.Complete() is { RuntimeDirty: true, DirtyWindowIds: [], DirtyLayerIds: [] });
     }
 });
 
@@ -2342,7 +2398,7 @@ Test("computed signals cache nested conditional reads across renders and rollbac
         IReadOnlySignal<int> cycle = null!;
         cycle = updates.Computed(() => cycle.Value);
         Check(Failure(() => _ = cycle.Value).Contains("Circular"));
-        Check(call.Complete() is null);
+        Check(call.Complete() is { RuntimeDirty: true, DirtyWindowIds: ["1"], DirtyLayerIds: [] });
     }
 });
 
@@ -2395,7 +2451,7 @@ Test("signals track conditional reads, local state, subscriptions and rollback",
         Check(local.Value == 2);
         updates.EndRender("1");
         source.Value = 8;
-        Check(call.Complete() is null);
+        Check(call.Complete() is { RuntimeDirty: true, DirtyWindowIds: ["1"], DirtyLayerIds: [] });
     }
     using (var call = updates.Begin()) {
         updates.ForgetWindow(window.Id);

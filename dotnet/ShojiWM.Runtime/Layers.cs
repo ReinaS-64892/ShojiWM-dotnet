@@ -48,7 +48,7 @@ internal sealed partial class RuntimeUpdates
         var snapshot = RequireLayer(id);
         if (Graph.LayerSources.TryGetValue(id, out var existing)) return existing;
         var signals = new LayerSignals(snapshot, this);
-        ScopeSources(signals.Sources, () => Graph.LayerSources.GetValueOrDefault(id) == signals);
+        ScopeSources(signals.Sources, () => Graph.LayerSources.GetValueOrDefault(id) == signals, snapshot: true);
         Graph = Graph with { LayerSources = Graph.LayerSources.Add(id, signals) };
         return signals;
     }

@@ -78,7 +78,10 @@ internal partial class ConfigJson : JsonSerializerContext;
 復元には `state.Restore("layout", ConfigJson.Default.LayoutState)` を使います。
 設定の型を変更する場合は、保存キーにバージョンを含めると異なる形式を区別できます。
 
-## Native transport ABI v36
+## Native transport ABI v37
+
+v37 では `WireUpdates.RuntimeDirty` でランタイム全体の更新を通知します。
+Rust と .NET の両方を再ビルドしてください。
 
 v36 では `WireUpdates.ProcessEntries` に実行中のプロセス登録の更新を追加しました。
 未指定の場合は登録を維持し、指定した場合は一覧全体を置き換えます。
@@ -839,10 +842,14 @@ config.Events.PointerMoveAsync += motion =>
 | `Throw` | 警告して例外を送出 |
 | `SuppressUnsafe` | 警告も解除時の更新要求も省略 |
 
-警告は同じハンドル・対象・変更種別につき一度です。描画の依存先が分からないシグナルは
-対象 ID を指定した場合に抑制せず、上流のランタイム全体の更新要求を C# 側で把握している
-全ウィンドウとレイヤーの更新要求に展開します。例えば配置と uniform を同時に変更して
-全体評価が入ると、未購読の `Position` の更新で装飾が解除前に再描画される場合があります。
+警告は同じハンドル・対象・変更種別につき一度です。描画先が登録されていない
+シグナルの値を変更すると、通常は既知の全ウィンドウとレイヤーに更新を要求し、
+次の scheduler tick で `runtime_dirty` を通知してポップアップのキャッシュも破棄します。
+最後の描画先がなくなった場合や、`Peek()` だけで値を参照した場合も同様です。
+対象 ID を指定した抑制ではこの全体更新を止めません。対象を指定しない
+`FallbackLast` は解除時まで全体更新を保留します。ウィンドウやレイヤーの
+スナップショットの内部同期と配置結果の記録は、未購読なら全体更新を要求しません。
+
 ハンドルの操作と保留中の更新は
 コールバックや結果のエンコードに失敗した場合に元に戻ります。
 

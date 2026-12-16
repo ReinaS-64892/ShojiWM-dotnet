@@ -1573,7 +1573,15 @@ fn exercise_surface_effects(runtime: &mut dyn ConfigRuntime) {
         RuntimeReply::SchedulerTick(tick) if !tick.dirty && tick.dirty_layer_ids.is_empty())
     );
     assert!(matches!(runtime.request(0.,key("操作")).unwrap(),
-        RuntimeReply::KeyBinding(reply) if reply.next_poll_in_ms.is_none()));
+        RuntimeReply::KeyBinding(reply) if reply.next_poll_in_ms == Some(0)));
+    // The last reader disappeared. Flush the global invalidation exactly once.
+    for expected in [true, false] {
+        assert!(
+            matches!(runtime.request(0., RuntimeRequest::SchedulerTick).unwrap(),
+            RuntimeReply::SchedulerTick(tick) if tick.runtime_dirty == expected && tick.dirty == expected
+            && tick.dirty_layer_ids.is_empty() && tick.next_poll_in_ms.is_none())
+        );
+    }
     // An effect on one output reads a single coordinate from a layer on another.
     let mut pair = [test_layer("mirror", "画面"), test_layer("source", "DP-1")];
     let mirror = |runtime: &mut dyn ConfigRuntime,

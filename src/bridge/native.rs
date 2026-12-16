@@ -301,6 +301,7 @@ pub struct WireUpdates {
     pub animating: bool,
     pub debug: Option<RuntimeDebugConfigUpdate>,
     pub key_bindings: Option<shojiwm_lib::runtime_key_binding::RuntimeKeyBindingConfigUpdate>,
+    pub runtime_dirty: bool,
     pub dirty_window_ids: Vec<String>,
     pub window_scopes: Vec<WireWindowScope>,
     pub dirty_layer_ids: Vec<String>,
@@ -319,6 +320,7 @@ pub struct WireUpdates {
 #[derive(Debug, Default)]
 pub struct ConfigUpdates {
     pub animating: bool,
+    pub runtime_dirty: bool,
     pub dirty_window_ids: Vec<String>,
     pub window_scopes: Vec<WireWindowScope>,
     pub dirty_layer_ids: Vec<String>,
@@ -335,6 +337,7 @@ impl ConfigUpdates {
         };
         Ok(Some(Box::new(Self {
             animating: updates.animating,
+            runtime_dirty: updates.runtime_dirty,
             dirty_window_ids: updates.dirty_window_ids,
             window_scopes: updates.window_scopes,
             dirty_layer_ids: updates.dirty_layer_ids,
