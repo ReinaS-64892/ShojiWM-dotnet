@@ -570,9 +570,35 @@ Test("handler IDs cannot invoke another window's delegate", () =>
     Check(response.Invoked == false && response.Actions.Count == 0);
 });
 
-Test("window rect follows managed placement across cached renders, rollback and removal", () =>
+Test("rectangle fields combine with a bound rectangle and reject incomplete placement", () =>
 {
-    var config = new PlacementConfig();
+    var updates = new RuntimeUpdates();
+    using var call = updates.Begin();
+    var size = updates.Create(64d);
+    var x = updates.Create(-8.5);
+    var rect = updates.Create(new ManagedWindowRectSnapshot { X = 0, Y = 7, Width = 20, Height = 10 });
+    var root = new ManagedWindow {
+        Rect = new() { X = 1, Y = 2, Width = 3, Height = 4 },
+        Signals = new() { Rect = rect, RectX = x, RectWidth = size },
+    };
+    var before = new WireManagedWindow(root);
+    size.Value = 32;
+    Check(before.Rect is { X: -8.5, Y: 7, Width: 64, Height: 10 });
+    Check(new WireManagedWindow(root).Rect is { Width: 32 });
+    Check(new WireManagedWindow(new() {
+        Signals = new() {
+            Rect = rect.Map<ManagedWindowRectSnapshot, ManagedWindowRectSnapshot>(_ => throw new Exception("unused rect")),
+            RectX = x, RectY = x, RectWidth = size, RectHeight = size,
+        },
+    }).Rect is { X: -8.5, Y: -8.5, Width: 32, Height: 32 });
+    Check(Failure(() => new WireManagedWindow(new() { Signals = new() { RectX = x } })).Contains("Partial rectangle"));
+});
+
+Test("window rect follows cached placement, rollback and removal", () => CheckPlacement(false));
+Test("rectangle field signals follow cached placement, rollback and removal", () => CheckPlacement(true));
+void CheckPlacement(bool fields)
+{
+    var config = new PlacementConfig(fields);
     using var session = new RuntimeSession(config);
     session.LifecycleEnable(new("initial"));
     var first = session.Evaluate(Evaluate());
@@ -607,7 +633,7 @@ Test("window rect follows managed placement across cached renders, rollback and 
     Check(config.ClosedRect!.X == 35);
     session.Evaluate(Evaluate());
     Check(config.RenderRect == snapshot.Rect && config.Opened != retained);
-});
+}
 
 Test("typed window state shares event and render values while isolating identical key names", () =>
 {
@@ -2247,7 +2273,7 @@ sealed class SuppressionConfig(bool cache, bool placementOnly = false) : IWindow
     }
 }
 
-sealed class PlacementConfig : IWindowConfig
+sealed class PlacementConfig(bool fields) : IWindowConfig
 {
     private ISignal<ManagedWindowRectSnapshot> rect = null!;
     public bool Managed = true;
@@ -2268,7 +2294,8 @@ sealed class PlacementConfig : IWindowConfig
     {
         RenderRect = window.Rect;
         return Managed ? new ManagedWindow {
-            Signals = new() { Rect = rect },
+            Rect = fields ? At(0) : null,
+            Signals = fields ? new() { RectX = rect.Map(r => r.X) } : new() { Rect = rect },
             Children = [new ClientWindow()],
         } : new ClientWindow();
     }

@@ -73,7 +73,7 @@ internal sealed class WireManagedWindow
         fallback ??= WindowSignals.Identity;
         var boundTransform = fallback.Signals;
         var signals = root.Signals;
-        Rect = signals?.Rect?.Value ?? root.Rect;
+        Rect = ResolveRect(root);
         var workspace = signals?.Workspace?.Value ?? root.Workspace;
         WorkspaceName = workspace?.Name;
         WorkspaceNumber = workspace?.Number;
@@ -100,6 +100,24 @@ internal sealed class WireManagedWindow
                 ?? (float)(boundTransform?.Opacity?.Value ?? fallback.Opacity) : 0,
         };
         OpaqueRegion = root.OpaqueRegion ?? policy;
+    }
+
+    private static ManagedWindowRectSnapshot? ResolveRect(ManagedWindow root)
+    {
+        var signals = root.Signals;
+        if (signals is null) return root.Rect;
+        var (x, y, width, height) = (signals.RectX, signals.RectY, signals.RectWidth, signals.RectHeight);
+        // A fully bound rectangle has no dependency on the fallback signal.
+        if (x is not null && y is not null && width is not null && height is not null)
+            return new() { X = x.Value, Y = y.Value, Width = width.Value, Height = height.Value };
+        var rect = signals.Rect?.Value ?? root.Rect;
+        if (x is null && y is null && width is null && height is null) return rect;
+        if (rect is null)
+            throw new InvalidOperationException("Partial rectangle signals require ManagedWindow.Rect or Signals.Rect");
+        return new() {
+            X = x?.Value ?? rect.X, Y = y?.Value ?? rect.Y,
+            Width = width?.Value ?? rect.Width, Height = height?.Value ?? rect.Height,
+        };
     }
 
     private static TransformOrigin ResolveOrigin(ManagedWindowTransform transform, WindowTransformSettings fallback)

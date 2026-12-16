@@ -126,6 +126,17 @@ internal static class NestedValidation
             Key("Super_L+F6");
             Until("uniform updates while decoration is held", () =>
                 frame.Marker(0xff00ff) == start && frame.Marker(0xde3174) == start && frame.Assets(start, assetsRow, false));
+            Key("Super_L+F1");
+            Until("placement signals move held decoration", () =>
+                frame.Marker(0xde3174) == start + 32 && frame.Row == top + 48 &&
+                frame.Assets(start + 32, assetsRow + 48, false));
+            Key("Super_L+F3");
+            // The new 320x288 rectangle determines the center used by the scale.
+            Until("placement size changes the scale origin", () =>
+                frame.Marker(0xde3174) == start + 32 + 80 && frame.Row == top + 48 + 72);
+            Key("Super_L+F3");
+            Key("Super_L+F1");
+            Until("placement reset before animation", () => frame.Marker(0xde3174) == start && frame.Row == top);
             Slide(socket);
             Until("intermediate animation frame", () => frame.Marker(0xde3174) - start is > 1 and < 63);
             Until("final transform with held decoration", () => frame.Marker(0xde3174) == start + 64);

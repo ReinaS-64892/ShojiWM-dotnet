@@ -213,6 +213,7 @@ dotnet run --project tools/ShojiWM.Tools.csproj -- validate-nested
 reload 後の同じ Wayland クライアントの再描画、IPC の再接続、移動後のボタンの
 ホバー・押下・クリック結果を画面のピクセルで検証します。
 装飾の再構築を保留し、同じシグナルを参照するシェーダーの帯だけが緑からマゼンタに変わること、
+保留中にも配置シグナルで X・Y 座標と幅・高さを更新できること、
 移動後の解除でボタンの色も変わり、reload で帯が緑に戻ることを確認します。
 設定 DLL と作業ディレクトリを分け、相対パスで読み込んだ SVG とシェーダーの描画、
 シグナルによる SVG とラベルの切り替え、ラベル削除、reload 後の初期表示も検証します。
@@ -810,6 +811,20 @@ return new ManagedWindow {
 `Visible = false` または `Idle = true` の間は透明度が 0 になります。
 `AllowTearing` と `OpaqueRegion` の未指定時は compositor の判断に従います。
 通常の装飾だけを返す設定は従来どおり unmanaged として扱います。
+
+`ManagedWindow.Signals` では `RectX`、`RectY`、`RectWidth`、`RectHeight` を
+個別に指定できます。例えば次の設定は X 座標だけをシグナルで更新します。
+
+```csharp
+return new ManagedWindow {
+    Rect = new() { X = 0, Y = 40, Width = 960, Height = 640 },
+    Signals = new() { RectX = left },
+    Children = [new ClientWindow()],
+};
+```
+
+未指定の項目は `Signals.Rect`、固定の `Rect` の順に補います。4 項目すべてを指定すると
+`Signals.Rect` は読みません。一部だけを指定し、残りを補えない場合は評価エラーになります。
 
 ### ウィンドウの不透明領域
 

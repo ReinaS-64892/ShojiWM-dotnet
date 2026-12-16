@@ -32,6 +32,10 @@ public sealed class ManagedWindowTransform
 public sealed class ManagedWindowSignals
 {
     public IReadOnlySignal<ManagedWindowRectSnapshot>? Rect { get; init; }
+    public IReadOnlySignal<double>? RectX { get; init; }
+    public IReadOnlySignal<double>? RectY { get; init; }
+    public IReadOnlySignal<double>? RectWidth { get; init; }
+    public IReadOnlySignal<double>? RectHeight { get; init; }
     public IReadOnlySignal<WorkspaceId>? Workspace { get; init; }
     public IReadOnlySignal<IReadOnlyList<string>?>? VisibleOutputs { get; init; }
     public IReadOnlySignal<bool>? Visible { get; init; }
