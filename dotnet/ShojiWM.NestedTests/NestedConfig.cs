@@ -68,6 +68,16 @@ public sealed class NestedConfig : IWindowConfig
                     Direction = LayoutDirection.Column,
                     Children = [
                         new Component(hooks => Marker(hooks, primary, color)),
+                        new ShaderEffect {
+                            Style = new() { Height = 6 },
+                            Shader = new() {
+                                Input = EffectInput.FromShader(new() {
+                                    Path = Path.GetFullPath("marker.frag"),
+                                    Uniforms = [ShaderUniform.Vector("marker_rgb", 3,
+                                        highlight.Map(on => on ? new float[] { 1, 0, 1 } : new float[] { 0, 1, 0 }))],
+                                }),
+                            },
+                        },
                         new ClientWindow(),
                     ],
                 }],

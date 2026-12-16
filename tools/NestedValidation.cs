@@ -26,6 +26,12 @@ internal static class NestedValidation
 
     private static void Exercise(string root, string dir)
     {
+        File.WriteAllText(Path.Combine(dir, "marker.frag"), """
+            uniform vec3 marker_rgb;
+            vec4 shader_main(EffectContext effect) {
+                return vec4(marker_rgb, 1.0);
+            }
+            """);
         // A wildcard cookie matches the display number allocated by -displayfd.
         var auth = Path.Combine(dir, "Xauthority");
         File.WriteAllBytes(auth, [0xff, 0xff, 0, 0, 0, 0, 0, 18, .. "MIT-MAGIC-COOKIE-1"u8, 0, 16,
@@ -102,7 +108,10 @@ internal static class NestedValidation
             Input("search", "--onlyvisible", "--name", "^Smithay$", "windowfocus", "--sync");
             Key("Super_L+F8");
             Until("key updates decoration color", () => frame.Marker(0xde3174) == start);
+            Until("shader input paints the marker strip", () => frame.Marker(0x00ff00) == start);
             Key("Super_L+F6");
+            Until("uniform updates while decoration is held", () =>
+                frame.Marker(0xff00ff) == start && frame.Marker(0xde3174) == start);
             Slide(socket);
             Until("intermediate animation frame", () => frame.Marker(0xde3174) - start is > 1 and < 63);
             Until("final transform with held decoration", () => frame.Marker(0xde3174) == start + 64);
@@ -110,6 +119,8 @@ internal static class NestedValidation
             Until("release applies delayed decoration", () => frame.Marker(0xf26734) == start + 64);
             Key("Super_L+Shift_L+r");
             Until("reload repaints the same client", () => frame.Marker(0x27b653) == start);
+            Until("reload restores initial shader uniform", () =>
+                frame.Marker(0x00ff00) == start && frame.Marker(0xff00ff) < 0);
             Slide(socket);
             Until("animation after reload", () => frame.Marker(0x27b653) == start + 64);
             Input("mousemove", (start + 64 + 155).ToString(), (frame.Row + 14).ToString());
