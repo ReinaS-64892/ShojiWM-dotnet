@@ -9,7 +9,10 @@ dependencies = [
  "netcorehost",
  "serde_json",
  "shojiwm_lib",
+ "tempfile",
  "tracing",
+ "wayland-client",
+ "wayland-protocols",
  "winit",
 ]
 

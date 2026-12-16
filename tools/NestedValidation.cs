@@ -16,6 +16,7 @@ internal static class NestedValidation
             Validation.RunProcess(root, "dotnet", ["build", $"dotnet/{project}", "-c", "Release"]);
 
         Validation.RunProcess(root, "cargo", ["build", "--locked", "--offline"]);
+        Validation.RunProcess(root, "cargo", ["build", "--locked", "--offline", "--example", "decoration-probe"]);
         var dir = Directory.CreateTempSubdirectory("shoji-nested-");
         try { Exercise(root, dir.FullName); }
         finally {
@@ -88,10 +89,11 @@ internal static class NestedValidation
         const string mesa = "/usr/share/glvnd/egl_vendor.d/50_mesa.json";
         if (File.Exists(mesa)) env["__EGL_VENDOR_LIBRARY_FILENAMES"] = mesa;
 
+        var probePath = Path.Combine(root, "target/debug/examples/decoration-probe");
         Process Start(string file, params string[] args)
         {
             var info = new ProcessStartInfo(file) { UseShellExecute = false, WorkingDirectory = dir,
-                RedirectStandardOutput = file == "Xvfb" };
+                RedirectStandardInput = file == probePath, RedirectStandardOutput = file == "Xvfb" || file == probePath };
             foreach (var key in info.Environment.Keys.ToArray())
                 if (key.StartsWith("SHOJI_", StringComparison.Ordinal) ||
                     key is "WAYLAND_DISPLAY" or "WAYLAND_SOCKET" or "DISPLAY" or "DBUS_SESSION_BUS_ADDRESS")
@@ -114,7 +116,7 @@ internal static class NestedValidation
         string Dll(string project) => Path.Combine(root, $"dotnet/{project}/bin/Release/net10.0/{project}.dll");
         using var x = Start("Xvfb", "-displayfd", "1", "-nolisten", "tcp", "-auth", auth,
             "-screen", "0", "1600x1000x24", "-fbdir", dir);
-        Process? wm = null, client = null, second = null;
+        Process? wm = null, client = null, second = null, probe = null;
         try {
             var number = x.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
             if (!uint.TryParse(number, out var display)) throw new Exception("Xvfb did not allocate a display");
@@ -191,7 +193,22 @@ internal static class NestedValidation
             Until("signal updates SVG and label after release", () => frame.Assets(start + 64, assetsRow, true));
             Key("Super_L+F5");
             Until("removing the label clears previous glyphs", () => frame.Assets(start + 64, assetsRow, true, hidden: true));
+            probe = Start(probePath);
+            void Negotiate(string command, string expected, int color)
+            {
+                probe.StandardInput.WriteLine(command);
+                var mode = probe.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+                if (mode != expected) throw new Exception($"xdg-decoration {command} expected {expected}, received {mode}");
+                Until($"xdg-decoration {command} commits {expected}", () => frame.Marker(color) == 460);
+            }
+            Negotiate("initial", "ServerSide", 0xf783ab);
+            Negotiate("request", "ClientSide", 0x27d598);
+            Negotiate("unset", "ServerSide", 0xf783ab);
+            Negotiate("metadata", "ClientSide", 0x27d598);
             Key("Super_L+Shift_L+r");
+            Negotiate("reload", "ServerSide", 0xf783ab);
+            probe.StandardInput.WriteLine("quit");
+            if (!probe.WaitForExit(5000) || probe.ExitCode != 0) throw new Exception("Decoration probe failed");
             Until("reload repaints the same client", () => frame.Marker(0x27b653) == start);
             Until("reload restores initial services and retains unchanged child", () =>
                 Reaped("failure", 4) && Reaped("never", 3) &&
@@ -239,7 +256,7 @@ internal static class NestedValidation
                 throw new Exception("Compositor shutdown or IPC cleanup failed");
             Console.WriteLine("PASS compositor shutdown and IPC cleanup");
         } finally {
-            foreach (var process in new[] { second, client, wm, x }) {
+            foreach (var process in new[] { probe, second, client, wm, x }) {
                 if (process is null) continue;
                 if (!process.HasExited) {
                     using var stop = Process.Start("kill", ["-TERM", process.Id.ToString()]);

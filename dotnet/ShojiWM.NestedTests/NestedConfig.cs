@@ -1,4 +1,5 @@
 using System.Text.Json;
+using ShojiWM.Wire;
 
 namespace ShojiWM.NestedTests;
 
@@ -6,6 +7,7 @@ namespace ShojiWM.NestedTests;
 // from the outer X server, independently of runtime logs or cached trees.
 public sealed class NestedConfig : IWindowConfig
 {
+    private const string ProbeId = "shoji.decoration.probe";
     private readonly AnimationVariable slide = new("slide");
     private readonly WindowStateKey<string> markerColor = new("marker", "#1375cd");
     private bool reloaded;
@@ -21,6 +23,7 @@ public sealed class NestedConfig : IWindowConfig
 
     public void Configure(IConfigBuilder config)
     {
+        config.ConfigureDecoration(DecorationPolicy);
         RegisterProcesses(config);
         stack = config.CreateWindowStack();
         highlight = config.Signals.Create(false);
@@ -48,6 +51,7 @@ public sealed class NestedConfig : IWindowConfig
         config.Key.Bind("lower", "Super+F10", () => stack.Lower(client!));
         config.Key.Bind("recolor", "Super+F8", () => { if (client is not null) client.State(markerColor).Value = "#de3174"; });
         config.Events.Open += window => {
+            if (window.AppId == ProbeId) return;
             client ??= window;
             if (reloaded) window.State(markerColor).Value = "#27b653";
             stack.Add(window);
@@ -92,10 +96,41 @@ public sealed class NestedConfig : IWindowConfig
         reloaded = reason == "reload";
     }
 
-    public object WindowRenderInputs(WaylandWindow window, RenderContext context) => true;
+    private WindowDecorationModeSnapshot DecorationPolicy(WaylandWindow window,
+        WindowDecorationPolicyContextSnapshot context)
+    {
+        if (window.AppId != ProbeId || !context.CanNegotiate || context.Protocol != WindowDecorationProtocolSnapshot.XdgDecorationV1)
+            return WindowDecorationModeSnapshot.Server;
+        return context.Reason switch {
+            WindowDecorationPolicyReasonSnapshot.ClientRequest when context.ClientPreference == WindowDecorationModeSnapshot.Client
+                => WindowDecorationModeSnapshot.Client,
+            WindowDecorationPolicyReasonSnapshot.MetadataChanged when window.Title == "prefer-client" && !reloaded
+                => WindowDecorationModeSnapshot.Client,
+            WindowDecorationPolicyReasonSnapshot.ClientUnset when context.ClientPreference is null
+                => WindowDecorationModeSnapshot.Server,
+            WindowDecorationPolicyReasonSnapshot.Reload when reloaded => WindowDecorationModeSnapshot.Server,
+            _ => window.Signals.Decoration.Value.Mode,
+        };
+    }
+
+    public object WindowRenderInputs(WaylandWindow window, RenderContext context) => window.AppId == ProbeId;
 
     public CompositionNode RenderWindow(WaylandWindow window, RenderContext context)
     {
+        if (window.AppId == ProbeId) {
+            var mode = window.Signals.Decoration.Map(state =>
+                state.Mode == WindowDecorationModeSnapshot.Client ? "#27d598" : "#f783ab");
+            return new ManagedWindow {
+                Rect = new() { X = 460, Y = 80, Width = 160, Height = 180 },
+                Children = [new WindowBorder { Children = [new Box {
+                    Direction = LayoutDirection.Column,
+                    Children = [
+                        new Box { Style = new() { Height = 20, Signals = new() { Background = mode } } },
+                        new ClientWindow(),
+                    ],
+                }] }],
+            };
+        }
         var color = window.State(markerColor);
         var primary = client is null || client.Id == window.Id;
         return new ManagedWindow {

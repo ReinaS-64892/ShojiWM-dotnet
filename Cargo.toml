@@ -16,3 +16,12 @@ debug = "line-tables-only"
 
 [lib]
 name = "shojiwm_dotnet"
+
+[dev-dependencies]
+tempfile = "3"
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "unstable"] }
+
+[[example]]
+name = "decoration-probe"
+path = "tests/clients/decoration.rs"
