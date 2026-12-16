@@ -49,7 +49,14 @@ internal sealed partial class RuntimeUpdates : IRuntimeEnvironment, ICursor, IPo
     internal State Committed { get; set; } = new(ImmutableDictionary<string, string?>.Empty, null, null, new(), ImmutableDictionary<ulong, Registration>.Empty, new());
     private ImmutableDictionary<string, string?> Values => Committed.Values;
     private ImmutableDictionary<string, string?>? edits;
-    internal void Inherit(RuntimeUpdates previous) => inherited = previous.inherited.SetItems(previous.Values);
+    internal void Inherit(RuntimeUpdates previous, LifecycleEnableRequest? session = null)
+    {
+        inherited = previous.inherited.SetItems(previous.Values);
+        // Host-provided defaults are visible during Configure without
+        // publishing spurious environment edits back to the compositor.
+        if (session?.WaylandDisplay is { } wayland) inherited = inherited.SetItem("WAYLAND_DISPLAY", wayland);
+        if (session?.Display is { } display) inherited = inherited.SetItem("DISPLAY", display);
+    }
 
     private void CheckActive()
     {

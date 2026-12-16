@@ -235,7 +235,7 @@ public sealed partial class RuntimeSession : IDisposable
             var current = RequireConfig();
             if (!enabled) {
                 var builder = new ConfigurationBuilder();
-                builder.Updates.Inherit(registrations.Updates);
+                builder.Updates.Inherit(registrations.Updates, request);
                 using var changes = builder.Updates.Begin(new() { Pointer = new(), Events = new() });
                 try { current.Configure(builder); }
                 finally { builder.Finish(); }

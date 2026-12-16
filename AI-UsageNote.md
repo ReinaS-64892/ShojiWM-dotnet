@@ -78,7 +78,11 @@ internal partial class ConfigJson : JsonSerializerContext;
 復元には `state.Restore("layout", ConfigJson.Default.LayoutState)` を使います。
 設定の型を変更する場合は、保存キーにバージョンを含めると異なる形式を区別できます。
 
-## Native transport ABI v34
+## Native transport ABI v35
+
+v35 では `SWMLifecycleEnable` に enable 時点の `WAYLAND_DISPLAY` と `DISPLAY` を渡します。
+preload 後に compositor が割り当てた表示先を `Configure` の `config.Env.Get` と
+既定の IPC ソケット名に反映します。Rust と .NET の両方を再ビルドしてください。
 
 v34 では `WireManagedWindow.Managed` を追加しました。通常の装飾でも
 配置管理を有効にせずに変形を渡せます。Rust と .NET の両方を再ビルドしてください。

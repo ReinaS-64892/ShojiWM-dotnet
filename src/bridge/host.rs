@@ -16,7 +16,7 @@ use std::{
     },
     thread::{self, JoinHandle},
 };
-const ABI_VERSION: u32 = 34;
+const ABI_VERSION: u32 = 35;
 type ValidateShortcut = extern "system" fn(ArenaString, u8) -> u8;
 
 extern "system" fn validate_shortcut(shortcut: ArenaString, release: u8) -> u8 {
@@ -110,7 +110,7 @@ struct DotNetExports {
     start_close: extern "system" fn(ArenaString) -> SwmInvokeHandlerResult,
     window_closed: extern "system" fn(ArenaString) -> SwmInvokeHandlerResult,
     prepare_assembly: extern "system" fn(ArenaString) -> SwmStatusResult,
-    lifecycle_enable: extern "system" fn(ArenaString) -> SwmLifecycleEnableResult,
+    lifecycle_enable: extern "system" fn(SwmLifecycleEnableInput) -> SwmLifecycleEnableResult,
     lifecycle_disable: extern "system" fn(ArenaString) -> SwmStatusResult,
     commit_assembly: extern "system" fn() -> SwmCommitAssemblyResult,
     abort_assembly: extern "system" fn() -> SwmStatusResult,
@@ -192,7 +192,7 @@ fn find_hostfxr() -> Result<PathBuf, String> {
 
 fn bootstrap(path: &Path) -> Result<DotNetExports, String> {
     if std::mem::size_of::<usize>() != 8 {
-        return Err("native ABI v34 requires 64-bit pointers".into());
+        return Err("native ABI v35 requires 64-bit pointers".into());
     }
     let path = component_path(path)?;
     let loaded = BOOTSTRAP.get_or_init(|| {
@@ -252,7 +252,7 @@ fn bootstrap(path: &Path) -> Result<DotNetExports, String> {
         let start_close = *loader.get_function_with_unmanaged_callers_only::<fn(ArenaString) -> SwmInvokeHandlerResult>(name, pdcstr!("SWMStartClose")).map_err(|e| e.to_string())?;
         let window_closed = *loader.get_function_with_unmanaged_callers_only::<fn(ArenaString) -> SwmInvokeHandlerResult>(name, pdcstr!("SWMWindowClosed")).map_err(|e| e.to_string())?;
         let prepare_assembly = *loader.get_function_with_unmanaged_callers_only::<fn(ArenaString) -> SwmStatusResult>(name, pdcstr!("SWMPrepareAssembly")).map_err(|e| e.to_string())?;
-        let lifecycle_enable = *loader.get_function_with_unmanaged_callers_only::<fn(ArenaString) -> SwmLifecycleEnableResult>(name, pdcstr!("SWMLifecycleEnable")).map_err(|e| e.to_string())?;
+        let lifecycle_enable = *loader.get_function_with_unmanaged_callers_only::<fn(SwmLifecycleEnableInput) -> SwmLifecycleEnableResult>(name, pdcstr!("SWMLifecycleEnable")).map_err(|e| e.to_string())?;
         let lifecycle_disable = *loader.get_function_with_unmanaged_callers_only::<fn(ArenaString) -> SwmStatusResult>(name, pdcstr!("SWMLifecycleDisable")).map_err(|e| e.to_string())?;
         let commit_assembly = *loader.get_function_with_unmanaged_callers_only::<fn() -> SwmCommitAssemblyResult>(name, pdcstr!("SWMCommitAssembly")).map_err(|e| e.to_string())?;
         let abort_assembly = *loader.get_function_with_unmanaged_callers_only::<fn() -> SwmStatusResult>(name, pdcstr!("SWMAbortAssembly")).map_err(|e| e.to_string())?;
@@ -394,13 +394,7 @@ impl ManagedHost {
         (self.api.prepare_assembly)(input).decode(self.api.arena_free)
     }
     fn lifecycle_enable(&self, request: String) -> Result<EnableResponse, BridgeError> {
-        if request.len() > MAX_ARENA_SIZE {
-            return Err(BridgeError::Host("input string exceeds 8 MiB limit".into()));
-        }
-        let input = ArenaString {
-            ptr: request.as_ptr(),
-            length: request.len() as i32,
-        };
+        let (_owner, input) = SwmLifecycleEnableInput::borrowed(&request)?;
         (self.api.lifecycle_enable)(input).decode(self.api.arena_free)
     }
     fn lifecycle_disable(&self, request: String) -> Result<(), BridgeError> {

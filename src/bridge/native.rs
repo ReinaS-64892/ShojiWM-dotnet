@@ -783,6 +783,29 @@ impl EvaluateCachedRequest {
         })
     }
 }
+#[repr(C)]
+pub struct SwmLifecycleEnableInput {
+    pub reason: ArenaString,
+    pub wayland_display: *const ArenaString,
+    pub display: *const ArenaString,
+}
+
+impl SwmLifecycleEnableInput {
+    pub fn borrowed(reason: &str) -> Result<(Writer, Self), String> {
+        // The backend assigns these after hostfxr preload. Read them once
+        // before measuring and encoding so both passes use the same snapshot.
+        let wayland = std::env::var("WAYLAND_DISPLAY").ok();
+        let display = std::env::var("DISPLAY").ok();
+        borrowed(|w| {
+            Ok(Self {
+                reason: w.string(reason)?,
+                wayland_display: w.optional(wayland.as_ref(), |s, w| w.string(s))?,
+                display: w.optional(display.as_ref(), |s, w| w.string(s))?,
+            })
+        })
+    }
+}
+
 pub struct DeviceStateRequest {
     pub context: EvaluationContext,
     pub layout: Option<shojiwm_lib::keyboard_layout::KeyboardLayoutSnapshot>,
@@ -1072,6 +1095,9 @@ mod tests {
         assert_eq!(size_of::<SwmEvaluateCandidatePreviewInput>(), 56);
         assert_eq!(size_of::<SwmEvaluateCachedInput>(), 72);
         assert_eq!(offset_of!(SwmEvaluateCachedInput, context), 24);
+        assert_eq!(size_of::<SwmLifecycleEnableInput>(), 32);
+        assert_eq!(offset_of!(SwmLifecycleEnableInput, wayland_display), 16);
+        assert_eq!(offset_of!(SwmLifecycleEnableInput, display), 24);
         assert_eq!(size_of::<SwmDeviceStateInput>(), 48);
         assert_eq!(offset_of!(SwmDeviceStateInput, layout), 40);
         assert_eq!(size_of::<SwmWorkspaceActivateInput>(), 24);

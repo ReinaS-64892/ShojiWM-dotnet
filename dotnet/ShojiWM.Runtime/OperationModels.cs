@@ -37,7 +37,7 @@ internal sealed record WindowActivateRequest(WaylandWindowSnapshot Snapshot, Win
 internal sealed record StartCloseRequest(string WindowId);
 public sealed record WindowClosedRequest(string WindowId);
 public sealed record PrepareAssemblyRequest(string ConfigPath);
-public sealed record LifecycleEnableRequest(string Reason);
+public sealed record LifecycleEnableRequest(string Reason, string? WaylandDisplay = null, string? Display = null);
 public sealed record LifecycleDisableRequest(string Reason);
 
 public sealed record EvaluationResult(WireDecorationNode Node, IReadOnlyList<RuntimeWindowAction> Actions)

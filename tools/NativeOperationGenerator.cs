@@ -121,7 +121,11 @@ internal static class NativeOperationGenerator
         new("StartClose", StringInput("StartClose"), Handler),
         new("WindowClosed", StringInput("WindowClosed"), Handler),
         new("PrepareAssembly", StringInput("PrepareAssembly"), null),
-        new("LifecycleEnable", StringInput("LifecycleEnable"), Enable),
+        new("LifecycleEnable", new("LifecycleEnable", "SwmLifecycleEnableInput", [
+            new("ArenaString", "Reason", "ReadString(input.Reason)"),
+            new("ArenaString*", "WaylandDisplay", "OptionalString(input.WaylandDisplay)"),
+            new("ArenaString*", "Display", "OptionalString(input.Display)"),
+        ]), Enable),
         new("LifecycleDisable", StringInput("LifecycleDisable"), null),
         new("CommitAssembly", null, Commit),
         new("AbortAssembly", null, null),

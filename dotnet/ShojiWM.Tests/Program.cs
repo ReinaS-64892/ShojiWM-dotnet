@@ -424,6 +424,27 @@ Test("closed window state is released even if the listener or native result fail
     Check(config.Created == 3);
 });
 
+Test("display environment at enable determines IPC path and survives reload without env updates", () =>
+{
+    var builder = new ConfigurationBuilder();
+    builder.Updates.Inherit(new RuntimeUpdates(), new("initial", "wayland-17", ":8"));
+    using (var call = builder.Updates.Begin()) {
+        Check(builder.Env.Get("DISPLAY") == ":8");
+        using var server = builder.CreateIpcServer();
+        Check(Path.GetFileName(server.SocketPath) == "shojiwm-wayland-17.sock");
+        Check(call.Complete() is null);
+    }
+
+    var candidate = new ConfigurationBuilder();
+    candidate.Updates.Inherit(builder.Updates);
+    using var reload = candidate.Updates.Begin();
+    Check(candidate.Env.Get("WAYLAND_DISPLAY") == "wayland-17" && candidate.Env.Get("DISPLAY") == ":8");
+    candidate.Env.Set("WAYLAND_DISPLAY", "override");
+    using var custom = candidate.CreateIpcServer();
+    Check(Path.GetFileName(custom.SocketPath) == "shojiwm-override.sock");
+    Check(reload.Complete()!.Env!.Operations.Count == 1);
+});
+
 Test("IPC default path, fragmented UTF-8, malformed lines and explicit close", () =>
 {
     var dir = Directory.CreateTempSubdirectory("shoji-ipc-");
