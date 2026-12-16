@@ -4,25 +4,25 @@ namespace ShojiWM.Runtime;
 
 internal sealed partial class RuntimeUpdates
 {
-    private readonly bool suppressionDebugEnabled =
+    internal bool SsdDebugEnabled { get; } =
         !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("SHOJI_SSD_SUPPRESSION_DEBUG"));
     private ulong nextSuppressionId;
 
     private void DebugSuppression(string message, Suppression entry)
     {
-        if (suppressionDebugEnabled) WriteSuppressionDebug(message, DescribeSuppression(entry));
+        if (SsdDebugEnabled) WriteSuppressionDebug(message, DescribeSuppression(entry));
     }
 
     private void DebugSuppressionViolation(string message, Suppression entry, string scope, string id)
     {
-        if (suppressionDebugEnabled) WriteSuppressionDebug(message, new {
+        if (SsdDebugEnabled) WriteSuppressionDebug(message, new {
             suppression = DescribeSuppression(entry), scope, id,
         });
     }
 
     private void DebugUnknownSignalFallback()
     {
-        if (!suppressionDebugEnabled) return;
+        if (!SsdDebugEnabled) return;
         var stack = Graph.Suppressions;
         WriteSuppressionDebug("runtime-track-write-unknown-fallback", new {
             hasSuppression = !stack.IsEmpty,
@@ -51,6 +51,10 @@ internal sealed partial class RuntimeUpdates
         stackDepth = Graph.Suppressions.Count,
     };
 
-    private static void WriteSuppressionDebug(string message, object details) =>
-        Console.WriteLine($"ssd-suppression {message} {JsonSerializer.Serialize(details)}");
+    private static readonly JsonSerializerOptions DebugJson = new(JsonSerializerDefaults.Web) {
+        NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals,
+    };
+
+    internal static void WriteSuppressionDebug(string message, object details) =>
+        Console.WriteLine($"ssd-suppression {message} {JsonSerializer.Serialize(details, DebugJson)}");
 }

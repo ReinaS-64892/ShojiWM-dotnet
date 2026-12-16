@@ -55,15 +55,36 @@ public sealed partial class RuntimeSession
         var updates = registrations.Updates;
         updates.RefreshStackWindow(window);
         if (previous is null) {
+            DebugLifecycle("runtime-emit-open", initial ? "preconfigure-new-cache"
+                : commit ? "evaluate-new-cache" : "window-request");
             updates.Events.Open?.Invoke(window);
-            if (initial) updates.Events.InitialConfigure?.Invoke(window);
+            if (initial) {
+                DebugLifecycle("runtime-emit-initial-configure", "preconfigure-new-cache");
+                updates.Events.InitialConfigure?.Invoke(window);
+            }
         }
         if (previous?.Snapshot.IsFocused != snapshot.IsFocused)
             updates.Events.Focus?.Invoke(window, snapshot.IsFocused);
-        if (previous is { InitialConfigured: false } && initial)
+        if (previous is { InitialConfigured: false } && initial) {
+            DebugLifecycle("runtime-emit-initial-configure", "preconfigure-existing-cache");
             updates.Events.InitialConfigure?.Invoke(window);
-        if (commit && !entry.Committed) updates.Events.FirstCommit?.Invoke(window);
+        }
+        if (commit && !entry.Committed) {
+            if (previous is null)
+                DebugLifecycle("runtime-emit-first-commit", "evaluate-new-cache");
+            else if (updates.SsdDebugEnabled)
+                RuntimeUpdates.WriteSuppressionDebug("runtime-emit-first-commit", new {
+                    windowId = snapshot.Id, phase = "evaluate-existing", wasPreconfigured = entry.InitialConfigured,
+                });
+            updates.Events.FirstCommit?.Invoke(window);
+        }
         return window;
+
+        void DebugLifecycle(string message, string phase)
+        {
+            if (updates.SsdDebugEnabled)
+                RuntimeUpdates.WriteSuppressionDebug(message, new { windowId = snapshot.Id, phase });
+        }
     }
 
     internal HandlerInvocationResult WindowMove(WindowMoveRequest request) =>

@@ -875,7 +875,16 @@ config.Events.PointerMoveAsync += motion =>
 - `runtime-suppress-flush-targets` は対象別の更新、`runtime-suppress-flush-runtime` は全体更新を要求します。
 - `runtime-collect-dirty` は Rust 側でまとめた通知の内容です。`dirtyManagedWindowIds` と `dirtyWindowNodeIds` で配置とノードの更新を区別できます。レイヤーと全体更新は scheduler tick に載るため、ウィンドウの通知と別の行になることがあります。
 
-抑制の判断はコールバック中に記録するため、後でロールバックされた操作もログに残ります。
+同じ設定でキャッシュ評価も追跡できます。ログにはウィンドウのタイトル、
+アプリ ID、位置とサイズが含まれるため、共有前に内容を確認してください。
+
+- `runtime-preconfigure-*` は初期サイズの評価です。候補設定のプレビューと描画済みウィンドウの一時的なサイズ確認は含みません。
+- `runtime-emit-*` は Open、InitialConfigure、FirstCommit の通知位置です。`runtime-evaluate-preconfigured-to-render` は初期設定から本描画への移行を示します。
+- `runtime-evaluate-cached-update-snapshot` はキャッシュ評価に渡された新しいスナップショットです。
+- `runtime-evaluate-existing-dirty` はツリーの再構築です。`dirtyNodeIds` は前回のルートを再利用できた場合に、値が変化したシグナルを読んでいたノードを示します。全体の再構築などで対象を絞れない場合は空配列です。
+- `runtime-evaluate-existing-clean` はツリーの再利用です。`held` は抑制による再利用、`updated` は uniform の更新などでツリー ID が変わったことを示します。
+
+診断はコールバック中に記録するため、後でロールバックされた操作もログに残ります。
 
 ### 子要素の再構築を省く
 

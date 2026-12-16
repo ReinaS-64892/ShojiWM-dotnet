@@ -54,7 +54,7 @@ internal sealed partial class RuntimeUpdates : IRuntimeController
         var entry = new Suppression(handle, options.AllowManagedWindowOnly, options.OnViolation,
             options.WindowIds?.ToImmutableHashSet(StringComparer.Ordinal),
             options.LayerIds?.ToImmutableHashSet(StringComparer.Ordinal)) {
-            DiagnosticId = suppressionDebugEnabled ? ++nextSuppressionId : 0,
+            DiagnosticId = SsdDebugEnabled ? ++nextSuppressionId : 0,
         };
         Graph = Graph with { Suppressions = Graph.Suppressions.Add(entry) };
         DebugSuppression("runtime-suppress-begin", entry);

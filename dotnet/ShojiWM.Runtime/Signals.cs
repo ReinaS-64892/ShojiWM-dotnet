@@ -247,6 +247,18 @@ internal sealed partial class RuntimeUpdates : ISignals, IWindowStateStore
         internal T Value => value;
         internal IEnumerable<object> Inputs => dependencies?.Select(d => d.Source) ?? [];
 
+        internal string[] ChangedNodes(RuntimeUpdates owner, ReadSet reads)
+        {
+            if (dependencies is null || reads.Nodes is null) return [];
+            var paths = new SortedSet<string>(StringComparer.Ordinal);
+            foreach (var (source, version) in dependencies) {
+                if (owner.Graph.Values.GetValueOrDefault(source).Version == version) continue;
+                if (!reads.Nodes.TryGetValue(source, out var nodes)) return [];
+                paths.UnionWith(nodes);
+            }
+            return paths.ToArray();
+        }
+
         internal bool TryReuse(RuntimeUpdates owner, bool subscribe = true)
         {
             if (dependencies is null) return false;

@@ -1469,6 +1469,76 @@ Test("SSD suppression diagnostics report nested scopes and delayed targets", () 
     }
 });
 
+Test("SSD diagnostics trace initial preview, first render and cached snapshot reuse", () =>
+{
+    const string debugVariable = "SHOJI_SSD_SUPPRESSION_DEBUG";
+    const string prefix = "ssd-suppression ";
+    var previousDebug = Environment.GetEnvironmentVariable(debugVariable);
+    var previousOutput = Console.Out;
+    using var output = new StringWriter();
+    var updatedSnapshot = Parse<WaylandWindowSnapshot>(Json(snapshot).Replace("Kitty", "Dock"));
+    string candidateOutput;
+    try {
+        Environment.SetEnvironmentVariable(debugVariable, "1");
+        Console.SetOut(output);
+        using var session = new RuntimeSession(new PlacementConfig(false));
+        session.LifecycleEnable(new("initial"));
+        Check(session.EvaluateCandidatePreview(CandidatePreview()) is { TreeId: 0, ManagedWindow.Rect.X: 10 });
+        candidateOutput = output.ToString();
+        Check(session.EvaluatePreview(Preview()) is { TreeId: 0, ManagedWindow.Rect.X: 10 });
+        var first = session.Evaluate(Evaluate());
+        var cached = session.EvaluateCached(Cached() with { Snapshot = updatedSnapshot, TreeId = first.TreeId });
+        Check(first.TreeId != 0 && cached.ReuseTree && cached.TreeId == first.TreeId);
+        Check(session.EvaluatePreview(Preview()) is { TreeId: 0, ManagedWindow.Rect.X: 10 });
+    } finally {
+        Console.SetOut(previousOutput);
+        Environment.SetEnvironmentVariable(debugVariable, previousDebug);
+    }
+
+    string[] expected = [
+        "runtime-preconfigure-new-cache",
+        "runtime-emit-open",
+        "runtime-emit-initial-configure",
+        "runtime-preconfigure-reevaluate",
+        "runtime-preconfigure-result",
+        "runtime-evaluate-preconfigured-to-render",
+        "runtime-emit-first-commit",
+        "runtime-evaluate-existing-dirty",
+        "runtime-evaluate-cached-update-snapshot",
+        "runtime-evaluate-existing-clean",
+    ];
+    Check(!expected.Any(name => candidateOutput.Contains($"{prefix}{name} ", StringComparison.Ordinal)), candidateOutput);
+    var events = output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        .Where(line => line.StartsWith(prefix, StringComparison.Ordinal))
+        .Select(line => line[prefix.Length..].Split(' ', 2))
+        .Where(parts => expected.Contains(parts[0], StringComparer.Ordinal))
+        .Select(parts => (Name: parts[0], Details: Parse<JsonElement>(parts[1])))
+        .ToArray();
+    Check(events.Select(item => item.Name).SequenceEqual(expected), output.ToString());
+    foreach (var index in new[] { 1, 2, 3, 4, 6, 7, 8, 9 })
+        Check(events[index].Details.GetProperty("windowId").GetString() == snapshot.Id);
+
+    var initial = events[0].Details.GetProperty("snapshot");
+    Check(initial.GetProperty("windowId").GetString() == snapshot.Id && initial.GetProperty("title").GetString() == snapshot.Title);
+    Check(events[1].Details.GetProperty("phase").GetString() == "preconfigure-new-cache");
+    Check(events[2].Details.GetProperty("phase").GetString() == "preconfigure-new-cache");
+    Check(events[3].Details.GetProperty("phase").GetString() == "new-cache");
+    Check(events[3].Details.GetProperty("dirtyNodeIds").GetArrayLength() == 0);
+    Check(events[4].Details.GetProperty("managedWindow").GetProperty("rect").GetProperty("x").GetDouble() == 10);
+
+    var firstRender = events[5].Details;
+    Check(firstRender.GetProperty("nowMs").GetUInt64() == context.NowMs);
+    Check(firstRender.GetProperty("snapshot").GetProperty("windowId").GetString() == snapshot.Id);
+    Check(events[6].Details.GetProperty("phase").GetString() == "evaluate-existing");
+    Check(events[6].Details.GetProperty("wasPreconfigured").GetBoolean());
+    Check(events[7].Details.GetProperty("wasPreconfigured").GetBoolean());
+    Check(events[7].Details.GetProperty("dirtyNodeIds").GetArrayLength() == 0);
+
+    Check(events[8].Details.GetProperty("snapshot").GetProperty("title").GetString() == updatedSnapshot.Title);
+    Check(!events[9].Details.GetProperty("wasPreconfigured").GetBoolean());
+    Check(!events[9].Details.GetProperty("updated").GetBoolean());
+});
+
 Test("scoped SSD suppression releases after synchronous and asynchronous callbacks", () =>
 {
     var updates = new RuntimeUpdates();
