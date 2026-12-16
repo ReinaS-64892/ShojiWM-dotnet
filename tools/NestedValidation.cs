@@ -26,7 +26,18 @@ internal static class NestedValidation
 
     private static void Exercise(string root, string dir)
     {
-        File.WriteAllText(Path.Combine(dir, "marker.frag"), """
+        // Keep the asset root distinct from both cwd and the staged DLL.
+        var config = Directory.CreateDirectory(Path.Combine(dir, "config")).FullName;
+        var assembly = Dll("ShojiWM.NestedTests");
+        foreach (var path in Directory.GetFiles(Path.GetDirectoryName(assembly)!))
+            File.Copy(path, Path.Combine(config, Path.GetFileName(path)));
+        foreach (var (name, color) in new[] { ("off", "#6bcdef"), ("on", "#ed8721") })
+            File.WriteAllText(Path.Combine(config, name + ".svg"), $"""
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24">
+                    <rect width="24" height="24" fill="{color}"/>
+                </svg>
+                """);
+        File.WriteAllText(Path.Combine(config, "marker.frag"), """
             uniform vec3 marker_rgb;
             vec4 shader_main(EffectContext effect) {
                 return vec4(marker_rgb, 1.0);
@@ -77,7 +88,7 @@ internal static class NestedValidation
             if (!uint.TryParse(number, out var display)) throw new Exception("Xvfb did not allocate a display");
             env["DISPLAY"] = $":{display}";
             wm = Start(Path.Combine(root, "target/debug/ShojiWM-dotnet"), "--log-off",
-                "--decoration-runtime", Dll("ShojiWM.Runtime"), "--config", Dll("ShojiWM.NestedTests"));
+                "--decoration-runtime", Dll("ShojiWM.Runtime"), "--config", Path.Combine(config, Path.GetFileName(assembly)));
 
             void Until(string stage, Func<bool> ready)
             {
@@ -103,6 +114,8 @@ internal static class NestedValidation
             using var frame = new Frame(Path.Combine(dir, "Xvfb_screen0"));
             int start = -1;
             Until("initial C# decoration", () => (start = frame.Marker(0x1375cd)) >= 0);
+            int assetsRow = frame.Row + 28 + 6;
+            Until("relative SVG and initial label", () => frame.Assets(start, assetsRow, false));
             // Separate focus from key injection: key releases after quit
             // must not be addressed to an already destroyed X11 window.
             Input("search", "--onlyvisible", "--name", "^Smithay$", "windowfocus", "--sync");
@@ -111,14 +124,18 @@ internal static class NestedValidation
             Until("shader input paints the marker strip", () => frame.Marker(0x00ff00) == start);
             Key("Super_L+F6");
             Until("uniform updates while decoration is held", () =>
-                frame.Marker(0xff00ff) == start && frame.Marker(0xde3174) == start);
+                frame.Marker(0xff00ff) == start && frame.Marker(0xde3174) == start && frame.Assets(start, assetsRow, false));
             Slide(socket);
             Until("intermediate animation frame", () => frame.Marker(0xde3174) - start is > 1 and < 63);
             Until("final transform with held decoration", () => frame.Marker(0xde3174) == start + 64);
             Key("Super_L+F7");
             Until("release applies delayed decoration", () => frame.Marker(0xf26734) == start + 64);
+            Until("signal updates SVG and label after release", () => frame.Assets(start + 64, assetsRow, true));
+            Key("Super_L+F5");
+            Until("removing the label clears previous glyphs", () => frame.Assets(start + 64, assetsRow, true, hidden: true));
             Key("Super_L+Shift_L+r");
             Until("reload repaints the same client", () => frame.Marker(0x27b653) == start);
+            Until("reload restores SVG and initial label", () => frame.Assets(start, assetsRow, false));
             Until("reload restores initial shader uniform", () =>
                 frame.Marker(0x00ff00) == start && frame.Marker(0xff00ff) < 0);
             Slide(socket);
@@ -189,10 +206,31 @@ internal static class NestedValidation
 
         internal int Row { get; private set; }
 
-        internal int Marker(int color)
+        private void Read()
         {
             file.Position = offset;
             file.ReadExactly(pixels);
+        }
+
+        internal bool Assets(int x, int y, bool highlighted, bool hidden = false)
+        {
+            Read();
+            int Pixel(int dx, int dy) =>
+                BinaryPrimitives.ReadInt32LittleEndian(pixels.AsSpan((y + dy) * 6400 + (x + dx) * 4)) & 0xffffff;
+            if (Pixel(12, 12) != (highlighted ? 0xed8721 : 0x6bcdef)) return false;
+            // Distinguish one M from four without matching an exact font bitmap.
+            int rightmost = -1;
+            for (int row = 0; row < 24; row++)
+                for (int column = 24; column < 140; column++)
+                    if ((Pixel(column, row) & 0xc0c0c0) == 0xc0c0c0)
+                        rightmost = Math.Max(rightmost, column);
+            if (hidden) return rightmost == -1;
+            return highlighted ? rightmost >= 54 : rightmost is >= 24 and < 54;
+        }
+
+        internal int Marker(int color)
+        {
+            Read();
             // Require a solid run to exclude incidental colors in client content.
             int run = 0;
             for (int i = 0; i < pixels.Length; i += 4) {

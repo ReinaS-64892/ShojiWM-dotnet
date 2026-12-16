@@ -10,6 +10,7 @@ public sealed class NestedConfig : IWindowConfig
     private readonly WindowStateKey<string> markerColor = new("marker", "#1375cd");
     private bool reloaded;
     private ISignal<bool> highlight = null!;
+    private ISignal<bool> showLabel = null!;
     private IDisposable? hold;
     private WaylandWindow? client;
     private IWindowStack stack = null!;
@@ -18,6 +19,8 @@ public sealed class NestedConfig : IWindowConfig
     {
         stack = config.CreateWindowStack();
         highlight = config.Signals.Create(false);
+        showLabel = config.Signals.Create(true);
+        config.Key.Bind("hide-label", "Super+F5", () => showLabel.Value = false);
         config.Key.Bind("hold-highlight", "Super+F6", () => {
             hold ??= config.Runtime.SuppressSsdRebuild(new() {
                 WindowIds = [client!.Id], OnViolation = SsdRebuildPolicy.FallbackLast,
@@ -72,11 +75,26 @@ public sealed class NestedConfig : IWindowConfig
                             Style = new() { Height = 6 },
                             Shader = new() {
                                 Input = EffectInput.FromShader(new() {
-                                    Path = Path.GetFullPath("marker.frag"),
+                                    Path = "marker.frag",
                                     Uniforms = [ShaderUniform.Vector("marker_rgb", 3,
                                         highlight.Map(on => on ? new float[] { 1, 0, 1 } : new float[] { 0, 1, 0 }))],
                                 }),
                             },
+                        },
+                        new Box {
+                            Style = new() { Height = 24, Background = "#000000" },
+                            Children = [
+                                new Image(highlight.Map(on => on ? "on.svg" : "off.svg")) {
+                                    Style = new() { Width = 24, Height = 24 },
+                                },
+                                new Box {
+                                    ReactiveChildren = new(() => showLabel.Value ? [
+                                        new Label(highlight.Map(on => on ? "MMMM" : "M")) {
+                                            Style = new() { FontSize = 18, Color = "#ffffff" },
+                                        },
+                                    ] : []),
+                                },
+                            ],
                         },
                         new ClientWindow(),
                     ],

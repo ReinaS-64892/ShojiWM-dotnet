@@ -201,7 +201,7 @@ native response allocation が一回であることは回帰テストでも検�
 ## 仮想画面での統合検証
 
 Linux で `Xvfb`、`xdotool`、`weston-simple-shm` を PATH に用意し、Mesa のソフトウェア描画と
-通常のビルド環境が使える状態で実行します。Cargo は `--locked --offline` を使います。
+英字フォント、通常のビルド環境が使える状態で実行します。Cargo は `--locked --offline` を使います。
 
 ```sh
 dotnet run --project tools/ShojiWM.Tools.csproj -- validate-nested
@@ -214,6 +214,8 @@ reload 後の同じ Wayland クライアントの再描画、IPC の再接続、
 ホバー・押下・クリック結果を画面のピクセルで検証します。
 装飾の再構築を保留し、同じシグナルを参照するシェーダーの帯だけが緑からマゼンタに変わること、
 移動後の解除でボタンの色も変わり、reload で帯が緑に戻ることを確認します。
+設定 DLL と作業ディレクトリを分け、相対パスで読み込んだ SVG とシェーダーの描画、
+シグナルによる SVG とラベルの切り替え、ラベル削除、reload 後の初期表示も検証します。
 さらに2つ目のクライアントを重ね、前面・背面への移動で表示される色が変わることを確認します。
 最後に終了キーを送り、プロセス終了と IPC ソケットの削除を確認します。
 物理入力デバイス、DRM/KMS、実機 GPU の確認は別途必要です。
@@ -236,7 +238,7 @@ reload 後の同じ Wayland クライアントの再描画、IPC の再接続、
 | input | 対応（共通・機器別設定、追加・変更・削除通知、配列変更） | 実機での入力確認 |
 | output | 対応（拡張・ミラー・無効化、設定と変更通知） | 実機でのモード変更確認 |
 | cursor / pointer | 一部（テーマ、サイズ、再読込、修飾キー、移動・スワイプの同期・非同期購読、解除、変更ノード・次回実行時刻の通知） | 上流でのノード通知の利用、実機検証 |
-| window.composition | 一部（ManagedWindow、ShaderEffect、WindowBorder、Box、Label、Button、AppIcon、Image、ClientWindow、FontWeight、Fragment、キー付き子要素、ReactiveChildren、関数コンポーネントとフック、文字列・画像・スタイル・配置のシグナル） | 仮想画面でボタンと背景色を確認済み、画像・テキストの描画確認 |
+| window.composition | 一部（ManagedWindow、ShaderEffect、WindowBorder、Box、Label、Button、AppIcon、Image、ClientWindow、FontWeight、Fragment、キー付き子要素、ReactiveChildren、関数コンポーネントとフック、文字列・画像・スタイル・配置のシグナル） | 仮想画面でボタン・背景色・SVG・文字の描画を確認済み、空文字への変更時に残像が出る上流の制約あり |
 | window.decoration / event | 一部（装飾方針、評価、プレビュー、クリック、ホバー、押下状態、open、initial configure、first commit、focus、start close、close） | 仮想画面で移動後のボタン操作を確認済み、装飾方針の切り替え確認 |
 | window の操作と要求 | 一部（移動・リサイズ通知、最大化・最小化・全画面・activate 要求への応答、close、focus などの発行、スナップショットのシグナル、変形と透明度のシグナル追跡） | 仮想画面で平行移動と重なり順を確認済み、拡縮・透明度の描画確認 |
 | signals / scheduler / runtime | 一部（ウィンドウ単位の依存追跡・状態、派生値のキャッシュ、Map、読み取り専用シグナルの購読、同期 effect、装飾の再構築抑制、ルート・子要素の依存追跡、変更ノード・配置の通知、C ABI の部分木転送、SchedulerTick、次回実行時刻） | 仮想画面でシグナルによる色変更を確認済み、部分更新の描画負荷測定 |
@@ -682,6 +684,12 @@ new Label(title) {
 `Style.Signals` は `WireStyle` の全項目から自動生成され、同じ項目の固定値より優先されます。
 文字列・画像パスはコンストラクターと `Text`・`Src` に同時指定できません。
 `WindowRenderInputs` を使ってルートを再利用している間も値の変更を追跡します。
+
+上流の描画処理には、reload で `Label` の文字列を空にしたとき、以前の文字が画面に残る場合があります。
+[空文字の描画](ShojiWM/src/shojiwm_lib/src/backend/text.rs) はバッファを返さず、
+[直前のバッファを再利用する処理](ShojiWM/src/shojiwm_lib/src/ssd/integration.rs) が働きます。
+公開 API にはこのバッファだけを破棄する操作がありません。文字を消す場合は
+`ReactiveChildren` で `Label` 自体を子要素から外すと、仮想画面でも消えることを確認しています。
 
 ### 装飾の再構築を一時的に抑える
 
