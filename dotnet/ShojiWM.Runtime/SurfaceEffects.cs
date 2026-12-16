@@ -22,9 +22,7 @@ public sealed partial class RuntimeSession
         registrations.Updates.SyncLayers(request.Snapshots);
         foreach (var layer in request.Snapshots) {
             if (layer.OutputName != request.OutputName) continue;
-            registrations.Updates.BeginRender();
-            assignments.Add(new() { Id = layer.Id, Effects = current.EvaluateLayerEffects(layer) });
-            registrations.Updates.EndLayerRender(layer.Id);
+            assignments.Add(registrations.Updates.LayerAssignment(layer, current));
         }
         return new(assignments, changes.Complete());
     }

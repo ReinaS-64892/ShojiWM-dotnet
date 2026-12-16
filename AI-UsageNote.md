@@ -237,7 +237,7 @@ reload 後の同じ Wayland クライアントの再描画、IPC の再接続、
 | window.composition | 一部（ManagedWindow、ShaderEffect、WindowBorder、Box、Label、Button、AppIcon、Image、ClientWindow、FontWeight、Fragment、キー付き子要素、ReactiveChildren、関数コンポーネントとフック、文字列・画像・スタイル・配置のシグナル） | 仮想画面でボタンと背景色を確認済み、画像・テキストの描画確認 |
 | window.decoration / event | 一部（装飾方針、評価、プレビュー、クリック、ホバー、押下状態、open、initial configure、first commit、focus、start close、close） | 仮想画面で移動後のボタン操作を確認済み、装飾方針の切り替え確認 |
 | window の操作と要求 | 一部（移動・リサイズ通知、最大化・最小化・全画面・activate 要求への応答、close、focus などの発行、スナップショットのシグナル、変形と透明度のシグナル追跡） | 仮想画面で平行移動と重なり順を確認済み、拡縮・透明度の描画確認 |
-| signals / scheduler / runtime | 一部（ウィンドウ単位の依存追跡・状態、派生値のキャッシュ、Map、読み取り専用シグナルの購読、同期 effect、ルート・子要素の依存追跡、変更ノード・配置の通知、C ABI の部分木転送、SchedulerTick、次回実行時刻） | 仮想画面でシグナルによる色変更を確認済み、部分更新の描画負荷測定 |
+| signals / scheduler / runtime | 一部（ウィンドウ単位の依存追跡・状態、派生値のキャッシュ、Map、読み取り専用シグナルの購読、同期 effect、装飾の再構築抑制、ルート・子要素の依存追跡、変更ノード・配置の通知、C ABI の部分木転送、SchedulerTick、次回実行時刻） | 仮想画面でシグナルによる色変更を確認済み、部分更新の描画負荷測定 |
 | animation / effect | 一部（数値シグナルの補間と繰り返し、配置・変形、矩形・オフセット・透明度のアニメーション予約と取消、装飾シェーダー、背景・ウィンドウ効果） | 仮想画面で移動の補間を確認済み、シェーダーの描画確認 |
 | layer / popup | 一部（出力別の効果、ポップアップの不透明領域方針、レイヤー通知、位置・属性のシグナル、作業領域、レイヤー効果のシグナル依存と数値アニメーション） | 実画面での確認 |
 | debug | 対応（FPS 表示・プロファイルの変更、reload 時の解除） | 実画面での表示確認 |
@@ -680,6 +680,40 @@ new Label(title) {
 `Style.Signals` は `WireStyle` の全項目から自動生成され、同じ項目の固定値より優先されます。
 文字列・画像パスはコンストラクターと `Text`・`Src` に同時指定できません。
 `WindowRenderInputs` を使ってルートを再利用している間も値の変更を追跡します。
+
+### 装飾の再構築を一時的に抑える
+
+上流の `suppressSSDRebuild` に対応する `config.Runtime.SuppressSsdRebuild` は
+`IDisposable` を返します。単一のコールバック内では `using` を使います。
+アニメーションなど複数回の呼び出しにまたがる場合はハンドルを保持し、終了時にランタイムの
+コールバック内で `Dispose()` します。`dotnet/ShojiWM.NestedTests/NestedConfig.cs` に例があります。
+
+```csharp
+using var hold = config.Runtime.SuppressSsdRebuild(new() {
+    WindowIds = [window.Id],
+    LayerIds = [],
+    OnViolation = SsdRebuildPolicy.FallbackLast,
+});
+```
+
+`WindowIds` と `LayerIds` はそれぞれ省略すると全件、空配列で対象なしです。
+入れ子では最後に開始した有効なハンドルの設定を使います。`AllowManagedWindowOnly` の既定値は
+`true` です。`false` なら違反の判定を行いません。配置と装飾が同じシグナルを読む場合も、
+装飾を保留しながら `ManagedWindow.Signals` の配置や変形、ウィンドウ効果を更新できます。
+保留中の全体評価には直前のツリーを返します。プレビューは独立して評価します。
+
+| OnViolation | 装飾やレイヤーの変更時 |
+|---|---|
+| `Fallback`（既定） | 警告して通常どおり更新 |
+| `FallbackLast` | 警告して保留し、解除時に対象ごとに一度だけ全体更新を要求 |
+| `Warn` | 警告して抑制し、解除時の更新要求は省略 |
+| `Throw` | 警告して例外を送出 |
+| `SuppressUnsafe` | 警告も解除時の更新要求も省略 |
+
+警告は同じハンドル・対象・変更種別につき一度です。描画の依存先が分からないシグナルは
+対象 ID を指定した場合に抑制せず、上流のランタイム全体の更新要求を C# 側で把握している
+全ウィンドウとレイヤーの更新要求に展開します。ハンドルの操作と保留中の更新は
+コールバックや結果のエンコードに失敗した場合に元に戻ります。
 
 ### 子要素の再構築を省く
 

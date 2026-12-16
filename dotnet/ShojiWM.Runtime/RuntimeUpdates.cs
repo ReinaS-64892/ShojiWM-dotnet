@@ -203,7 +203,7 @@ internal sealed partial class RuntimeUpdates : IRuntimeEnvironment, ICursor, IPo
                 (owner.pending ??= new()).KeyBindings = owner.KeySnapshot();
             if (owner.invalidated is { Count: > 0 } targets) {
                 var pending = owner.pending ??= new();
-                foreach (var (target, paths) in targets.OrderBy(t => t.Key.Id, StringComparer.Ordinal)) {
+                foreach (var (target, (paths, _)) in targets.OrderBy(t => t.Key.Id, StringComparer.Ordinal)) {
                     (target.IsLayer ? pending.DirtyLayerIds : pending.DirtyWindowIds).Add(target.Id);
                     if (paths is not null)
                         pending.WindowScopes.Add(new() { WindowId = target.Id, NodeIds = paths.Order(StringComparer.Ordinal).ToList() });

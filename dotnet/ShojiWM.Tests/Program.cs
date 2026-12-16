@@ -700,6 +700,156 @@ Test("reactive key bindings publish sorted snapshots and roll back discarded edi
     }
 });
 
+Test("SSD suppression holds decoration while refreshing placement and restores a failed release", () =>
+{
+    foreach (var cached in new[] { false, true }) {
+        var config = new SuppressionConfig(cached);
+        using var session = new RuntimeSession(config);
+        session.LifecycleEnable(new("initial"));
+        var first = session.Evaluate(Evaluate());
+        var next = Cached() with { TreeId = first.TreeId };
+        Check(first.Node.Props.Text == "0" && first.ManagedWindow!.ZIndex == 0);
+        session.InvokeKeyBinding(new("hold"));
+        for (var i = 1; i <= 2; i++) {
+            Check(session.InvokeKeyBinding(new("write")).Updates is {
+                DirtyWindowIds: ["1"], WindowScopes: [{ WindowId: "1", NodeIds: [] }]
+            });
+            // A full transport request can precede the incremental animation frames.
+            var placement = i == 1 ? session.Evaluate(Evaluate()) : session.EvaluateCached(next);
+            Check(placement.TreeId == first.TreeId && (i == 1 || placement.ReuseTree));
+            Check(placement.Node.Props.Text == "0" && placement.ManagedWindow!.ZIndex == i);
+            Check(config.Roots == 1 && config.Effects == i + 1);
+        }
+        Check(Failure(() => session.Publish<InvokeKeyBindingRequest, int>(null, new("release"), (s, r) => {
+            s.InvokeKeyBinding(r);
+            throw new InvalidOperationException("rejected");
+        })) == "rejected");
+        Check(session.EvaluateCached(next).ReuseTree);
+        Check(session.InvokeKeyBinding(new("release")).Updates is { DirtyWindowIds: ["1"], WindowScopes: [] });
+        Check(session.InvokeKeyBinding(new("release")).Updates is null);
+        var refreshed = session.EvaluateCached(next);
+        Check(!refreshed.ReuseTree && refreshed.Node.Props.Text == "2" && refreshed.ManagedWindow!.ZIndex == 2);
+        Check(config.Roots == (cached ? 1 : 2));
+    }
+});
+
+Test("SSD suppression keeps placement-only writes off the uncached render path without scheduling a flush", () =>
+{
+    var config = new SuppressionConfig(false, placementOnly: true);
+    using var session = new RuntimeSession(config);
+    session.LifecycleEnable(new("initial"));
+    var first = session.Evaluate(Evaluate());
+    session.InvokeKeyBinding(new("hold"));
+    Check(session.InvokeKeyBinding(new("write")).Updates is { WindowScopes: [{ NodeIds: [] }] });
+    var moved = session.EvaluateCached(Cached() with { TreeId = first.TreeId });
+    Check(moved.ReuseTree && moved.ManagedWindow!.ZIndex == 1 && config.Roots == 1);
+    Check(session.InvokeKeyBinding(new("release")).Updates is null);
+    session.Evaluate(Evaluate());
+    Check(config.Roots == 2);
+});
+
+Test("SSD suppression retains only the affected layer on an output", () =>
+{
+    var config = new SuppressionConfig(true);
+    using var session = new RuntimeSession(config);
+    session.LifecycleEnable(new("initial"));
+    var panel = new WaylandLayerSnapshot {
+        Id = "panel", OutputName = "screen", Layer = LayerKindSnapshot.Top,
+        Position = new() { X = 1, Y = 2, Width = 100, Height = 30 },
+        Anchor = new() { Top = true, Left = true, Right = true, Bottom = false },
+        ExclusiveZone = new() { Mode = LayerZoneMode.Exclusive, Size = 30 },
+        Margin = new() { Left = 0, Top = 0, Right = 0, Bottom = 0 },
+        DesiredSize = new() { Width = 0, Height = 30 }, KeyboardInteractivity = default,
+    };
+    var request = new LayerEffectsRequest("screen", [panel, panel with { Id = "other" }]);
+    var first = session.LayerEffects(request).Assignments;
+    session.InvokeKeyBinding(new("hold"));
+    Check(session.InvokeKeyBinding(new("write")).Updates is { DirtyLayerIds: ["other"] });
+    var held = session.LayerEffects(request).Assignments;
+    float? Amount(WireSurfaceEffect item) => item.Effects!.Behind!.Effect.Pipeline.Single().Amount;
+    Check(Amount(first[0]) == 0 && Amount(held[0]) == 0 && Amount(held[1]) == 1);
+    Check(session.InvokeKeyBinding(new("release")).Updates is { DirtyLayerIds: ["panel"] });
+    Check(Amount(session.LayerEffects(request).Assignments[0]) == 1);
+    session.InvokeKeyBinding(new("hold"));
+    session.InvokeKeyBinding(new("write"));
+    session.LayerEffects(new("screen", []));
+    Check(session.InvokeKeyBinding(new("release")).Updates is null);
+    Check(Amount(session.LayerEffects(request).Assignments[0]) == 2);
+});
+
+Test("SSD policies distinguish structural, node, effect and unscoped writes", () =>
+{
+    var updates = new RuntimeUpdates();
+    ISignal<int> shared, effect, unscoped;
+    using (var call = updates.Begin()) {
+        shared = updates.Create(0);
+        effect = updates.Create(0);
+        unscoped = updates.Create(0);
+        updates.BeginRender();
+        _ = shared.Value;
+        var effects = new RuntimeUpdates.ReadSet();
+        updates.Capture(effects, () => effect.Value);
+        updates.EndRender("a", new(), null, effects);
+        updates.BeginRender();
+        var nodes = new RuntimeUpdates.ReadSet();
+        nodes.Visit("root.Label");
+        updates.Capture(nodes, () => shared.Value);
+        updates.EndRender("b", nodes, null);
+        updates.BeginRender();
+        _ = shared.Value;
+        updates.EndLayerRender("a");
+        call.Complete();
+    }
+    WireUpdates? Change(SsdRebuildOptions options, Action update)
+    {
+        using var call = updates.Begin();
+        using (updates.SuppressSsdRebuild(options)) update();
+        return call.Complete();
+    }
+    Check(Change(new(), () => shared.Value++) is {
+        DirtyWindowIds: ["a", "b"], DirtyLayerIds: ["a"], WindowScopes: [{ NodeIds: ["root.Label"] }]
+    });
+    Check(Change(new() { OnViolation = SsdRebuildPolicy.Warn }, () => shared.Value++) is null);
+    Check(Change(new() { OnViolation = SsdRebuildPolicy.SuppressUnsafe, WindowIds = ["a"], LayerIds = [] },
+        () => shared.Value++) is { DirtyWindowIds: ["b"], DirtyLayerIds: ["a"] });
+    var strict = new SsdRebuildOptions { OnViolation = SsdRebuildPolicy.Throw };
+    var value = shared.Peek();
+    Check(Failure(() => Change(strict, () => shared.Value++)).Contains("SSD rebuild"));
+    Check(shared.Peek() == value);
+    Check(Change(strict, () => effect.Value++) is { DirtyWindowIds: ["a"] });
+    Check(Change(strict with { AllowManagedWindowOnly = false }, () => shared.Value++) is { DirtyWindowIds: ["a", "b"] });
+    Check(Failure(() => Change(strict, () => unscoped.Value++)).Contains("unknown-signal"));
+    Check(Change(strict with { WindowIds = ["a"] }, () => unscoped.Value++) is {
+        DirtyWindowIds: ["a", "b"], DirtyLayerIds: ["a"]
+    });
+    Check(Change(new() { OnViolation = SsdRebuildPolicy.FallbackLast }, () => unscoped.Value++) is {
+        DirtyWindowIds: ["a", "b"], DirtyLayerIds: ["a"]
+    });
+});
+
+Test("SSD suppression respects stack order, copied filters and target destruction", () =>
+{
+    var updates = new RuntimeUpdates();
+    using var call = updates.Begin();
+    var source = updates.Create(0);
+    foreach (var id in new[] { "one", "two" }) {
+        updates.BeginRender();
+        _ = source.Value;
+        updates.EndRender(id);
+    }
+    var ids = new[] { "one" };
+    var outer = updates.SuppressSsdRebuild(new() { OnViolation = SsdRebuildPolicy.Throw });
+    var inner = updates.SuppressSsdRebuild(new() { OnViolation = SsdRebuildPolicy.FallbackLast, WindowIds = ids });
+    ids[0] = "two";
+    source.Value++;
+    outer.Dispose();
+    source.Value++;
+    updates.ForgetWindow("one");
+    inner.Dispose();
+    Check(call.Complete() is { DirtyWindowIds: ["two"] });
+    Check(updates.Committed.Signals.Suppressions.IsEmpty && updates.Committed.Signals.Held.IsEmpty);
+});
+
 Test("window dependencies retain overlapping decoration, placement and effect reads", () =>
 {
     var updates = new RuntimeUpdates();
@@ -1865,6 +2015,39 @@ sealed class LifecycleConfig : IWindowConfig
         Disables++;
     }
     public CompositionNode RenderWindow(WaylandWindow window, RenderContext context) => new ClientWindow();
+}
+
+sealed class SuppressionConfig(bool cache, bool placementOnly = false) : IWindowConfig
+{
+    private ISignal<int> value = null!;
+    private IDisposable? handle;
+    public int Roots, Effects;
+    public void Configure(IConfigBuilder config)
+    {
+        value = config.Signals.Create(0);
+        config.Key.Bind("hold", "Super+F7", () => handle = config.Runtime.SuppressSsdRebuild(
+            new() { OnViolation = SsdRebuildPolicy.FallbackLast, LayerIds = ["panel"] }));
+        config.Key.Bind("write", "Super+F8", () => value.Value++);
+        config.Key.Bind("release", "Super+F9", () => handle!.Dispose());
+    }
+
+    public WindowEffects? EvaluateLayerEffects(WaylandLayerSnapshot layer) => new() {
+        Behind = new() { Effect = new() { Pipeline = [EffectStage.Noise(value.Value)] } },
+    };
+    public object? WindowRenderInputs(WaylandWindow window, RenderContext context) => cache ? true : null;
+    public CompositionNode RenderWindow(WaylandWindow window, RenderContext context)
+    {
+        Roots++;
+        return new ManagedWindow {
+            Signals = new() { ZIndex = value },
+            Children = [placementOnly ? new ClientWindow() : new Label(value.Map(x => x.ToString()))],
+        };
+    }
+    public WindowEffects? EvaluateWindowEffects(WaylandWindow window)
+    {
+        Effects++;
+        return null;
+    }
 }
 
 sealed class PlacementConfig : IWindowConfig

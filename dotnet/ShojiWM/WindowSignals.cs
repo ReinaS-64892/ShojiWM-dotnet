@@ -35,6 +35,7 @@ public sealed class WindowSignals
     // Store the last placement in the transactional graph. Reading it must not
     // create a dependency on the output of this same composition.
     private readonly ISignal<WindowPositionSnapshot?>? placement;
+    internal bool IsPlacementSource(object source) => ReferenceEquals(source, placement);
     internal WindowPositionSnapshot EffectiveRect => placement?.Peek() ?? Rect.Peek();
 
     internal void UpdatePlacement(ManagedWindowRectSnapshot? rect)

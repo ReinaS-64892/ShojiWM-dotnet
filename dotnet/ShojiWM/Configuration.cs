@@ -6,6 +6,7 @@ public interface IConfigBuilder
     IWindowStack CreateWindowStack(int baseZIndex = 0, int step = 1);
     IIpcServer CreateIpcServer(string? socketPath = null);
     IDebugController Debug { get; }
+    IRuntimeController Runtime { get; }
     ISignals Signals { get; }
     IScheduler Scheduler { get; }
     IKeyBindings Key { get; }

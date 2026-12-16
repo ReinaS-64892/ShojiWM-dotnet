@@ -19,6 +19,7 @@ internal sealed class ConfigurationBuilder : IConfigBuilder
         return server;
     }
     public IDebugController Debug => Updates;
+    public IRuntimeController Runtime => Updates;
     public ISignals Signals => Updates;
     public IScheduler Scheduler => Updates;
     public IKeyBindings Key => Updates;

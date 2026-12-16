@@ -12,7 +12,7 @@ public sealed partial class RuntimeSession : IDisposable
         RuntimeUpdates.Tracked<WireDecorationNode> Tree, RuntimeUpdates.ReadSet Nodes);
     private sealed record WindowEntry(WaylandWindowSnapshot Snapshot, Dictionary<string, (string Id, Action Callback)> Handlers,
         bool InitialConfigured = false, bool Committed = false, bool Closing = false, ulong DurationMs = 0, RuntimeUpdates.Regions? Regions = null,
-        RenderCache? Cache = null, ulong TreeId = 0, WireDecorationNode? Tree = null);
+        RenderCache? Cache = null, ulong TreeId = 0, WireDecorationNode? Tree = null, ManagedWindow? Placement = null);
     private readonly Dictionary<string, WindowEntry> windows = [];
     private readonly List<RuntimeWindowAction> actions = [];
     private ulong nextHandlerId;
@@ -280,19 +280,20 @@ public sealed partial class RuntimeSession : IDisposable
         } : ObserveWindow(snapshot, commit: true);
         if (!preview) updates.BeginRender();
         windows.TryGetValue(snapshot.Id, out var previous);
-        var inputs = preview ? null : current.WindowRenderInputs(window, context);
-        var prior = reuse ? previous?.Cache : null;
+        var held = !preview && previous?.Tree is not null && updates.HoldingTree(snapshot.Id);
+        var inputs = preview || held ? null : current.WindowRenderInputs(window, context);
+        var prior = reuse || held ? previous?.Cache : null;
         var reuseRoot = inputs is not null && prior is not null &&
             Equals(inputs, prior.Inputs) && prior.Root.TryReuse(updates);
         CompositionNode RenderRoot() => current.RenderWindow(window, context)
             ?? throw new InvalidOperationException("config returned no composition");
         var tracked = inputs is null ? null : reuseRoot ? prior!.Root : updates.Track(RenderRoot);
-        var composition = tracked?.Value ?? RenderRoot();
+        var composition = held ? previous!.Placement : tracked?.Value ?? RenderRoot();
         var handlers = new Dictionary<string, (string Id, Action Callback)>();
         RuntimeUpdates.Regions? regions = null;
         var nodes = new RuntimeUpdates.ReadSet();
         RuntimeUpdates.ComponentPass? components = null;
-        WireDecorationNode BuildTree() => composition.ToWire((key, callback) => {
+        WireDecorationNode BuildTree() => composition!.ToWire((key, callback) => {
             var id = previous is not null && previous.Handlers.TryGetValue(key, out var existing)
                 ? existing.Id : $"handler-{generationId}-{checked(++nextHandlerId)}";
             handlers.Add(key, (id, callback));
@@ -303,15 +304,15 @@ public sealed partial class RuntimeSession : IDisposable
             (path, component) => (components ??= new(updates, snapshot.Id, preview)).Expand(path, component));
 
         RenderCache? cache = null;
-        if (reuseRoot && prior!.Tree.TryReuse(updates, subscribe: false)) {
-            nodes = prior.Nodes;
+        if (held || (reuseRoot && prior!.Tree.TryReuse(updates, subscribe: false))) {
+            nodes = held ? updates.RestoreTreeReads(snapshot.Id) : prior!.Nodes;
             cache = prior;
             handlers = previous!.Handlers;
             regions = previous.Regions;
         } else if (tracked is not null) {
             cache = new(inputs!, tracked, updates.Track(BuildTree, subscribe: false, capture: nodes), nodes);
         }
-        var tree = cache?.Tree.Value ?? (preview ? BuildTree() : updates.Capture(nodes, BuildTree));
+        var tree = held ? previous!.Tree! : cache?.Tree.Value ?? (preview ? BuildTree() : updates.Capture(nodes, BuildTree));
         // Track placement independently of the cached composition and wire tree.
         WireManagedWindow? ResolvePlacement()
         {
@@ -326,13 +327,17 @@ public sealed partial class RuntimeSession : IDisposable
         var effects = preview ? current.EvaluateWindowEffects(window)
             : updates.Capture(effectReads, () => current.EvaluateWindowEffects(window));
         // Transport IDs also cover configurations that rebuild their root
-        // every time. Only a reused render cache preserves the same ID.
-        var treeId = preview ? 0 : cache is not null && ReferenceEquals(cache, prior)
+        // every time. Suppression may retain a tree even without an input key.
+        var reusedTree = held || (cache is not null && ReferenceEquals(cache, prior));
+        var treeId = preview ? 0 : reusedTree
             ? previous!.TreeId : checked(++nextTreeId);
         if (!preview) {
             updates.EndRender(snapshot.Id, nodes, placement, effectReads);
-            if (cache is null || !ReferenceEquals(cache, prior)) updates.FinishComponents(snapshot.Id, components);
-            windows[snapshot.Id] = windows[snapshot.Id] with { Handlers = handlers, Regions = regions, Cache = cache, TreeId = treeId, Tree = tree };
+            if (!reusedTree) updates.FinishComponents(snapshot.Id, components);
+            windows[snapshot.Id] = windows[snapshot.Id] with {
+                Handlers = handlers, Regions = regions, Cache = cache, TreeId = treeId, Tree = tree,
+                Placement = composition as ManagedWindow,
+            };
         }
         if (preview) components?.Discard();
         return new(tree, [.. actions]) {

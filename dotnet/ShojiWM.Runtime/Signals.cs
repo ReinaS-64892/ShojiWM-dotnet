@@ -65,7 +65,7 @@ internal sealed partial class RuntimeUpdates : ISignals, IWindowStateStore
                 .Concat((removed.IsLayer ? LayerSources.GetValueOrDefault(removed.Id)?.Sources
                     : Windows.GetValueOrDefault(removed.Id)?.Sources) ?? [])
                 .Concat(tracks.Select(k => Tracks[k].Source)).ToArray();
-            var graph = WithReads(removed, ImmutableHashSet<object>.Empty);
+            var graph = WithReads(removed, ImmutableHashSet<object>.Empty).ForgetSuppressionTarget(removed);
             if (!removed.IsLayer) graph = graph.WithoutComponents(removed.Id);
             if (!removed.IsLayer)
                 foreach (var stack in Stacks.Keys)
@@ -127,19 +127,23 @@ internal sealed partial class RuntimeUpdates : ISignals, IWindowStateStore
     }
 
     private ReadSet? reads;
-    private Dictionary<SignalTarget, HashSet<string>?>? invalidated;
+    private readonly record struct PendingInvalidation(HashSet<string>? Paths, bool Decoration);
+    private Dictionary<SignalTarget, PendingInvalidation>? invalidated;
 
-    private void Invalidate(SignalTarget target, string[]? paths = null)
+    private void Invalidate(SignalTarget target, string[]? paths = null, bool decoration = false)
     {
         invalidated ??= [];
         if (!invalidated.TryGetValue(target, out var previous)) {
-            invalidated[target] = paths is null ? null : [.. paths];
-        } else if (previous is not null) {
-            // Mixed placement and decoration writes require a full refresh.
-            if (paths is null || (paths.Length == 0) != (previous.Count == 0))
-                invalidated[target] = null;
-            else previous.UnionWith(paths);
+            invalidated[target] = new(paths is null ? null : [.. paths], decoration);
+            return;
         }
+        var merged = previous.Paths;
+        if (merged is not null) {
+            // Mixed placement and decoration writes require a full refresh.
+            if (paths is null || (paths.Length == 0) != (merged.Count == 0)) merged = null;
+            else merged.UnionWith(paths);
+        }
+        invalidated[target] = new(merged, previous.Decoration || decoration);
     }
 
     private sealed class Source<T>(RuntimeUpdates owner, T initial, bool component = false,
@@ -157,9 +161,7 @@ internal sealed partial class RuntimeUpdates : ISignals, IWindowStateStore
                 if (EqualityComparer<T>.Default.Equals(Peek(), value)) return;
                 var graph = owner.Graph;
                 owner.Graph = graph with { Values = graph.Values.SetItem(this, new(++owner.nextVersion, value)) };
-                if (graph.Readers.TryGetValue(this, out var targets))
-                    foreach (var target in targets)
-                        owner.Invalidate(target, graph.ScopeFor(target, this).Paths);
+                owner.SignalChanged(this);
                 owner.Notify(this);
                 if (graph.Listeners.TryGetValue(this, out var listener)) listener();
             }
