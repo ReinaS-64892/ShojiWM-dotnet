@@ -255,7 +255,7 @@ reload によるサービスの維持・再起動、セッションと設定世�
 | 起動・終了・reload | 対応（既定設定の探索、enable、disable、失敗時の旧世代維持、開発時監視、世代間の persist / restore） | 仮想画面で reload と終了を確認済み、実機での切り替え確認 |
 | key | 対応（実行中の登録・置換・解除、シグナル連動、press / release、ホイール） | 実機での入力確認 |
 | process / env | 対応（once、service、spawn、実行中の登録・置換、共通・個別の環境変数） | 仮想セッションで再起動方針を確認済み、実デスクトップでの環境変数の公開確認 |
-| workspace | 対応（グループ設定、Activate 通知、再設定、ウィンドウ操作） | 実セッションでの切り替え確認 |
+| workspace | 対応（グループ設定、Activate 通知、再設定、ウィンドウ操作） | 仮想画面で ext-workspace による切り替えと reload 後の重なり順を確認済み。複数出力は未検証 |
 | input | 対応（共通・機器別設定、追加・変更・削除通知、配列変更） | 実機での入力確認 |
 | output | 対応（拡張・ミラー・無効化、設定と変更通知） | 実機でのモード変更確認 |
 | cursor / pointer | 一部（テーマ、サイズ、再読込、修飾キー、移動・スワイプの同期・非同期購読、解除、変更ノード・次回実行時刻の通知） | 上流でのノード通知の利用、実機検証 |
@@ -430,6 +430,16 @@ config.Workspace.Activated += request => {
     config.Workspace.Reconfigure();
 };
 ```
+
+`Reconfigure` はワークスペースの状態をクライアントに通知します。
+表示するウィンドウは設定側で制御します。[検証用の設定](dotnet/ShojiWM.NestedTests/NestedConfig.cs)
+では選択中の ID をシグナルに格納し、`ManagedWindow.Signals.Visible` に
+`activeWorkspace.Map(id => id == "main")` を指定します。
+
+`validate-nested` では [Wayland クライアント](tests/clients/workspace.rs) から
+`ext-workspace-v1` で切り替えを要求し、`done` 通知時に選択中の ID を照合します。
+仮想画面でもウィンドウの非表示と再表示、reload 後に 2 枚のウィンドウをまとめて
+切り替えて戻したときの重なり順を確認します。
 
 ABI v10 の `SWMWorkspaceActivate` はリスナーの有無とウィンドウ操作を返します。
 グループの変更は `RuntimeHost` に送ります。reload 後に登録がなくなると

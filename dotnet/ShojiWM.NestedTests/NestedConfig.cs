@@ -19,6 +19,7 @@ public sealed class NestedConfig : IWindowConfig
     private ISignal<bool> pinned = null!;
     private ISignal<double> scale = null!;
     private ISignal<float> opacity = null!;
+    private IReadOnlySignal<bool> mainVisible = null!;
     private IDisposable? hold;
     private WaylandWindow? client;
     private IWindowStack stack = null!;
@@ -45,6 +46,19 @@ public sealed class NestedConfig : IWindowConfig
     {
         config.ConfigureDecoration(DecorationPolicy);
         RegisterProcesses(config);
+        var activeWorkspace = config.Signals.Create("main");
+        mainVisible = activeWorkspace.Map(id => id == "main");
+        config.Workspace.Configure(() => [
+            new WorkspaceGroup("desk", [], [
+                new Workspace("main", "Main") { Active = activeWorkspace.Peek() == "main" },
+                new Workspace("work", "Work") { Active = activeWorkspace.Peek() == "work" },
+            ]),
+        ]);
+        config.Workspace.Activated += activation => {
+            if (activation.GroupId is not (null or "desk") || activation.WorkspaceId is not ("main" or "work")) return;
+            activeWorkspace.Value = activation.WorkspaceId;
+            config.Workspace.Reconfigure();
+        };
         tint = config.Signals.Create(false);
         config.Key.Bind("tint-layer", "Super+F12", () => tint.Value = !tint.Peek());
         stack = config.CreateWindowStack();
@@ -181,6 +195,7 @@ public sealed class NestedConfig : IWindowConfig
             },
             Signals = new() {
                 ZIndex = stack.ZIndex(window), Opacity = primary ? opacity : null,
+                Visible = mainVisible,
                 RectX = moved.Map(on => on ? 112d : 80),
                 RectY = moved.Map(on => on ? 128d : 80),
                 RectWidth = moved.Map(on => on ? 320d : 256),

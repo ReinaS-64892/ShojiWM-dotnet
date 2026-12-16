@@ -16,7 +16,7 @@ internal static class NestedValidation
             Validation.RunProcess(root, "dotnet", ["build", $"dotnet/{project}", "-c", "Release"]);
 
         Validation.RunProcess(root, "cargo", ["build", "--locked", "--offline"]);
-        Validation.RunProcess(root, "cargo", ["build", "--locked", "--offline", "--example", "decoration-probe", "--example", "layer-probe"]);
+        Validation.RunProcess(root, "cargo", ["build", "--locked", "--offline", "--example", "decoration-probe", "--example", "layer-probe", "--example", "workspace-probe"]);
         var dir = Directory.CreateTempSubdirectory("shoji-nested-");
         try { Exercise(root, dir.FullName); }
         finally {
@@ -157,6 +157,16 @@ internal static class NestedValidation
             client = Start("weston-simple-shm");
             using var frame = new Frame(Path.Combine(dir, "Xvfb_screen0"));
             int start = -1;
+            void Activate(string previous, string target)
+            {
+                using var workspace = Start(Path.Combine(root, "target/debug/examples/workspace-probe"), previous, target);
+                if (!workspace.WaitForExit(5000)) {
+                    workspace.Kill();
+                    workspace.WaitForExit();
+                    throw new TimeoutException($"Workspace activation timed out: {previous} -> {target}");
+                }
+                if (workspace.ExitCode != 0) throw new Exception($"Workspace activation failed: {previous} -> {target}");
+            }
             Until("initial C# decoration", () => (start = frame.Marker(0x1375cd)) >= 0);
             int top = frame.Row;
             int assetsRow = top + 28 + 6;
@@ -178,6 +188,10 @@ internal static class NestedValidation
                 !Directory.Exists($"/proc/{original}") && Starts("version").Length == 2 &&
                 Starts("restart").Length == 2 && !Directory.Exists($"/proc/{restart}"));
             var replacement = Starts("replacement")[0];
+            Activate("main", "work");
+            Until("workspace activation hides the client", () => frame.Marker(0x1375cd) < 0 && frame.Marker(0x00ff00) < 0);
+            Activate("work", "main");
+            Until("returning to main restores the client", () => frame.Marker(0x1375cd) == start);
             Key("Super_L+F8");
             Until("key updates decoration color", () => frame.Marker(0xde3174) == start);
             Until("shader input paints the marker strip", () => frame.Marker(0x00ff00) == start);
@@ -316,6 +330,11 @@ internal static class NestedValidation
             Until("reset opacity restores foreground", () => frame.Marker(0xe2af13) == start + 64);
             Key("Super_L+F10");
             Until("lower first client", () => frame.Marker(0x4463bf) == start && frame.Marker(0xe2af13) < 0);
+            Activate("main", "work");
+            Until("workspace activation after reload hides both clients", () =>
+                frame.Marker(0x4463bf) < 0 && frame.Marker(0xe2af13) < 0 && frame.Marker(0x00ff00) < 0);
+            Activate("work", "main");
+            Until("returning to main preserves stacking", () => frame.Marker(0x4463bf) == start && frame.Marker(0xe2af13) < 0);
             Key("Super_L+Shift_L+q");
             if (!wm.WaitForExit(10000) || wm.ExitCode != 0 || File.Exists(socket))
                 throw new Exception("Compositor shutdown or IPC cleanup failed");
