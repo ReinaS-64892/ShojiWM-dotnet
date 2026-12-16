@@ -29,6 +29,8 @@ public sealed class NestedConfig : IWindowConfig
         };
         config.CreateIpcServer().Handle("slide", (_, _) => {
             if (client is null) throw new InvalidOperationException("No live client");
+            if (client.Rect is not { X: 80, Y: 80, Width: 256, Height: 256 })
+                throw new InvalidOperationException("Missing managed placement on retained client");
             client.Animation.Start(slide, new() { Duration = 750, From = 0, To = 64 });
             return JsonSerializer.SerializeToElement(true);
         });

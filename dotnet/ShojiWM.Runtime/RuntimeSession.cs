@@ -321,6 +321,7 @@ public sealed partial class RuntimeSession : IDisposable
         }
         var placement = new RuntimeUpdates.ReadSet();
         var managed = preview ? ResolvePlacement() : updates.Capture(placement, ResolvePlacement);
+        if (!preview) window.Signals.UpdatePlacement(managed?.Rect);
         var effects = current.EvaluateWindowEffects(window);
         // Transport IDs also cover configurations that rebuild their root
         // every time. Only a reused render cache preserves the same ID.

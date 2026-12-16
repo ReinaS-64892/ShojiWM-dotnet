@@ -32,6 +32,23 @@ public sealed class WindowSignals
 
     internal static WindowTransformSettings Identity { get; } = new();
     private readonly ISignal<WindowTransformSettings?>? transform;
+    // Store the last placement in the transactional graph. Reading it must not
+    // create a dependency on the output of this same composition.
+    private readonly ISignal<WindowPositionSnapshot?>? placement;
+    internal WindowPositionSnapshot EffectiveRect => placement?.Peek() ?? Rect.Peek();
+
+    internal void UpdatePlacement(ManagedWindowRectSnapshot? rect)
+    {
+        if (placement is null) return;
+        if (rect is null) {
+            placement.Value = null;
+            return;
+        }
+        if (placement.Peek() is { } old && old.X == rect.X && old.Y == rect.Y &&
+            old.Width == rect.Width && old.Height == rect.Height) return;
+        placement.Value = new() { X = rect.X, Y = rect.Y, Width = rect.Width, Height = rect.Height };
+    }
+
     private readonly Func<WindowSignals, bool>? isCurrent;
     internal void EnsureCurrent()
     {
@@ -53,6 +70,8 @@ public sealed class WindowSignals
     internal WindowSignals(WaylandWindowSnapshot snapshot, ISignals? signals = null, Func<WindowSignals, bool>? isCurrent = null)
     {
         this.isCurrent = isCurrent;
+        placement = signals?.Create<WindowPositionSnapshot?>(null);
+        if (placement is not null) Sources.Add(placement);
         transform = signals?.Create<WindowTransformSettings?>(null);
         if (transform is not null) Sources.Add(transform);
         IReadOnlySignal<T> Bind<T>(T value) => Sources.Bind(signals, value);

@@ -64,7 +64,9 @@ public sealed class WaylandWindow(WaylandWindowSnapshot snapshot, Action<Runtime
     public bool IsFloating => Snapshot.IsFloating;
     public bool IsMaximized => Snapshot.IsMaximized;
     public bool IsFullscreen => Snapshot.IsFullscreen;
-    public WindowPositionSnapshot Rect => Snapshot.Rect;
+    public WindowPositionSnapshot Position => Signals.Position.Value;
+    /// The most recent managed placement, falling back to the live compositor rect.
+    public WindowPositionSnapshot Rect => Signals.EffectiveRect;
     public void SetCloseAnimationDuration(ulong milliseconds)
     {
         if (setCloseDuration is null) throw new InvalidOperationException("No active window");

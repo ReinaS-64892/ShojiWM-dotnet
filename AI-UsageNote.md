@@ -655,6 +655,12 @@ public CompositionNode RenderWindow(WaylandWindow window, RenderContext context)
 `PositionX`、`PositionY`、`PositionWidth`、`PositionHeight` を個別に購読できます。
 アイコンのバイト列や操作対象の一覧が同じ内容なら、別インスタンスでも変更通知を抑えます。
 
+`window.Position` は `window.Signals.Position.Value` と同じ最新の位置です。
+`window.Rect` は直近の本描画で決めた `ManagedWindow.Rect` を返し、配置の指定がなければ
+最新の compositor の矩形に戻ります。`RenderWindow` の中では前回の配置を読めます。
+この読み取りは再描画の依存に加わりません。compositor の矩形の変更を追跡するには
+`window.Signals.Rect.Value`、呼び出し時点の固定値には `window.Snapshot.Rect` を使います。
+
 プレビューの `RenderWindow` にはプレビュー時点の固定値を渡します。
 ウィンドウを閉じると購読は解除され、同じ ID で開き直したウィンドウには別のシグナルを割り当てます。
 

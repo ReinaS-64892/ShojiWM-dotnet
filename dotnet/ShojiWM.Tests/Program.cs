@@ -480,6 +480,45 @@ Test("handler IDs cannot invoke another window's delegate", () =>
     Check(response.Invoked == false && response.Actions.Count == 0);
 });
 
+Test("window rect follows managed placement across cached renders, rollback and removal", () =>
+{
+    var config = new PlacementConfig();
+    using var session = new RuntimeSession(config);
+    session.LifecycleEnable(new("initial"));
+    var first = session.Evaluate(Evaluate());
+    var retained = config.Opened!;
+    Check(config.RenderRect == snapshot.Rect && retained.Position == snapshot.Position);
+    Check(retained.Rect is { X: 10, Y: 20, Width: 300, Height: 200 });
+    Check(config.EffectRect == retained.Rect && retained.Signals.Rect.Peek() == snapshot.Rect);
+    Check(first.Updates?.DirtyWindowIds.Count is null or 0);
+    session.EvaluatePreview(Preview());
+    Check(retained.Rect.X == 10 && config.RenderRect == snapshot.Rect);
+    Check(session.InvokeKeyBinding(new("move")).Updates is { WindowScopes: [{ NodeIds: [] }] });
+    var cached = Cached() with { TreeId = first.TreeId };
+    Check(Failure(() => session.Publish<EvaluateCachedRequest, int>(snapshot.Id, cached, (s, r) => {
+        Check(s.EvaluateCached(r).ReuseTree && retained.Rect.X == 35);
+        throw new InvalidOperationException("rejected");
+    })) == "rejected");
+    Check(retained.Rect.X == 10);
+    Check(session.EvaluateCached(cached).ReuseTree && retained.Rect.X == 35);
+    var json = System.Text.Json.Nodes.JsonNode.Parse(fixture)!;
+    json["position"]!["x"] = 111;
+    json["rect"]!["x"] = 222;
+    var moved = Parse<WaylandWindowSnapshot>(json.ToJsonString());
+    session.Evaluate(Evaluate(moved));
+    Check(config.RenderRect!.X == 35 && retained.Rect.X == 35 && retained.Position.X == 111);
+    Check(retained.Signals.Rect.Peek().X == 222 && retained.Snapshot.Rect == snapshot.Rect);
+    config.Managed = false;
+    session.Evaluate(Evaluate(moved));
+    Check(retained.Rect.X == 222 && config.EffectRect == moved.Rect);
+    config.Managed = true;
+    session.Evaluate(Evaluate(moved));
+    session.WindowClosed(new(snapshot.Id));
+    Check(config.ClosedRect!.X == 35);
+    session.Evaluate(Evaluate());
+    Check(config.RenderRect == snapshot.Rect && config.Opened != retained);
+});
+
 Test("typed window state shares event and render values while isolating identical key names", () =>
 {
     var config = new TypedStateConfig();
@@ -1801,6 +1840,38 @@ sealed class LifecycleConfig : IWindowConfig
         Disables++;
     }
     public CompositionNode RenderWindow(WaylandWindow window, RenderContext context) => new ClientWindow();
+}
+
+sealed class PlacementConfig : IWindowConfig
+{
+    private ISignal<ManagedWindowRectSnapshot> rect = null!;
+    public bool Managed = true;
+    public WaylandWindow? Opened;
+    public WindowPositionSnapshot? RenderRect, EffectRect, ClosedRect;
+    private static ManagedWindowRectSnapshot At(double x) => new() { X = x, Y = 20, Width = 300, Height = 200 };
+
+    public void Configure(IConfigBuilder config)
+    {
+        rect = config.Signals.Create(At(10));
+        config.Events.Open += window => Opened = window;
+        config.Events.Close += window => ClosedRect = window.Rect;
+        config.Key.Bind("move", "Super+F8", () => rect.Value = At(35));
+    }
+
+    public object WindowRenderInputs(WaylandWindow window, RenderContext context) => Managed;
+    public CompositionNode RenderWindow(WaylandWindow window, RenderContext context)
+    {
+        RenderRect = window.Rect;
+        return Managed ? new ManagedWindow {
+            Signals = new() { Rect = rect },
+            Children = [new ClientWindow()],
+        } : new ClientWindow();
+    }
+    public WindowEffects? EvaluateWindowEffects(WaylandWindow window)
+    {
+        EffectRect = window.Rect;
+        return null;
+    }
 }
 
 sealed class TypedStateConfig : IWindowConfig
