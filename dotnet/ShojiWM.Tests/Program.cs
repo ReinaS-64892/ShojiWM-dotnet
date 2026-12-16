@@ -148,6 +148,7 @@ Test("live layer fields track only changed sources, roll back and detach across 
         };
         updates.SyncLayers([panel]);
         Check(live.PositionX is not ISignal<int> && live.Id.Value == "panel");
+        live.PositionX.Subscribe(static () => { });
         updates.Effect(() => {
             _ = (live.Anchor.Value, live.Margin.Value, live.ExclusiveZone.Value, live.DesiredSize.Value);
             effects++;
@@ -189,13 +190,20 @@ Test("live layer fields track only changed sources, roll back and detach across 
     }
     var graph = updates.Committed.Signals;
     Check(graph.LayerSources.IsEmpty && graph.Readers.IsEmpty && graph.Reads.IsEmpty &&
-        graph.Effects.IsEmpty && graph.Listeners.IsEmpty && graph.Values.IsEmpty);
+        graph.Effects.IsEmpty && graph.Listeners.IsEmpty && graph.Values.IsEmpty && graph.Subscriptions.IsEmpty);
     var retired = live;
     using (var call = updates.Begin()) {
         updates.SyncLayers([panel]);
         Check(!ReferenceEquals(retired, live) && live.PositionX.Value == 1);
+        ThrowsDisposed(() => retired.PositionX.Subscribe(static () => { }));
+        var changes = 0;
+        using (live.PositionX.Subscribe(() => changes++))
+            updates.SyncLayers([moved]);
+        updates.SyncLayers([panel]);
+        Check(changes == 1);
         call.Complete();
     }
+    Check(updates.Committed.Signals.Subscriptions.IsEmpty);
 });
 
 Test("uniform-only refresh keeps components and callbacks, rolls back and skips unchanged values", () =>
@@ -399,12 +407,15 @@ Test("animation tracks isolate owners, retarget, loop, stop and roll back", () =
     var frames = 0;
     void Tick(double now) => updates.Tick(new() { NowMs = now, Due = [] });
     IAnimationController window, layer;
-    IReadOnlySignal<double> progress;
+    IReadOnlySignal<double> progress, layerProgress;
     using (var call = updates.Begin()) {
         Tick(10.5);
         window = updates.Animation(new("shared"));
         layer = updates.Animation(new("shared", true));
         progress = window.Signal(fade);
+        layerProgress = layer.Signal(fade);
+        progress.Subscribe(static () => { });
+        layerProgress.Subscribe(static () => { });
         Check(progress is not ISignal<double> && ReferenceEquals(progress, window.Signal(fade)));
         Check(!ReferenceEquals(progress, window.Signal(other)));
         window.Start(fade, new() { Duration = 10.9, From = -2, To = 2, Easing = t => { frames++; return t * t; } });
@@ -445,7 +456,26 @@ Test("animation tracks isolate owners, retarget, loop, stop and roll back", () =
         Check(call.Complete() is { Animating: false });
     }
     Check(updates.Committed.Signals.Active.IsEmpty && updates.Committed.Signals.Tracks.IsEmpty);
-    Check(updates.Committed.Signals.Values.IsEmpty);
+    Check(updates.Committed.Signals.Values.IsEmpty && updates.Committed.Signals.Subscriptions.IsEmpty);
+    using (var call = updates.Begin()) {
+        var reopenedWindow = updates.Animation(new("shared"));
+        var reopenedLayer = updates.Animation(new("shared", true));
+        var currentWindowProgress = reopenedWindow.Signal(fade);
+        var currentLayerProgress = reopenedLayer.Signal(fade);
+        ThrowsDisposed(() => progress.Subscribe(static () => { }));
+        ThrowsDisposed(() => layerProgress.Subscribe(static () => { }));
+        int windowChanges = 0, layerChanges = 0;
+        using (currentWindowProgress.Subscribe(() => windowChanges++))
+        using (currentLayerProgress.Subscribe(() => layerChanges++)) {
+            reopenedWindow.Set(fade, 1);
+            reopenedLayer.Set(fade, 2);
+        }
+        reopenedWindow.Set(fade, 2);
+        reopenedLayer.Set(fade, 3);
+        Check(windowChanges == 1 && layerChanges == 1);
+        call.Complete();
+    }
+    Check(updates.Committed.Signals.Subscriptions.IsEmpty);
 });
 
 Test("failed close releases the last animation and clears native polling", () =>
@@ -2007,28 +2037,73 @@ Test("computed listeners may read immediately and retry an aborted first read", 
     }
 });
 
+Test("aborted window removal restores subscription ownership", () =>
+{
+    var updates = new RuntimeUpdates();
+    IReadOnlySignal<string> original, replacement;
+    using (var call = updates.Begin()) {
+        original = updates.ObserveSignals(snapshot).Id;
+        call.Complete();
+    }
+    using (updates.Begin()) {
+        updates.ForgetWindow(snapshot.Id);
+        replacement = updates.ObserveSignals(snapshot).Id;
+        ThrowsDisposed(() => original.Subscribe(static () => { }));
+    }
+    using (var call = updates.Begin()) {
+        ThrowsDisposed(() => replacement.Subscribe(static () => { }));
+        original.Subscribe(static () => { }).Dispose();
+        call.Complete();
+    }
+    Check(updates.Committed.Signals.Subscriptions.IsEmpty);
+});
+
 Test("window close detaches snapshot, animation and computed subscriptions", () =>
 {
     var updates = new RuntimeUpdates();
-    using var call = updates.Begin();
-    var live = updates.ObserveSignals(snapshot);
-    var title = live.Title.Map(t => t?.Length ?? 0);
-    var length = updates.Computed(() => title.Value);
-    var previous = length.Peek();
-    var changes = 0;
-    title.Subscribe(() => changes++);
-    length.Subscribe(() => changes++);
-    var animation = updates.Animation(new(snapshot.Id));
-    var slide = new AnimationVariable("slide");
-    animation.Signal(slide).Subscribe(() => changes++);
-    animation.Start(slide, new() { From = 1, To = 2, Duration = 100 });
-    Check(changes == 1);
-    updates.ObserveSignals(Parse<WaylandWindowSnapshot>(Json(snapshot).Replace("Kitty", "Changed")));
-    Check(changes == 3 && length.Peek() != previous && changes == 4);
-    updates.ForgetWindow(snapshot.Id);
-    call.Complete();
-    var graph = updates.Committed.Signals;
-    Check(graph.Subscriptions.IsEmpty && graph.Observations.IsEmpty && graph.Listeners.IsEmpty);
+    var changed = Parse<WaylandWindowSnapshot>(Json(snapshot).Replace("Kitty", "Changed"));
+    IReadOnlySignal<int> title, length;
+    using (var call = updates.Begin()) {
+        var live = updates.ObserveSignals(snapshot);
+        title = live.Title.Map(t => t?.Length ?? 0);
+        length = updates.Computed(() => title.Value);
+        var previous = length.Peek();
+        var changes = 0;
+        title.Subscribe(() => changes++);
+        length.Subscribe(() => changes++);
+        var animation = updates.Animation(new(snapshot.Id));
+        var slide = new AnimationVariable("slide");
+        animation.Signal(slide).Subscribe(() => changes++);
+        animation.Start(slide, new() { From = 1, To = 2, Duration = 100 });
+        Check(changes == 1);
+        updates.ObserveSignals(changed);
+        Check(changes == 3 && length.Peek() != previous && changes == 4);
+        updates.ForgetWindow(snapshot.Id);
+        call.Complete();
+    }
+    CheckSubscriptionsCleared();
+    using (var call = updates.Begin()) {
+        var reopened = updates.ObserveSignals(snapshot);
+        ThrowsDisposed(() => title.Subscribe(static () => { }));
+        ThrowsDisposed(() => length.Subscribe(static () => { }));
+        var currentTitle = reopened.Title.Map(t => t?.Length ?? 0);
+        var currentLength = updates.Computed(() => currentTitle.Value);
+        _ = currentLength.Peek();
+        int titleChanges = 0, lengthChanges = 0;
+        using (currentTitle.Subscribe(() => titleChanges++))
+        using (currentLength.Subscribe(() => lengthChanges++))
+            updates.ObserveSignals(changed);
+        updates.ObserveSignals(snapshot);
+        Check(titleChanges == 1 && lengthChanges == 1);
+        call.Complete();
+    }
+    CheckSubscriptionsCleared();
+
+    void CheckSubscriptionsCleared()
+    {
+        var graph = updates.Committed.Signals;
+        Check(graph.Subscriptions.IsEmpty && graph.Observations.IsEmpty && graph.Listeners.IsEmpty);
+    }
 });
 
 Test("mapped signals transform each read and track only the original sources", () =>

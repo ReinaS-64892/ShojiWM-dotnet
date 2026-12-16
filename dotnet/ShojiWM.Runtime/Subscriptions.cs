@@ -113,6 +113,7 @@ internal sealed partial class RuntimeUpdates
         if (reused && previous is { Dirty: false }) return;
         var invalidate = previous?.Invalidate ?? (() => InvalidateComputed(signal));
         var inputs = result.Inputs.ToImmutableHashSet();
+        CheckSubscriptions(inputs);
         var old = previous?.Inputs ?? ImmutableHashSet<object>.Empty;
         foreach (var source in old.Except(inputs)) Listen(source, invalidate, false);
         foreach (var source in inputs.Except(old)) Listen(source, invalidate, true);

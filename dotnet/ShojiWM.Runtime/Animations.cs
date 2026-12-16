@@ -52,8 +52,11 @@ internal sealed partial class RuntimeUpdates
         private Progress Ensure(AnimationVariable variable)
         {
             if (Find(variable) is { } track) return track;
+            var runtime = owner;
+            var key = (target, variable);
             track = new(checked(++owner.nextTrack), owner.Create(0d));
-            owner.Graph = owner.Graph with { Tracks = owner.Graph.Tracks.Add((target, variable), track) };
+            runtime.ScopeSources([track.Source], () => runtime.Graph.Tracks.GetValueOrDefault(key) == track);
+            owner.Graph = owner.Graph with { Tracks = owner.Graph.Tracks.Add(key, track) };
             return track;
         }
 

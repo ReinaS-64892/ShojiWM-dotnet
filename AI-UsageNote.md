@@ -733,6 +733,11 @@ public CompositionNode RenderWindow(WaylandWindow window, RenderContext context)
 `Subscribe` や `Changed +=` で購読を追加したりすると、ランタイムのコールバック内で
 `ObjectDisposedException` が発生します。新しいウィンドウからシグナルを取得し直してください。
 
+ウィンドウやレイヤーを削除すると、属性とアニメーションのシグナルへの購読も解除されます。
+同じ ID の対象を作り直しても、以前のシグナルに `Subscribe` すると
+`ObjectDisposedException` が発生します。`Map` を通した購読や、削除済みのシグナルを
+依存先として記録した `Computed` の再購読にも同じ制約があります。
+
 ### ウィンドウ情報を購読する
 
 `window.Title` はその呼び出しの値です。`window.Signals.Title` は同じウィンドウの

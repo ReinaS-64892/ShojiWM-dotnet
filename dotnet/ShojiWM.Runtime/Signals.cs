@@ -156,9 +156,34 @@ internal sealed partial class RuntimeUpdates : ISignals, IWindowStateStore
         invalidated[target] = new(merged, previous.Decoration || decoration);
     }
 
-    private sealed class Source<T>(RuntimeUpdates owner, T initial, bool component = false,
-        (string Window, object Key)? local = null) : ISignal<T>
+    private interface ISource
     {
+        Func<bool>? IsCurrent { set; }
+        void CheckSubscription();
+    }
+
+    // The graph is transactional. A source retired by an aborted close must
+    // become usable again when the previous graph is restored.
+    private void ScopeSources(IEnumerable<object> sources, Func<bool> isCurrent)
+    {
+        foreach (ISource source in sources) source.IsCurrent = isCurrent;
+    }
+
+    private static void CheckSubscriptions(IEnumerable<object> sources)
+    {
+        foreach (ISource source in sources) source.CheckSubscription();
+    }
+
+    private sealed class Source<T>(RuntimeUpdates owner, T initial, bool component = false,
+        (string Window, object Key)? local = null) : ISignal<T>, ISource
+    {
+        public Func<bool>? IsCurrent { private get; set; }
+        public void CheckSubscription()
+        {
+            CheckMounted();
+            if (IsCurrent?.Invoke() == false) throw new ObjectDisposedException("Signal");
+        }
+
         public T Value
         {
             get {
@@ -194,12 +219,12 @@ internal sealed partial class RuntimeUpdates : ISignals, IWindowStateStore
         }
         public IDisposable Subscribe(Action listener)
         {
-            CheckMounted();
+            CheckSubscription();
             return owner.Subscribe(this, listener);
         }
         public event Action Changed
         {
-            add { CheckMounted(); owner.Listen(this, value, true); }
+            add { CheckSubscription(); owner.Listen(this, value, true); }
             remove => owner.Listen(this, value, false);
         }
     }
@@ -258,6 +283,7 @@ internal sealed partial class RuntimeUpdates : ISignals, IWindowStateStore
         public IDisposable Subscribe(Action listener)
         {
             var signal = identity ?? this;
+            if (cached is not null) CheckSubscriptions(cached.Inputs);
             var subscription = owner.Subscribe(signal, listener);
             if (cached is not null && !owner.Graph.Observations.ContainsKey(signal))
                 owner.ObserveComputed(signal, cached, notify: false);
@@ -327,6 +353,7 @@ internal sealed partial class RuntimeUpdates : ISignals, IWindowStateStore
                 owner.reads = saved;
             }
             if (!owner.Graph.Effects.TryGetValue(Run, out var previous)) return;
+            CheckSubscriptions(inputs);
             var next = inputs.ToImmutableHashSet();
             foreach (var source in previous.Except(next)) owner.Listen(source, Run, false);
             foreach (var source in next.Except(previous)) owner.Listen(source, Run, true);
@@ -404,6 +431,7 @@ internal sealed partial class RuntimeUpdates : ISignals, IWindowStateStore
         }
         var id = snapshot.Id;
         signals = new(snapshot, this, current => Graph.Windows.GetValueOrDefault(id) == current);
+        ScopeSources(signals.Sources, () => Graph.Windows.GetValueOrDefault(id) == signals);
         Graph = Graph with { Windows = Graph.Windows.Add(snapshot.Id, signals) };
         return signals;
     }
