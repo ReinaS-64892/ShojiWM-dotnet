@@ -1,9 +1,8 @@
 use shojiwm_lib::{
     runtime_api::{CompositionPatch, SHADER_INPUT_STAGE_INDEX},
     ssd::{
-        DecorationCachedEvaluationResult, DecorationEvaluationError, DecorationEvaluationResult,
-        DecorationNode, DecorationNodeKind, DecorationTree, EffectInput, EffectStage, ShaderStage,
-        WireDecorationNode,
+        DecorationEvaluationError, DecorationNode, DecorationNodeKind, DecorationTree, EffectInput,
+        EffectStage, ShaderStage, WireDecorationNode,
     },
 };
 use std::collections::{HashMap, HashSet};
@@ -145,7 +144,7 @@ fn uniform_changes(
 // Both trees are validated. A replacement owns its whole subtree, so never
 // emit a descendant patch for the same change. Missing or mismatched paths
 // require a full tree to resynchronize the compositor.
-fn changes(
+pub(super) fn changes(
     old: &DecorationNode,
     new: &DecorationNode,
     patches: &mut Vec<CompositionPatch>,
@@ -179,32 +178,6 @@ fn changes(
         .iter()
         .zip(&new.children)
         .all(|(a, b)| changes(a, b, patches))
-}
-
-pub(super) fn cached_update(
-    previous: Option<&DecorationNode>,
-    result: DecorationEvaluationResult,
-) -> DecorationCachedEvaluationResult {
-    let Some(previous) = previous else {
-        return result.into();
-    };
-    let mut patches = Vec::new();
-    if !changes(previous, &result.node, &mut patches) {
-        return result.into();
-    }
-    let mut cached: DecorationCachedEvaluationResult = result.into();
-    cached.node = None;
-    // The compositor requires a full tree or at least one patch unless
-    // this is a managed-only update.
-    cached.managed_window_only = patches.is_empty();
-    cached.dirty_node_ids = patches
-        .iter()
-        .map(|patch| patch.node_id().to_owned())
-        .collect();
-    // All patches for a given node are emitted together.
-    cached.dirty_node_ids.dedup();
-    cached.node_patches = patches;
-    cached
 }
 
 #[cfg(test)]

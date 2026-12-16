@@ -77,6 +77,34 @@ struct CachedWindow {
 }
 
 impl CachedWindow {
+    // Keep the validated tree in the cache. Only copy it into the reply when
+    // the compositor cannot address the changes as patches.
+    fn update(&mut self, previous: Option<&Self>) -> DecorationCachedEvaluationResult {
+        let mut reply = self.unchanged();
+        reply.actions = std::mem::take(&mut self.result.actions);
+        if !previous.is_some_and(|old| {
+            super::composition::changes(
+                &old.result.node,
+                &self.result.node,
+                &mut reply.node_patches,
+            )
+        }) {
+            reply.node_patches.clear();
+            reply.node = Some(self.result.node.clone());
+            reply.managed_window_only = false;
+            return reply;
+        }
+        reply.managed_window_only = reply.node_patches.is_empty();
+        reply.dirty_node_ids = reply
+            .node_patches
+            .iter()
+            .map(|p| p.node_id().to_owned())
+            .collect();
+        // Multiple shader uniforms of the same node are emitted together.
+        reply.dirty_node_ids.dedup();
+        reply
+    }
+
     fn unchanged(&self) -> DecorationCachedEvaluationResult {
         DecorationCachedEvaluationResult {
             node: None,
@@ -858,16 +886,14 @@ impl DotNetDecorationEvaluator {
         }
         let result = self.evaluation_result(&mut state, true, response, Some(&snapshot.id))?;
         state.refreshed(&snapshot.id);
-        let previous = state.windows.insert(
-            snapshot.id.clone(),
-            CachedWindow {
-                snapshot: snapshot.clone(),
-                result: result.clone(),
-                tree_id,
-            },
-        );
-        let old = previous.as_ref().map(|entry| &entry.result.node);
-        Ok(super::composition::cached_update(old, result))
+        let mut next = CachedWindow {
+            snapshot: snapshot.clone(),
+            result,
+            tree_id,
+        };
+        let reply = next.update(state.windows.get(&snapshot.id));
+        state.windows.insert(snapshot.id.clone(), next);
+        Ok(reply)
     }
     fn decode_response_tree(
         wire: Option<shojiwm_lib::ssd::WireDecorationNode>,
@@ -883,15 +909,13 @@ impl DotNetDecorationEvaluator {
             };
         };
         // Same conversion/structural validation as the TS wire path.
-        let node: shojiwm_lib::ssd::DecorationNode = wire.try_into()?;
-        DecorationTree::new(node.clone())
-            .validate()
-            .map_err(|error| {
-                DecorationEvaluationError::RuntimeProtocol(format!(
-                    "invalid composition tree: {error:?}"
-                ))
-            })?;
-        Ok(Some(node))
+        let tree = DecorationTree::new(wire.try_into()?);
+        tree.validate().map_err(|error| {
+            DecorationEvaluationError::RuntimeProtocol(format!(
+                "invalid composition tree: {error:?}"
+            ))
+        })?;
+        Ok(Some(tree.root))
     }
 }
 
