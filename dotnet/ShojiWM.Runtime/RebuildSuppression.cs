@@ -171,8 +171,9 @@ internal sealed partial class RuntimeUpdates : IRuntimeController
         if (!Graph.Readers.TryGetValue(source, out var targets)) {
             // Snapshot synchronization and resolved placement are internal writes.
             if (source.IsSnapshot) return;
-            if (Graph.CurrentSuppression is not { } entry || !Suppress(entry, "runtime", null))
-                RefreshAll();
+            if (Graph.CurrentSuppression is { } entry && Suppress(entry, "runtime", null)) return;
+            unknownSignalDiagnostics?.Report(source);
+            RefreshAll();
             return;
         }
         foreach (var target in targets) {

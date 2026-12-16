@@ -1285,6 +1285,81 @@ Test("untracked signal writes refresh all known windows and layers", () =>
     }
 });
 
+Test("unknown signal diagnostics count writes and report each source and call site once", () =>
+{
+    const string debugVariable = "SHOJI_SIGNAL_UNKNOWN_DEBUG";
+    const string framesVariable = "SHOJI_SIGNAL_UNKNOWN_DEBUG_FRAMES";
+    var previousDebug = Environment.GetEnvironmentVariable(debugVariable);
+    var previousFrames = Environment.GetEnvironmentVariable(framesVariable);
+    var previousError = Console.Error;
+    using var error = new StringWriter();
+    try {
+        Console.SetError(error);
+        Environment.SetEnvironmentVariable(debugVariable, "1");
+        Environment.SetEnvironmentVariable(framesVariable, "1");
+        var updates = new RuntimeUpdates();
+        using (var call = updates.Begin()) {
+            var first = updates.Create(0);
+            var second = updates.Create(0);
+            WriteFirst(first);
+            WriteFirst(first);
+            var beforeSuppressedWrite = error.ToString();
+            using (updates.SuppressSsdRebuild(new() { OnViolation = SsdRebuildPolicy.SuppressUnsafe }))
+                WriteSecond(first);
+            Check(error.ToString() == beforeSuppressedWrite);
+            WriteSecond(first);
+            WriteFirst(second);
+            call.Complete();
+        }
+        var lines = ErrorLines();
+        Check(lines.Length == 6, error.ToString());
+        CheckWarning(lines[0], 1, 1);
+        Check(lines[1].Contains(nameof(WriteFirst), StringComparison.Ordinal));
+        CheckWarning(lines[2], 1, 3);
+        Check(lines[3].Contains(nameof(WriteSecond), StringComparison.Ordinal));
+        CheckWarning(lines[4], 2, 1);
+        Check(lines[5].Contains(nameof(WriteFirst), StringComparison.Ordinal));
+
+        error.GetStringBuilder().Clear();
+        Environment.SetEnvironmentVariable(framesVariable, "2");
+        WriteWithNewRuntime();
+        lines = ErrorLines();
+        Check(lines.Length == 3, error.ToString());
+        CheckWarning(lines[0], 1, 1);
+        Check(lines[1].Contains(nameof(WriteFirst), StringComparison.Ordinal));
+        Check(lines[2].Contains(nameof(WriteWithNewRuntime), StringComparison.Ordinal));
+
+        error.GetStringBuilder().Clear();
+        Environment.SetEnvironmentVariable(debugVariable, "0");
+        WriteWithNewRuntime();
+        Check(error.ToString().Length == 0);
+    } finally {
+        Console.SetError(previousError);
+        Environment.SetEnvironmentVariable(debugVariable, previousDebug);
+        Environment.SetEnvironmentVariable(framesVariable, previousFrames);
+    }
+
+    string[] ErrorLines() =>
+        error.ToString().Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+    void CheckWarning(string line, int id, int count) =>
+        Check(line == $"[shoji_wm/unknown-signal] signal#{id} written without scoped dependency (count={count}); top frames:");
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static void WriteFirst(ISignal<int> source) => source.Value++;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static void WriteSecond(ISignal<int> source) => source.Update(value => value + 1);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static void WriteWithNewRuntime()
+    {
+        var updates = new RuntimeUpdates();
+        using var call = updates.Begin();
+        WriteFirst(updates.Create(0));
+        call.Complete();
+    }
+});
+
 Test("SSD suppression respects stack order, copied filters and target destruction", () =>
 {
     var updates = new RuntimeUpdates();

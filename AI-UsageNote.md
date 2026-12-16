@@ -702,6 +702,14 @@ public void Configure(IConfigBuilder config)
 書き込み可能なシグナルの `Changed` には `+=` と `-=` で購読・解除できます。
 同じ値の判定は `EqualityComparer<T>.Default` を使います。
 
+描画先のないシグナルへの書き込みで全体更新が頻発する場合は、起動時に
+`SHOJI_SIGNAL_UNKNOWN_DEBUG=1` を設定します。標準エラーの
+`[shoji_wm/unknown-signal]` にはシグナルの番号、書き込み回数、呼び出し元が出ます。
+同じシグナルと呼び出し位置の組み合わせは設定世代ごとに初回だけ表示します。
+`SHOJI_SIGNAL_UNKNOWN_DEBUG_FRAMES` で表示するフレーム数を指定できます
+（既定は 6、上限は 32）。診断を無効にするには `SHOJI_SIGNAL_UNKNOWN_DEBUG` を
+未設定、空文字列、または `0` にします。
+
 `Configure` で `var effect = config.Signals.Effect(() => Console.WriteLine(title.Value));`
 と登録すると、登録時と依存するシグナルの変更時に同期実行されます。購読対象は毎回更新されます。
 描画ごとに登録すると購読が増えるため、設定世代で一度だけ登録してください。
