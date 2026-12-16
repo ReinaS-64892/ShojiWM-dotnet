@@ -1867,6 +1867,28 @@ fn exercise_shaders(
     assert!(
         matches!(resized.node_patches.as_slice(), [CompositionPatch::ReplaceNode { node_id, .. }] if node_id == "root")
     );
+    // The array and uniform values stay fixed. Padding and manual invalidation
+    // changes each require replacing the shader rather than a uniform patch.
+    for (title, dirty) in [("shader-padding", false), ("shader-dirty", true)] {
+        let result = cached(title);
+        let [CompositionPatch::ReplaceNode { node, .. }] = result.node_patches.as_slice() else {
+            panic!("expected shader replacement for {title}")
+        };
+        let DecorationNodeKind::ShaderEffect(node) = &node.kind else {
+            panic!("expected shader effect")
+        };
+        assert_eq!(node.shader.capture_padding, 12);
+        assert_eq!(
+            node.shader.invalidate,
+            EffectInvalidationPolicy::Manual {
+                dirty_when: dirty,
+                base: Some(Box::new(EffectInvalidationPolicy::OnSourceDamageBox {
+                    damage_padding: 6
+                })),
+            }
+        );
+        assert!(cached(title).node_patches.is_empty());
+    }
     assert!(!cached("effect-only-dim").window_effect_uniform_only);
     let effect = cached("effect-only-bright");
     assert!(

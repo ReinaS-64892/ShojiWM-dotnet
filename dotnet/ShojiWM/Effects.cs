@@ -27,6 +27,9 @@ public sealed class CompiledEffect
     public int DamagePadding { get; init; }
     public bool DirtyWhen { get; init; }
     public EffectRefresh? ManualBase { get; init; }
+    public IReadOnlySignal<int>? CapturePaddingSignal { get; init; }
+    public IReadOnlySignal<int>? DamagePaddingSignal { get; init; }
+    public IReadOnlySignal<bool>? DirtyWhenSignal { get; init; }
 
     public void Validate()
     {

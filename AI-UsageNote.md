@@ -260,7 +260,7 @@ reload によるサービスの維持・再起動、セッションと設定世�
 | window.decoration / event | 一部（装飾方針、評価、プレビュー、クリック、ホバー、押下状態、open、initial configure、first commit、focus、start close、close） | 仮想画面でボタン操作、xdg-decoration と KDE の装飾交渉を確認済み、XWayland は未検証 |
 | window の操作と要求 | 一部（移動・リサイズ通知、最大化・最小化・全画面・activate 要求への応答、close、focus などの発行、スナップショットのシグナル、変形と透明度のシグナル追跡） | 仮想画面で平行移動・重なり順・縮小・原点変更・不透明度を確認済み、実機での確認 |
 | signals / scheduler / runtime | 一部（ウィンドウ単位の依存追跡・状態、派生値のキャッシュ、Map、読み取り専用シグナルの購読、同期 effect、装飾の再構築抑制、ルート・子要素の依存追跡、変更ノード・配置の通知、C ABI の部分木転送、SchedulerTick、次回実行時刻） | 仮想画面でシグナルによる色変更を確認済み、部分更新の描画負荷測定 |
-| animation / effect | 一部（数値シグナルの補間と繰り返し、配置・変形、矩形・オフセット・透明度のアニメーション予約と取消、装飾シェーダー、背景・ウィンドウ効果） | 仮想画面で移動の補間とシェーダーの描画を確認済み、実機 GPU での確認 |
+| animation / effect | 一部（数値シグナルの補間と繰り返し、配置・変形、矩形・オフセット・透明度のアニメーション予約と取消、装飾シェーダー、余白と更新条件のシグナル、背景・ウィンドウ効果） | 仮想画面で移動の補間とシェーダーの描画を確認済み、実機 GPU での確認 |
 | layer / popup | 一部（出力別の効果、ポップアップの不透明領域方針、レイヤー通知、位置・属性のシグナル、作業領域、レイヤー効果のシグナル依存と数値アニメーション） | 仮想画面で両面の背景効果を確認済み。winit の置換描画には上流の制約あり |
 | debug | 対応（FPS 表示・プロファイルの変更、reload 時の解除） | 実画面での表示確認 |
 | IPC | 対応（Unix ソケット、同期・非同期応答、通知、reload と終了時の接続管理） | 仮想画面で接続と終了時の削除、Linux の統合テストで残存ソケットからの復旧を確認済み |
@@ -1097,6 +1097,26 @@ var shader = new ShaderModule {
 
 ベクトルと配列は幅 1～4 の要素を平坦な `float` 列で渡します。評価時に値をコピーし、
 空の列、幅が合わない列、非有限値は拒否します。配列を変更するときは新しい配列をシグナルに代入します。
+`CompiledEffect` では取り込み余白と更新条件にもシグナルを指定できます。
+例えば `padding` が `ISignal<int>`、`dirty` が `ISignal<bool>` の場合は次のように書けます。
+
+```csharp
+var blur = new CompiledEffect {
+    Input = EffectInput.Backdrop(),
+    CapturePaddingSignal = padding,
+    Refresh = EffectRefresh.Manual,
+    DirtyWhenSignal = dirty,
+    ManualBase = EffectRefresh.Damage,
+    DamagePaddingSignal = padding.Map(n => n + 2),
+    Pipeline = [EffectStage.DualKawaseBlur(4)],
+};
+```
+
+評価時にはシグナルを固定値より優先します。`DirtyWhenSignal` は手動更新のときだけ、
+`DamagePaddingSignal` は `Refresh` または手動更新の `ManualBase` が `Damage` のときだけ読み取ります。
+装飾ではこれらの値や取り込み余白が変わるとシェーダーのノードを置換します。
+ポップアップと背景効果はそれぞれの評価時点の値を使います。
+
 テクスチャは `ShaderTexture` で名前と入力を指定します。
 `RenderTo` の第 3 引数に依存元を指定すると、その入力が変化したときだけ
 `StateTexture` を更新します。効果の構成は上流の変換処理で検証されます。

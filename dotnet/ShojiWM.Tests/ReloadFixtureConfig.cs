@@ -437,7 +437,7 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
     }
 
     public object? WindowRenderInputs(WaylandWindow window, RenderContext context) =>
-        window.Title is "shader-dim" or "shader-bright" or "shader-resized" ? "shader" :
+        window.Title is "shader-dim" or "shader-bright" or "shader-resized" or "shader-padding" or "shader-dirty" ? "shader" :
         window.Id switch { "5" => window.Title, "6" or "animated" or "transform" => true, _ => null };
 
     public CompositionNode RenderWindow(WaylandWindow window, RenderContext context)
@@ -486,8 +486,10 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
                         Textures = [new() { Name = "mask", Input = EffectInput.Image("textures/mask.png") }],
                         Uniforms = [ShaderUniform.Value("level", intensity)],
                     }),
-                    CapturePadding = 8, PreserveAlpha = true,
-                    Refresh = EffectRefresh.Manual, ManualBase = EffectRefresh.Damage, DamagePadding = 3,
+                    PreserveAlpha = true, Refresh = EffectRefresh.Manual, ManualBase = EffectRefresh.Damage,
+                    CapturePaddingSignal = window.Signals.Title.Map(t => t is "shader-padding" or "shader-dirty" ? 12 : 8),
+                    DamagePaddingSignal = window.Signals.Title.Map(t => t is "shader-padding" or "shader-dirty" ? 6 : 3),
+                    DirtyWhenSignal = window.Signals.Title.Map(t => t == "shader-dirty"),
                     Pipeline = [
                         EffectStage.DualKawaseBlur(10, 3),
                         EffectStage.RenderTo(state, new() { Pipeline = [EffectStage.Noise()] }, [EffectInput.Window()]),
@@ -496,7 +498,7 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
                             Path = "glass.glsl",
                             Uniforms = [
                                 ShaderUniform.Vector("tint", 4, intensity.Map(x => new[] { x, .1f, .2f, 1f })),
-                                ShaderUniform.Array("points", 2, window.Signals.Title.Map(title => title == "shader-resized"
+                                ShaderUniform.Array("points", 2, window.Signals.Title.Map(title => title is "shader-resized" or "shader-padding" or "shader-dirty"
                                     ? new float[] { 1, 2 } : new float[] { 1, 2, 3, 4 })),
                             ],
                             Textures = [new() { Name = "previous", Input = EffectInput.FromState(state) }],

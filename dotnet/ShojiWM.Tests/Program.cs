@@ -282,6 +282,31 @@ Test("shader signal snapshots isolate nested stages, texture inputs and uniform 
     Check(Failure(() => node.ToWire((_, _) => "")).Contains("non-finite"));
 });
 
+Test("effect snapshots freeze nested padding and read only the selected refresh policy", () =>
+{
+    var updates = new RuntimeUpdates();
+    using var call = updates.Begin();
+    var padding = updates.Create(4);
+    var dirty = updates.Create(false);
+    var node = new ShaderEffect { Shader = new() {
+        Refresh = EffectRefresh.Always,
+        DirtyWhenSignal = dirty.Map<bool, bool>(_ => throw new Exception("inactive dirty condition")),
+        DamagePaddingSignal = padding.Map<int, int>(_ => throw new Exception("inactive damage padding")),
+        Pipeline = [EffectStage.Unit(new() {
+            CapturePaddingSignal = padding, DamagePaddingSignal = padding.Map(n => n + 1),
+            Refresh = EffectRefresh.Manual, ManualBase = EffectRefresh.Damage, DirtyWhenSignal = dirty,
+            Pipeline = [EffectStage.Noise()],
+        })],
+    } };
+    CompiledEffect Read() => node.ToWire((_, _) => "").Props.Shader!.Pipeline.Single().Effect!;
+    var first = Read();
+    padding.Value = 7;
+    dirty.Value = true;
+    Check(first is { CapturePadding: 4, DamagePadding: 5, DirtyWhen: false,
+        CapturePaddingSignal: null, DamagePaddingSignal: null, DirtyWhenSignal: null });
+    Check(Read() is { CapturePadding: 7, DamagePadding: 8, DirtyWhen: true });
+});
+
 Test("invalid shader descriptors fail before crossing the ABI", () =>
 {
     string Reject(CompiledEffect effect) => Failure(() => AbiConvert.WriteEvaluate(new(

@@ -46,10 +46,19 @@ internal static class EffectSnapshot
                 Mode = stage.Mode, Target = stage.Target,
             };
         });
-        if (input == effect.Input && pipeline == effect.Pipeline) return effect;
+        if (input == effect.Input && pipeline == effect.Pipeline && effect.CapturePaddingSignal is null &&
+            effect.DamagePaddingSignal is null && effect.DirtyWhenSignal is null) return effect;
+
+        // Read only the policy fields that reach the compositor. These reads belong
+        // to the containing node, even when its uniforms are patched separately.
+        var manual = effect.Refresh == EffectRefresh.Manual;
+        var damage = (manual ? effect.ManualBase : effect.Refresh) == EffectRefresh.Damage;
         return new() {
-            Input = input, Pipeline = pipeline, CapturePadding = effect.CapturePadding, PreserveAlpha = effect.PreserveAlpha,
-            Refresh = effect.Refresh, DamagePadding = effect.DamagePadding, DirtyWhen = effect.DirtyWhen, ManualBase = effect.ManualBase,
+            Input = input, Pipeline = pipeline, PreserveAlpha = effect.PreserveAlpha,
+            Refresh = effect.Refresh, ManualBase = effect.ManualBase,
+            CapturePadding = effect.CapturePaddingSignal?.Value ?? effect.CapturePadding,
+            DamagePadding = damage && effect.DamagePaddingSignal is { } padding ? padding.Value : effect.DamagePadding,
+            DirtyWhen = manual && effect.DirtyWhenSignal is { } dirty ? dirty.Value : effect.DirtyWhen,
         };
     }
 
