@@ -809,17 +809,20 @@ using var hold = config.Runtime.SuppressSsdRebuild(new() {
 上流の `withSSDRebuildSuppressed` に対応する `WithSsdRebuildSuppressed` は、
 コールバックの戻り値を返し、例外やキャンセルでも抑制を解除します。第1引数の
 `null` は既定設定です。`PointerMoveAsync` などの非同期フックでは、次のように
-`Task` または `Task<T>` の完了まで待ちます。`ValueTask` を直接返す場合は
-同期の戻り値として扱われるため、`.AsTask()` で変換してください。
+`Task`、`Task<T>`、`ValueTask`、`ValueTask<T>` の完了まで抑制が続きます。
+通常の `async` ラムダは `Task` 版を選びます。`ValueTask` を返すメソッドは
+そのまま渡せるため、フックから結果を直接返せます。
 
 ```csharp
-config.Events.PointerMoveAsync += async motion => {
-    await config.Runtime.WithSsdRebuildSuppressed(
-        new() { OnViolation = SsdRebuildPolicy.FallbackLast }, async () => {
-            await Task.Yield();
-            UpdateDecoration(motion);
-        });
-};
+async ValueTask RefreshAsync(PointerMoveEventSnapshot motion)
+{
+    await Task.Yield();
+    UpdateDecoration(motion);
+}
+
+config.Events.PointerMoveAsync += motion =>
+    config.Runtime.WithSsdRebuildSuppressed(
+        new() { OnViolation = SsdRebuildPolicy.FallbackLast }, () => RefreshAsync(motion));
 ```
 
 `WindowIds` と `LayerIds` はそれぞれ省略すると全件、空配列で対象なしです。

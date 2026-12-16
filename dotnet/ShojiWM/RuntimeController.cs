@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace ShojiWM;
 
 public enum SsdRebuildPolicy { Fallback, Warn, FallbackLast, Throw, SuppressUnsafe }
@@ -37,6 +39,7 @@ public static class RuntimeControllerExtensions
     }
 
     /// Await this method inside a runtime callback that supports asynchronous handlers.
+    [OverloadResolutionPriority(1)]
     public static async Task WithSsdRebuildSuppressed(this IRuntimeController runtime, SsdRebuildOptions? options,
         Func<Task> callback)
     {
@@ -47,8 +50,29 @@ public static class RuntimeControllerExtensions
     }
 
     /// Await this method inside a runtime callback that supports asynchronous handlers.
+    [OverloadResolutionPriority(1)]
     public static async Task<T> WithSsdRebuildSuppressed<T>(this IRuntimeController runtime, SsdRebuildOptions? options,
         Func<Task<T>> callback)
+    {
+        ArgumentNullException.ThrowIfNull(runtime);
+        ArgumentNullException.ThrowIfNull(callback);
+        using var suppression = runtime.SuppressSsdRebuild(options);
+        return await callback();
+    }
+
+    /// Await this method inside a runtime callback that supports asynchronous handlers.
+    public static async ValueTask WithSsdRebuildSuppressed(this IRuntimeController runtime, SsdRebuildOptions? options,
+        Func<ValueTask> callback)
+    {
+        ArgumentNullException.ThrowIfNull(runtime);
+        ArgumentNullException.ThrowIfNull(callback);
+        using var suppression = runtime.SuppressSsdRebuild(options);
+        await callback();
+    }
+
+    /// Await this method inside a runtime callback that supports asynchronous handlers.
+    public static async ValueTask<T> WithSsdRebuildSuppressed<T>(this IRuntimeController runtime, SsdRebuildOptions? options,
+        Func<ValueTask<T>> callback)
     {
         ArgumentNullException.ThrowIfNull(runtime);
         ArgumentNullException.ThrowIfNull(callback);

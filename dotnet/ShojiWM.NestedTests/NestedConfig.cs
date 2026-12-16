@@ -152,16 +152,18 @@ public sealed class NestedConfig : IWindowConfig
             }
         }
 
-        async ValueTask OnMoveAsync(PointerMoveEventSnapshot motion)
+        async ValueTask RecolorAsync()
         {
-            if (motion.Delta.X > 0 && IsClientMotion(motion)) {
-                await config.Runtime.WithSsdRebuildSuppressed(
-                    new() { OnViolation = SsdRebuildPolicy.FallbackLast }, async () => {
-                        await Task.Yield();
-                        asyncCount++;
-                        Recolor("#7264dc");
-                    });
-            }
+            await Task.Yield();
+            asyncCount++;
+            Recolor("#7264dc");
+        }
+
+        ValueTask OnMoveAsync(PointerMoveEventSnapshot motion)
+        {
+            if (motion.Delta.X <= 0 || !IsClientMotion(motion)) return ValueTask.CompletedTask;
+            return config.Runtime.WithSsdRebuildSuppressed(
+                new() { OnViolation = SsdRebuildPolicy.FallbackLast }, RecolorAsync);
         }
 
         config.Key.Bind("register-pointer-probe", "Super+p", () => {
