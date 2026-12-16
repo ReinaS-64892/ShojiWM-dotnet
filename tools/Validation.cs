@@ -12,7 +12,7 @@ internal static class Validation
             BindingGenerator.Write(root);
             NativeAbiGenerator.Run(root, false);
             NativeOperationGenerator.Run(root, false);
-            RunProcess(root, "rustfmt", ["--check", "--edition", "2024", "src/lib.rs", "src/main.rs", "tests/runtime.rs", "tests/clients/decoration.rs"]);
+            RunProcess(root, "rustfmt", ["--check", "--edition", "2024", "src/lib.rs", "src/main.rs", "tests/runtime.rs", "tests/clients/decoration.rs", "tests/clients/layer.rs"]);
             BindingGenerator.Check(root);
             NativeAbiGenerator.Run(root, true);
             NativeOperationGenerator.Run(root, true);

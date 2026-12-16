@@ -11,6 +11,7 @@ public sealed class NestedConfig : IWindowConfig
     private readonly AnimationVariable slide = new("slide");
     private readonly WindowStateKey<string> markerColor = new("marker", "#1375cd");
     private bool reloaded;
+    private ISignal<bool> tint = null!;
     private ISignal<bool> highlight = null!;
     private ISignal<bool> showLabel = null!;
     private ISignal<bool> moved = null!;
@@ -21,10 +22,30 @@ public sealed class NestedConfig : IWindowConfig
     private WaylandWindow? client;
     private IWindowStack stack = null!;
 
+    public WindowEffects? EvaluateLayerEffects(WaylandLayerSnapshot layer) =>
+        layer.Namespace == "shoji.layer.probe" ? Paint(tint.Value ? [1, 0, 0] : [1, 1, 0]) : null;
+
+    // Like the TS runtime, popup evaluations sample signals without subscribing.
+    public WindowEffects? EvaluatePopupEffects(WaylandPopupSnapshot popup) =>
+        popup.ParentKind == PopupParentKindSnapshot.Layer
+            ? Paint(tint.Value ? [1, 0, 1] : reloaded ? [0, 0, 1] : [0, 1, 1]) : null;
+
+    private static WindowEffects Paint(List<float> rgb) => new() {
+        Behind = new() { Effect = new() {
+            Input = EffectInput.Backdrop(),
+            Pipeline = [EffectStage.FromShader(new() {
+                Path = "marker.frag",
+                Uniforms = [new() { Name = "marker_rgb", Width = 3, Values = rgb }],
+            })],
+        } },
+    };
+
     public void Configure(IConfigBuilder config)
     {
         config.ConfigureDecoration(DecorationPolicy);
         RegisterProcesses(config);
+        tint = config.Signals.Create(false);
+        config.Key.Bind("tint-layer", "Super+F12", () => tint.Value = !tint.Peek());
         stack = config.CreateWindowStack();
         highlight = config.Signals.Create(false);
         moved = config.Signals.Create(false);

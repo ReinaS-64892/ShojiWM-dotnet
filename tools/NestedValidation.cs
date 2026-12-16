@@ -16,7 +16,7 @@ internal static class NestedValidation
             Validation.RunProcess(root, "dotnet", ["build", $"dotnet/{project}", "-c", "Release"]);
 
         Validation.RunProcess(root, "cargo", ["build", "--locked", "--offline"]);
-        Validation.RunProcess(root, "cargo", ["build", "--locked", "--offline", "--example", "decoration-probe"]);
+        Validation.RunProcess(root, "cargo", ["build", "--locked", "--offline", "--example", "decoration-probe", "--example", "layer-probe"]);
         var dir = Directory.CreateTempSubdirectory("shoji-nested-");
         try { Exercise(root, dir.FullName); }
         finally {
@@ -90,10 +90,12 @@ internal static class NestedValidation
         if (File.Exists(mesa)) env["__EGL_VENDOR_LIBRARY_FILENAMES"] = mesa;
 
         var probePath = Path.Combine(root, "target/debug/examples/decoration-probe");
+        var layerPath = Path.Combine(root, "target/debug/examples/layer-probe");
         Process Start(string file, params string[] args)
         {
             var info = new ProcessStartInfo(file) { UseShellExecute = false, WorkingDirectory = dir,
-                RedirectStandardInput = file == probePath, RedirectStandardOutput = file == "Xvfb" || file == probePath };
+                RedirectStandardInput = file == probePath || file == layerPath,
+                RedirectStandardOutput = file == "Xvfb" || file == probePath };
             foreach (var key in info.Environment.Keys.ToArray())
                 if (key.StartsWith("SHOJI_", StringComparison.Ordinal) ||
                     key is "WAYLAND_DISPLAY" or "WAYLAND_SOCKET" or "DISPLAY" or "DBUS_SESSION_BUS_ADDRESS")
@@ -116,7 +118,7 @@ internal static class NestedValidation
         string Dll(string project) => Path.Combine(root, $"dotnet/{project}/bin/Release/net10.0/{project}.dll");
         using var x = Start("Xvfb", "-displayfd", "1", "-nolisten", "tcp", "-auth", auth,
             "-screen", "0", "1600x1000x24", "-fbdir", dir);
-        Process? wm = null, client = null, second = null, probe = null;
+        Process? wm = null, client = null, second = null, probe = null, layer = null;
         try {
             var number = x.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
             if (!uint.TryParse(number, out var display)) throw new Exception("Xvfb did not allocate a display");
@@ -128,7 +130,7 @@ internal static class NestedValidation
             {
                 var timer = Stopwatch.StartNew();
                 while (!ready()) {
-                    if (wm.HasExited || x.HasExited || client?.HasExited == true || second?.HasExited == true)
+                    if (wm.HasExited || x.HasExited || client?.HasExited == true || second?.HasExited == true || layer?.HasExited == true)
                         throw new Exception($"Unexpected process exit during {stage}");
                     if (timer.Elapsed.TotalSeconds > 15)
                         throw new TimeoutException($"{stage} timed out ({string.Join(", ", Directory.GetFiles(dir).Select(Path.GetFileName))})");
@@ -193,6 +195,13 @@ internal static class NestedValidation
             Until("signal updates SVG and label after release", () => frame.Assets(start + 64, assetsRow, true));
             Key("Super_L+F5");
             Until("removing the label clears previous glyphs", () => frame.Assets(start + 64, assetsRow, true, hidden: true));
+            layer = Start(layerPath);
+            bool SurfaceColors(int bar, int popup) =>
+                frame.Marker(bar) == 700 && frame.Row == 10 &&
+                frame.Marker(popup) == 700 && frame.Row == 50;
+            Until("layer and child popup shaders", () => SurfaceColors(0xffff00, 0x00ffff));
+            Key("Super_L+F12");
+            Until("signal updates layer and preserves cached popup", () => SurfaceColors(0xff0000, 0x00ffff));
             foreach (var protocol in new[] { "kde", "xdg" }) {
                 probe = Start(probePath, protocol);
                 void Negotiate(string command, string expected, int color)
@@ -219,6 +228,13 @@ internal static class NestedValidation
                 probe.Dispose();
                 probe = null;
             }
+            Until("reload resets layer and reevaluates popup", () => SurfaceColors(0xffff00, 0x0000ff));
+            layer.StandardInput.Close();
+            if (!layer.WaitForExit(5000) || layer.ExitCode != 0) throw new Exception("Layer probe failed");
+            layer.Dispose();
+            layer = null;
+            Until("closing layer and popup clears both shaders", () =>
+                frame.Marker(0xffff00) < 0 && frame.Marker(0x0000ff) < 0);
             Until("reload repaints the same client", () => frame.Marker(0x27b653) == start);
             Until("reload restores initial services and retains unchanged child", () =>
                 Reaped("failure", 4) && Reaped("never", 3) &&
@@ -266,7 +282,7 @@ internal static class NestedValidation
                 throw new Exception("Compositor shutdown or IPC cleanup failed");
             Console.WriteLine("PASS compositor shutdown and IPC cleanup");
         } finally {
-            foreach (var process in new[] { probe, second, client, wm, x }) {
+            foreach (var process in new[] { layer, probe, second, client, wm, x }) {
                 if (process is null) continue;
                 if (!process.HasExited) {
                     using var stop = Process.Start("kill", ["-TERM", process.Id.ToString()]);
