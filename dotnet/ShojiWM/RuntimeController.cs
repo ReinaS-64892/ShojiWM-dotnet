@@ -15,3 +15,44 @@ public interface IRuntimeController
     /// Use a using statement for a single callback, or dispose in a later runtime callback.
     IDisposable SuppressSsdRebuild(SsdRebuildOptions? options = null);
 }
+
+public static class RuntimeControllerExtensions
+{
+    public static void WithSsdRebuildSuppressed(this IRuntimeController runtime, SsdRebuildOptions? options,
+        Action callback)
+    {
+        ArgumentNullException.ThrowIfNull(runtime);
+        ArgumentNullException.ThrowIfNull(callback);
+        using var suppression = runtime.SuppressSsdRebuild(options);
+        callback();
+    }
+
+    public static T WithSsdRebuildSuppressed<T>(this IRuntimeController runtime, SsdRebuildOptions? options,
+        Func<T> callback)
+    {
+        ArgumentNullException.ThrowIfNull(runtime);
+        ArgumentNullException.ThrowIfNull(callback);
+        using var suppression = runtime.SuppressSsdRebuild(options);
+        return callback();
+    }
+
+    /// Await this method inside a runtime callback that supports asynchronous handlers.
+    public static async Task WithSsdRebuildSuppressed(this IRuntimeController runtime, SsdRebuildOptions? options,
+        Func<Task> callback)
+    {
+        ArgumentNullException.ThrowIfNull(runtime);
+        ArgumentNullException.ThrowIfNull(callback);
+        using var suppression = runtime.SuppressSsdRebuild(options);
+        await callback();
+    }
+
+    /// Await this method inside a runtime callback that supports asynchronous handlers.
+    public static async Task<T> WithSsdRebuildSuppressed<T>(this IRuntimeController runtime, SsdRebuildOptions? options,
+        Func<Task<T>> callback)
+    {
+        ArgumentNullException.ThrowIfNull(runtime);
+        ArgumentNullException.ThrowIfNull(callback);
+        using var suppression = runtime.SuppressSsdRebuild(options);
+        return await callback();
+    }
+}

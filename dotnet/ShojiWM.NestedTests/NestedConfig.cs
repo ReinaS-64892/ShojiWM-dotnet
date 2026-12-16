@@ -155,9 +155,12 @@ public sealed class NestedConfig : IWindowConfig
         async ValueTask OnMoveAsync(PointerMoveEventSnapshot motion)
         {
             if (motion.Delta.X > 0 && IsClientMotion(motion)) {
-                await Task.Yield();
-                asyncCount++;
-                Recolor("#7264dc");
+                await config.Runtime.WithSsdRebuildSuppressed(
+                    new() { OnViolation = SsdRebuildPolicy.FallbackLast }, async () => {
+                        await Task.Yield();
+                        asyncCount++;
+                        Recolor("#7264dc");
+                    });
             }
         }
 

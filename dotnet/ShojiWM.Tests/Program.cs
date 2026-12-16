@@ -1252,6 +1252,80 @@ Test("SSD suppression respects stack order, copied filters and target destructio
     Check(updates.Committed.Signals.Suppressions.IsEmpty && updates.Committed.Signals.Held.IsEmpty);
 });
 
+Test("scoped SSD suppression releases after synchronous and asynchronous callbacks", () =>
+{
+    var updates = new RuntimeUpdates();
+    IRuntimeController runtime = updates;
+    var options = new SsdRebuildOptions { OnViolation = SsdRebuildPolicy.FallbackLast, WindowIds = ["one"] };
+    ISignal<int> source;
+    using (var call = updates.Begin()) {
+        source = updates.Create(0);
+        updates.BeginRender();
+        _ = source.Value;
+        updates.EndRender("one");
+        call.Complete();
+    }
+
+    void WriteWhileHeld()
+    {
+        source.Value++;
+        Check(updates.HoldingTree("one"));
+    }
+
+    void VerifyRelease(Action invoke)
+    {
+        using var call = updates.Begin();
+        invoke();
+        Check(!updates.HoldingTree("one"));
+        Check(call.Complete() is { DirtyWindowIds: ["one"] });
+        Check(updates.Committed.Signals.Suppressions.IsEmpty && updates.Committed.Signals.Held.IsEmpty);
+    }
+
+    const string failure = "callback failed";
+    VerifyRelease(() => runtime.WithSsdRebuildSuppressed(options, WriteWhileHeld));
+    VerifyRelease(() => Check(runtime.WithSsdRebuildSuppressed(options, () => {
+        WriteWhileHeld();
+        return 42;
+    }) == 42));
+    Action fail = () => {
+        WriteWhileHeld();
+        throw new InvalidOperationException(failure);
+    };
+    VerifyRelease(() => Check(Failure(() => runtime.WithSsdRebuildSuppressed(options, fail)) == failure));
+
+    VerifyRelease(() => HookContext.Invoke<int>(async _ => {
+        var pending = runtime.WithSsdRebuildSuppressed(options, async () => {
+            await Task.Yield();
+            WriteWhileHeld();
+        });
+        Check(!pending.IsCompleted);
+        WriteWhileHeld();
+        await pending;
+    }, 0));
+
+    void InvokeAsyncResult(bool shouldFail) => HookContext.Invoke<int>(async _ => {
+        var pending = runtime.WithSsdRebuildSuppressed(options, async () => {
+            await Task.Yield();
+            WriteWhileHeld();
+            if (shouldFail) throw new InvalidOperationException(failure);
+            return 42;
+        });
+        Check(!pending.IsCompleted);
+        WriteWhileHeld();
+        Check(await pending == 42);
+    }, 0);
+
+    VerifyRelease(() => {
+        var canceled = runtime.WithSsdRebuildSuppressed(options, () => {
+            WriteWhileHeld();
+            return Task.FromCanceled(new CancellationToken(canceled: true));
+        });
+        Check(canceled.IsCanceled);
+    });
+    VerifyRelease(() => InvokeAsyncResult(false));
+    VerifyRelease(() => Check(Failure(() => InvokeAsyncResult(true)) == failure));
+});
+
 Test("window dependencies retain overlapping decoration, placement and effect reads", () =>
 {
     var updates = new RuntimeUpdates();
