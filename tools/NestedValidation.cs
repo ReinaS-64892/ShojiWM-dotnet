@@ -102,9 +102,12 @@ internal static class NestedValidation
             Input("search", "--onlyvisible", "--name", "^Smithay$", "windowfocus", "--sync");
             Key("Super_L+F8");
             Until("key updates decoration color", () => frame.Marker(0xde3174) == start);
+            Key("Super_L+F6");
             Slide(socket);
             Until("intermediate animation frame", () => frame.Marker(0xde3174) - start is > 1 and < 63);
-            Until("final transform", () => frame.Marker(0xde3174) == start + 64);
+            Until("final transform with held decoration", () => frame.Marker(0xde3174) == start + 64);
+            Key("Super_L+F7");
+            Until("release applies delayed decoration", () => frame.Marker(0xf26734) == start + 64);
             Key("Super_L+Shift_L+r");
             Until("reload repaints the same client", () => frame.Marker(0x27b653) == start);
             Slide(socket);

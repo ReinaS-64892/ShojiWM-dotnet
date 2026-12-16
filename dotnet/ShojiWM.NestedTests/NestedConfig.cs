@@ -9,12 +9,25 @@ public sealed class NestedConfig : IWindowConfig
     private readonly AnimationVariable slide = new("slide");
     private readonly WindowStateKey<string> markerColor = new("marker", "#1375cd");
     private bool reloaded;
+    private ISignal<bool> highlight = null!;
+    private IDisposable? hold;
     private WaylandWindow? client;
     private IWindowStack stack = null!;
 
     public void Configure(IConfigBuilder config)
     {
         stack = config.CreateWindowStack();
+        highlight = config.Signals.Create(false);
+        config.Key.Bind("hold-highlight", "Super+F6", () => {
+            hold ??= config.Runtime.SuppressSsdRebuild(new() {
+                WindowIds = [client!.Id], OnViolation = SsdRebuildPolicy.FallbackLast,
+            });
+            highlight.Value = true;
+        });
+        config.Key.Bind("release-highlight", "Super+F7", () => {
+            hold?.Dispose();
+            hold = null;
+        });
         config.Key.Bind("raise", "Super+F9", () => stack.Raise(client!));
         config.Key.Bind("lower", "Super+F10", () => stack.Lower(client!));
         config.Key.Bind("recolor", "Super+F8", () => { if (client is not null) client.State(markerColor).Value = "#de3174"; });
@@ -62,7 +75,7 @@ public sealed class NestedConfig : IWindowConfig
         };
     }
 
-    private static CompositionNode Marker(IComponentContext hooks, bool primary, ISignal<string> color)
+    private CompositionNode Marker(IComponentContext hooks, bool primary, ISignal<string> color)
     {
         var active = hooks.UseState(false);
         var markerColor = hooks.UseState(color.Peek());
@@ -71,7 +84,8 @@ public sealed class NestedConfig : IWindowConfig
             return color.Subscribe(Sync).Dispose;
         });
         // Keep the click result under the pressed style until release.
-        var background = hooks.UseComputed(() => active.Value ? "#9e36ea" : markerColor.Value);
+        var background = hooks.UseComputed(() => highlight.Value ? "#f26734" :
+            active.Value ? "#9e36ea" : markerColor.Value);
         var marker = primary ? new Style { Height = 28, Signals = new() { Background = background } }
             : new Style { Height = 28, Background = "#4463bf" };
         return new Button {
