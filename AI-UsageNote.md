@@ -574,7 +574,24 @@ public WindowDecorationModeSnapshot DecorationPolicy(
 ```
 
 `context.Protocol` と `context.Reason` でプロトコルや判定理由を参照できます。
-判定は Open や FirstCommit を発生させません。ウィンドウ操作のないスナップショットを渡します。
+このメソッドにはウィンドウ操作のないスナップショットを渡します。
+
+上流の `COMPOSITOR.window.decoration.configure` に対応する
+`config.ConfigureDecoration` では、判定用の `WaylandWindow` が使えます。
+
+```csharp
+config.ConfigureDecoration((window, context) =>
+    context.CanNegotiate && window.Signals.AppId.Value == "example"
+        ? context.ClientPreference ?? WindowDecorationModeSnapshot.Server
+        : WindowDecorationModeSnapshot.Server);
+```
+
+登録済みの場合は `IWindowConfig.DecorationPolicy` より優先します。キー操作などの
+コールバックからも置換でき、次に compositor が方針を問い合わせたときから有効です。
+判定用の `window.Signals` と `window.State(key)` は同一 ID の判定間で保持し、
+通常の描画状態とは分けて管理します。判定は `Open` や `FirstCommit` を発生させません。
+判定中の `Close()` や `Focus()` などの操作は例外になります。判定用の状態は
+ウィンドウの終了通知または設定世代の終了で解放します。
 
 ### 周期タイマー
 

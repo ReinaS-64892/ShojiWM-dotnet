@@ -1272,6 +1272,38 @@ Test("window signal effects ignore equal icon and interaction contents and detac
     Check(graph.Windows.IsEmpty && graph.Effects.IsEmpty && graph.Values.IsEmpty && graph.Listeners.IsEmpty);
 });
 
+Test("decoration negotiation isolates live signals, actions and lifecycle across ID reuse", () =>
+{
+    var config = new NegotiationConfig();
+    using var session = new RuntimeSession(config);
+    session.LifecycleEnable(new("initial"));
+    var request = new DecorationPolicyRequest(snapshot, new() {
+        CanNegotiate = true, Protocol = WindowDecorationProtocolSnapshot.XdgDecorationV1,
+        Reason = WindowDecorationPolicyReasonSnapshot.ClientRequest, ClientPreference = WindowDecorationModeSnapshot.Client,
+    });
+    Check(session.DecorationPolicy(request).Mode == WindowDecorationModeSnapshot.Client);
+    var retained = config.Policy!;
+    Check(config.Count == 1 && config.Events.Count == 0);
+    var changed = Parse<WaylandWindowSnapshot>(fixture.Replace("Kitty", "Updated"));
+    session.DecorationPolicy(request with { Snapshot = changed });
+    Check(config.Count == 2 && retained.Title.Value == changed.Title && config.Events.Count == 0);
+    session.WindowClosed(new(snapshot.Id));
+    Check(config.Events.Count == 0);
+    session.DecorationPolicy(request);
+    Check(config.Count == 1 && retained != config.Policy);
+    Check(session.Evaluate(Evaluate()).Node.Props.Text == "0");
+    Check(config.Events.SequenceEqual(["open", "commit"]));
+    config.TryClose = true;
+    Check(Failure(() => session.DecorationPolicy(request)).Contains("Window actions"));
+    config.TryClose = false;
+    Check(Failure(() => session.InvokeKeyBinding(new("reject"))).Contains("rejected"));
+    Check(session.DecorationPolicy(request).Mode == WindowDecorationModeSnapshot.Client && config.Count == 2);
+    session.InvokeKeyBinding(new("replace"));
+    Check(session.DecorationPolicy(request).Mode == WindowDecorationModeSnapshot.Server);
+    session.WindowClosed(new(snapshot.Id));
+    Check(config.Events.SequenceEqual(["open", "commit", "close"]));
+});
+
 Test("toplevel opaque regions update independently of cached decorations and clear to default", () =>
 {
     var config = new SurfacePolicyConfig();
@@ -2502,6 +2534,33 @@ sealed class StackConfig : IWindowConfig
     public CompositionNode RenderWindow(WaylandWindow window, RenderContext context) => new ManagedWindow {
         Signals = new() { ZIndex = Stack.ZIndex(window) }, Children = [new ClientWindow()],
     };
+}
+
+sealed class NegotiationConfig : IWindowConfig
+{
+    private readonly WindowStateKey<int> count = new("count", 0);
+    public List<string> Events = [];
+    public WindowSignals? Policy;
+    public bool TryClose;
+    public int Count;
+    public void Configure(IConfigBuilder config)
+    {
+        config.Events.Open += _ => Events.Add("open");
+        config.Events.FirstCommit += _ => Events.Add("commit");
+        config.Events.Close += _ => Events.Add("close");
+        config.ConfigureDecoration((window, context) => {
+            Policy = window.Signals;
+            Count = ++window.State(count).Value;
+            if (TryClose) window.Close();
+            return context.ClientPreference ?? WindowDecorationModeSnapshot.Server;
+        });
+        void Replace() => config.ConfigureDecoration((_, _) => WindowDecorationModeSnapshot.Server);
+        config.Key.Bind("replace", "Super+R", Replace);
+        config.Key.Bind("reject", "Super+E", () => { Replace(); throw new Exception("rejected"); });
+    }
+
+    public CompositionNode RenderWindow(WaylandWindow window, RenderContext context) =>
+        new Label { Text = window.State(count).Value.ToString() };
 }
 
 sealed class SurfacePolicyConfig : IWindowConfig

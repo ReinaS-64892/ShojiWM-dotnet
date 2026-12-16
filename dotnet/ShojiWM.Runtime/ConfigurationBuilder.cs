@@ -4,6 +4,7 @@ internal sealed class ConfigurationBuilder : IConfigBuilder
 {
     internal List<IpcServer> Servers { get; } = [];
     private bool registering = true;
+    public void ConfigureDecoration(WindowDecorationResolver resolver) => Updates.ConfigureDecoration(resolver);
     public IWindowStack CreateWindowStack(int baseZIndex = 0, int step = 1) =>
         Updates.CreateWindowStack(baseZIndex, step);
 

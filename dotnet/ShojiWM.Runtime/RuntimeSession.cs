@@ -362,7 +362,11 @@ public sealed partial class RuntimeSession : IDisposable
             try { if (enabled) config?.OnDisable(reason); }
             finally { registrations.Updates.UnmountComponents(); }
         }
-        finally { enabled = false; startup = null; registrations.Clear(); windows.Clear(); actions.Clear(); }
+        finally {
+            policyState?.ClearSignals();
+            policyState = null;
+            enabled = false; startup = null; registrations.Clear(); windows.Clear(); actions.Clear();
+        }
     }
     public void Dispose()
     {

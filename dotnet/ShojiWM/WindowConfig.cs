@@ -2,6 +2,10 @@ using ShojiWM.Wire;
 
 namespace ShojiWM;
 
+/// Negotiation has separate per-window state. Window actions are unavailable.
+public delegate WindowDecorationModeSnapshot WindowDecorationResolver(
+    WaylandWindow window, WindowDecorationPolicyContextSnapshot context);
+
 public interface IWindowConfig
 {
     /// Return an immutable key covering non-signal inputs to RenderWindow and

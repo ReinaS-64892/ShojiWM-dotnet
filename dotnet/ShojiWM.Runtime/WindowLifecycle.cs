@@ -4,11 +4,30 @@ namespace ShojiWM.Runtime;
 
 public sealed partial class RuntimeSession
 {
+    // Policy can run before Open. Keep its signals and local state separate
+    // from the window used for composition, including for the same ID.
+    private RuntimeUpdates? policyState;
+
     internal WindowDecorationDecisionSnapshot DecorationPolicy(DecorationPolicyRequest request)
     {
-        var mode = RequireConfig().DecorationPolicy(ValidateSnapshot(request.Snapshot, null), request.Context);
-        if (!Enum.IsDefined(mode)) throw new InvalidOperationException("Unknown window decoration mode");
-        return new() { Mode = mode };
+        var config = RequireConfig();
+        var snapshot = ValidateSnapshot(request.Snapshot, null);
+        if (registrations.Updates.Events.Decoration is not { } resolve)
+            return Decision(config.DecorationPolicy(snapshot, request.Context));
+
+        var state = policyState ??= new();
+        using var changes = state.Begin();
+        var window = new WaylandWindow(snapshot, static _ =>
+            throw new InvalidOperationException("Window actions are unavailable during decoration negotiation")) {
+            Signals = state.ObserveSignals(snapshot), StateStore = state,
+        };
+        var decision = Decision(resolve(window, request.Context));
+        changes.Complete();
+        return decision;
+
+        static WindowDecorationDecisionSnapshot Decision(WindowDecorationModeSnapshot mode) =>
+            Enum.IsDefined(mode) ? new() { Mode = mode }
+                : throw new InvalidOperationException("Unknown window decoration mode");
     }
 
     private WaylandWindow Window(WaylandWindowSnapshot snapshot) =>
@@ -104,6 +123,7 @@ public sealed partial class RuntimeSession
     public HandlerInvocationResult WindowClosed(WindowClosedRequest request)
     {
         var current = RequireConfig();
+        policyState?.ReleaseClosedWindow(request.WindowId);
         using var changes = registrations.Updates.Begin();
         actions.Clear();
         try {

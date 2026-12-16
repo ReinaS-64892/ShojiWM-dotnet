@@ -6,6 +6,7 @@ internal sealed partial class RuntimeUpdates
 {
     internal sealed partial record Listeners
     {
+        internal WindowDecorationResolver? Decoration { get; init; }
         internal Action<WaylandWindow>? Open { get; init; }
         internal Action<WaylandWindow>? InitialConfigure { get; init; }
         internal Action<WaylandWindow, bool>? Focus { get; init; }
@@ -19,6 +20,12 @@ internal sealed partial class RuntimeUpdates
         internal Action<WaylandWindow, WindowFullscreenRequestEventSnapshot>? WindowFullscreenRequest { get; init; }
         internal Action<WaylandWindow, WindowActivateRequestEventSnapshot>? WindowActivateRequest { get; init; }
     }
+    internal void ConfigureDecoration(WindowDecorationResolver resolver)
+    {
+        ArgumentNullException.ThrowIfNull(resolver);
+        Events = Events with { Decoration = resolver };
+    }
+
     public event Action<WaylandWindow> Open
     {
         add => Events = Events with { Open = Events.Open + value };

@@ -3,6 +3,8 @@ namespace ShojiWM;
 /// Registrations are scoped to one configuration generation.
 public interface IConfigBuilder
 {
+    /// Replace the resolver used on the next decoration negotiation.
+    void ConfigureDecoration(WindowDecorationResolver resolver);
     IWindowStack CreateWindowStack(int baseZIndex = 0, int step = 1);
     IIpcServer CreateIpcServer(string? socketPath = null);
     IDebugController Debug { get; }
