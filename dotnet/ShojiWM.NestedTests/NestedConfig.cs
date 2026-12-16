@@ -64,8 +64,7 @@ public sealed class NestedConfig : IWindowConfig
         var markerColor = hooks.UseState(color.Peek());
         hooks.UseEffect(() => {
             void Sync() => markerColor.Value = color.Peek();
-            color.Changed += Sync;
-            return () => color.Changed -= Sync;
+            return color.Subscribe(Sync).Dispose;
         });
         // Keep the click result under the pressed style until release.
         var background = hooks.UseComputed(() => active.Value ? "#9e36ea" : markerColor.Value);

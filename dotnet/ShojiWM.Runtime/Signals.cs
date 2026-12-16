@@ -73,7 +73,7 @@ internal sealed partial class RuntimeUpdates : ISignals
 
         internal SignalGraph WithoutSources(object[] sources)
         {
-            var graph = this;
+            var graph = WithoutSubscriptions(sources);
             var effects = Effects;
             if (sources.Length > 0) {
                 // Other windows or layers may have read these signals.
@@ -93,7 +93,7 @@ internal sealed partial class RuntimeUpdates : ISignals
             return graph with {
                 Effects = effects,
                 Values = Values.RemoveRange(sources),
-                Listeners = Listeners.RemoveRange(sources)
+                Listeners = graph.Listeners.RemoveRange(sources)
             };
         }
     }
@@ -150,6 +150,7 @@ internal sealed partial class RuntimeUpdates : ISignals
                 if (graph.Readers.TryGetValue(this, out var targets))
                     foreach (var target in targets)
                         owner.Invalidate(target, graph.Scopes.GetValueOrDefault(target)?.GetValueOrDefault(this));
+                owner.Notify(this);
                 if (graph.Listeners.TryGetValue(this, out var listener)) listener();
             }
         }
@@ -161,6 +162,11 @@ internal sealed partial class RuntimeUpdates : ISignals
                 throw new ObjectDisposedException("Component");
         }
         public void Update(Func<T, T> update) => Value = update(Peek());
+        public IDisposable Subscribe(Action listener)
+        {
+            CheckMounted();
+            return owner.Subscribe(this, listener);
+        }
         public event Action Changed
         {
             add { CheckMounted(); owner.Listen(this, value, true); }
@@ -171,10 +177,7 @@ internal sealed partial class RuntimeUpdates : ISignals
     private void Listen(object source, Action callback, bool add)
     {
         CheckActive();
-        var listeners = Graph.Listeners;
-        listeners.TryGetValue(source, out var current);
-        var next = add ? current + callback : current - callback;
-        Graph = Graph with { Listeners = next is null ? listeners.Remove(source) : listeners.SetItem(source, next) };
+        Graph = Graph.WithListener(source, callback, add);
     }
 
     // A published result holds only the value and source versions. Keeping the
@@ -182,6 +185,7 @@ internal sealed partial class RuntimeUpdates : ISignals
     internal sealed class Tracked<T>(T value, (object Source, ulong Version)[]? dependencies)
     {
         internal T Value => value;
+        internal IEnumerable<object> Inputs => dependencies?.Select(d => d.Source) ?? [];
 
         internal bool TryReuse(RuntimeUpdates owner, bool subscribe = true)
         {
@@ -213,7 +217,7 @@ internal sealed partial class RuntimeUpdates : ISignals
         }
     }
 
-    private sealed class Derived<T>(RuntimeUpdates owner, Func<T> compute) : IReadOnlySignal<T>
+    private sealed class Derived<T>(RuntimeUpdates owner, Func<T> compute, object? identity = null) : IReadOnlySignal<T>
     {
         private Tracked<T>? cached;
         private bool computing;
@@ -221,17 +225,28 @@ internal sealed partial class RuntimeUpdates : ISignals
         public T Value => Read(true);
         public T Peek() => Read(false);
 
+        public IDisposable Subscribe(Action listener)
+        {
+            var signal = identity ?? this;
+            var subscription = owner.Subscribe(signal, listener);
+            if (cached is not null && !owner.Graph.Observations.ContainsKey(signal))
+                owner.ObserveComputed(signal, cached, notify: false);
+            return subscription;
+        }
+
         private T Read(bool subscribe)
         {
             if (computing) throw new InvalidOperationException("Circular computed signal");
-            if (cached is not null && cached.TryReuse(owner, subscribe)) return cached.Value;
-            computing = true;
-            try {
-                cached = owner.Track(compute, subscribe);
-                return cached.Value;
-            } finally {
-                computing = false;
+            var signal = identity ?? this;
+            var reuse = cached is not null && cached.TryReuse(owner, subscribe);
+            if (!reuse) {
+                computing = true;
+                try { cached = owner.Track(compute, subscribe); }
+                finally { computing = false; }
             }
+            var result = cached!;
+            owner.ObserveComputed(signal, result, notify: true, reused: reuse);
+            return result.Value;
         }
     }
 

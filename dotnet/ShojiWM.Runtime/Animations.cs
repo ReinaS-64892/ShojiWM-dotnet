@@ -23,6 +23,7 @@ internal sealed partial class RuntimeUpdates
         internal ISignal<double> Source => source;
         public double Value => source.Value;
         public double Peek() => source.Peek();
+        public IDisposable Subscribe(Action listener) => source.Subscribe(listener);
     }
 
     internal sealed record Timeline(Progress Track, double StartMs, double Duration, double From, AnimationStartOptions Options);

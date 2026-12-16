@@ -234,10 +234,10 @@ reload 後の同じ Wayland クライアントの再描画、IPC の再接続、
 | input | 対応（共通・機器別設定、追加・変更・削除通知、配列変更） | 実機での入力確認 |
 | output | 対応（拡張・ミラー・無効化、設定と変更通知） | 実機でのモード変更確認 |
 | cursor / pointer | 一部（テーマ、サイズ、再読込、修飾キー、移動・スワイプの同期・非同期購読、解除、変更ノード・次回実行時刻の通知） | 上流でのノード通知の利用、実機検証 |
-| window.composition | 一部（ManagedWindow、ShaderEffect、WindowBorder、Box、Label、Button、AppIcon、Image、ClientWindow、FontWeight、Fragment、キー付き子要素、ReactiveChildren、文字列・画像・スタイル・配置のシグナル） | 仮想画面でボタンと背景色を確認済み、画像・テキストの描画確認 |
+| window.composition | 一部（ManagedWindow、ShaderEffect、WindowBorder、Box、Label、Button、AppIcon、Image、ClientWindow、FontWeight、Fragment、キー付き子要素、ReactiveChildren、関数コンポーネントとフック、文字列・画像・スタイル・配置のシグナル） | 仮想画面でボタンと背景色を確認済み、画像・テキストの描画確認 |
 | window.decoration / event | 一部（装飾方針、評価、プレビュー、クリック、ホバー、押下状態、open、initial configure、first commit、focus、start close、close） | 仮想画面で移動後のボタン操作を確認済み、装飾方針の切り替え確認 |
 | window の操作と要求 | 一部（移動・リサイズ通知、最大化・最小化・全画面・activate 要求への応答、close、focus などの発行、スナップショットのシグナル、変形と透明度のシグナル追跡） | 仮想画面で平行移動と重なり順を確認済み、拡縮・透明度の描画確認 |
-| signals / scheduler / runtime | 一部（ウィンドウ単位の依存追跡・状態、派生値のキャッシュ、同期 effect、ルート・子要素の依存追跡、変更ノード・配置の通知、C ABI の部分木転送、SchedulerTick、次回実行時刻） | 仮想画面でシグナルによる色変更を確認済み、部分更新の描画負荷測定 |
+| signals / scheduler / runtime | 一部（ウィンドウ単位の依存追跡・状態、派生値のキャッシュ、Map、読み取り専用シグナルの購読、同期 effect、ルート・子要素の依存追跡、変更ノード・配置の通知、C ABI の部分木転送、SchedulerTick、次回実行時刻） | 仮想画面でシグナルによる色変更を確認済み、部分更新の描画負荷測定 |
 | animation / effect | 一部（数値シグナルの補間と繰り返し、配置・変形、矩形・オフセット・透明度のアニメーション予約と取消、装飾シェーダー、背景・ウィンドウ効果） | 仮想画面で移動の補間を確認済み、シェーダーの描画確認 |
 | layer / popup | 一部（出力別の効果、ポップアップの不透明領域方針、レイヤー通知、位置・属性のシグナル、作業領域、レイヤー効果のシグナル依存と数値アニメーション） | 実画面での確認 |
 | debug | 対応（FPS 表示・プロファイルの変更、reload 時の解除） | 実画面での表示確認 |
@@ -589,6 +589,14 @@ public void Configure(IConfigBuilder config)
 計算内で `Peek()` した値や通常の C# フィールドの変更は再計算の契機になりません。
 `var length = title.Map(text => text.Length);` は読み取りのたびに変換します。
 `length.Value` は元のシグナルを追跡し、`length.Peek()` は元の値を追跡せずに変換します。
+読み取り専用シグナルも `var subscription = title.Subscribe(() => Console.WriteLine(title.Peek()));`
+で購読できます。解除はランタイムのコールバック内で `subscription.Dispose()` を呼びます。
+同じシグナルへの同じデリゲートの登録は一つにまとめ、通知中の追加・解除は次の通知から反映します。
+
+- `Map` は元のシグナルの通知を転送します。変換結果が同じでも通知されます。
+- `Computed` と `UseComputed` の購読だけでは計算を始めません。初回の計算、依存先の変更による無効化、再計算での値の変化を通知します。無効化から次の読み取りまでは変更を一回にまとめます。通知内で値を読むと再計算の通知も同期的に届くことがあります。
+- `UseEffect` 内で登録した購読は effect の終了時にも解除します。ウィンドウやレイヤーの破棄時には関連するフィールドの購読を解放します。
+
 書き込み可能なシグナルの `Changed` には `+=` と `-=` で購読・解除できます。
 同じ値の判定は `EqualityComparer<T>.Default` を使います。
 

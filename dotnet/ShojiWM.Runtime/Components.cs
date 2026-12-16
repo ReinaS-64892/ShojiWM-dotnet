@@ -23,8 +23,13 @@ internal sealed partial class RuntimeUpdates
             return WithoutSources(sources) with { HookValues = HookValues.RemoveRange(sources) };
         }
 
-        internal SignalGraph WithoutComponents(string id) => Components.TryGetValue(id, out var previous)
-            ? DropInstances(previous.Values) with { Components = Components.Remove(id) } : this;
+        internal SignalGraph WithoutComponents(string id)
+        {
+            if (!Components.TryGetValue(id, out var previous)) return this;
+            var graph = DropInstances(previous.Values);
+            foreach (var effect in Slots(previous.Values)) graph = graph.WithoutEffectSubscriptions(effect);
+            return graph with { Components = Components.Remove(id) };
+        }
     }
 
     internal sealed class ComponentPass(RuntimeUpdates owner, string id, bool preview)
@@ -63,9 +68,17 @@ internal sealed partial class RuntimeUpdates
         Graph = Graph with { Components = Graph.Components.SetItem(id, pass.Next) };
         foreach (var (old, next) in pass.Layout.Concat(pass.Effects)) {
             if (old is not null) Retire(old);
-            next.Start();
+            StartEffect(next);
             (started ??= []).Add(next);
         }
+    }
+
+    private void StartEffect(EffectSlot slot)
+    {
+        var saved = subscribingEffect;
+        subscribingEffect = slot;
+        try { slot.Start(); }
+        finally { subscribingEffect = saved; }
     }
 
     internal enum Phase { Layout, Effect, Cleanup }
@@ -110,6 +123,7 @@ internal sealed partial class RuntimeUpdates
     {
         (retired ??= []).Add(slot);
         slot.Stop();
+        Graph = Graph.WithoutEffectSubscriptions(slot);
     }
 
     internal void AcceptComponents()
@@ -133,7 +147,7 @@ internal sealed partial class RuntimeUpdates
         Graph = previous;
         if (retired is not null)
             foreach (var slot in retired)
-                if (slot.Kind != Phase.Cleanup) TryRestore(slot.Start);
+                if (slot.Kind != Phase.Cleanup) TryRestore(() => StartEffect(slot));
         AcceptComponents();
 
         static void TryRestore(Action callback)
@@ -149,6 +163,7 @@ internal sealed partial class RuntimeUpdates
             ?? throw new ObjectDisposedException("Component");
         public T Value => Signal.Value;
         public T Peek() => Signal.Peek();
+        public IDisposable Subscribe(Action listener) => Signal.Subscribe(listener);
     }
 
     private sealed record Memo<T>(T Value, object?[] Dependencies);
@@ -185,7 +200,7 @@ internal sealed partial class RuntimeUpdates
         {
             var signal = Prior<ComponentComputed<T>>() ?? new ComponentComputed<T>(owner);
             next.Sources.Add(signal);
-            owner.Graph = owner.Graph with { HookValues = owner.Graph.HookValues.SetItem(signal, owner.Computed(compute)) };
+            owner.Graph = owner.Graph with { HookValues = owner.Graph.HookValues.SetItem(signal, new Derived<T>(owner, compute, signal)) };
             return Save(signal);
         }
 

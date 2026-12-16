@@ -4,6 +4,7 @@ public interface IReadOnlySignal<out T>
 {
     T Value { get; }
     T Peek();
+    IDisposable Subscribe(Action listener);
 }
 
 public static class SignalExtensions
@@ -20,6 +21,7 @@ public static class SignalExtensions
     {
         public TResult Value => map(source.Value);
         public TResult Peek() => map(source.Peek());
+        public IDisposable Subscribe(Action listener) => source.Subscribe(listener);
     }
 }
 
@@ -42,10 +44,21 @@ public interface ISignals
 // The runtime removes all sources together when a window or layer disappears.
 internal sealed class SnapshotFields : List<object>
 {
+    private sealed class EmptySubscription : IDisposable
+    {
+        internal static readonly EmptySubscription Instance = new();
+        public void Dispose() { }
+    }
+
     private sealed class Field<T>(T initial, ISignal<T>? source) : IReadOnlySignal<T>
     {
         public T Value => source is null ? initial : source.Value;
         public T Peek() => source is null ? initial : source.Peek();
+        public IDisposable Subscribe(Action listener)
+        {
+            ArgumentNullException.ThrowIfNull(listener);
+            return source?.Subscribe(listener) ?? EmptySubscription.Instance;
+        }
         internal void Update(T value) => source!.Value = value;
     }
 

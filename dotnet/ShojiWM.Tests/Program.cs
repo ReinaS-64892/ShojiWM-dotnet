@@ -1147,6 +1147,174 @@ Test("window render inputs separate root, child and effect dependencies", () =>
     Check(config.Roots == 5 && config.Renders == 5);
 });
 
+Test("component subscriptions survive rollback and detach from shared signals on removal and failed close", () =>
+{
+    var config = new SubscriptionConfig();
+    using var session = new RuntimeSession(config);
+    session.LifecycleEnable(new("initial"));
+    session.Evaluate(Evaluate());
+    config.Version = 2;
+    Check(Failure(() => session.Publish<EvaluateRequest, int>(snapshot.Id, Evaluate(), (s, r) => {
+        s.Evaluate(r);
+        throw new InvalidOperationException("rejected");
+    })) == "rejected");
+    session.InvokeKeyBinding(new("tick"));
+    Check(config.Seen.SequenceEqual([1]));
+    session.Evaluate(Evaluate());
+    session.InvokeKeyBinding(new("tick"));
+    Check(config.Seen.SequenceEqual([1, 2]));
+    config.Version = 0;
+    session.Evaluate(Evaluate());
+    session.InvokeKeyBinding(new("tick"));
+    Check(config.Seen.SequenceEqual([1, 2]));
+    config.Version = 3;
+    session.Evaluate(Evaluate());
+    Check(Failure(() => session.Publish<WindowClosedRequest, int>(null, new(snapshot.Id), (s, r) => {
+        s.WindowClosed(r);
+        throw new InvalidOperationException("rejected");
+    })) == "rejected");
+    session.InvokeKeyBinding(new("tick"));
+    Check(config.Seen.SequenceEqual([1, 2]));
+});
+
+Test("read-only subscriptions preserve notification order and roll back subscription edits", () =>
+{
+    var updates = new RuntimeUpdates();
+    ISignal<int> source;
+    IDisposable first, second;
+    var log = new List<string>();
+    using (var call = updates.Begin()) {
+        source = updates.Create(0);
+        var parity = source.Map(n => n % 2);
+        Action extra = () => log.Add("extra");
+        IDisposable? other = null;
+        first = parity.Subscribe(() => {
+            log.Add("first");
+            other!.Dispose();
+            source.Subscribe(extra);
+        });
+        Action listener = () => log.Add("second");
+        other = source.Subscribe(listener);
+        second = parity.Subscribe(listener);
+        source.Value = 0;
+        source.Value = 2;
+        Check(log.SequenceEqual(["first", "second"]));
+        source.Value = 4;
+        Check(log.SequenceEqual(["first", "second", "first", "extra"]));
+        call.Complete();
+    }
+    using (updates.Begin()) {
+        first.Dispose();
+        source.Subscribe(() => log.Add("discard"));
+        source.Value = 6;
+        Check(log.TakeLast(2).SequenceEqual(["extra", "discard"]));
+        log.Clear();
+    }
+    using (var call = updates.Begin()) {
+        source.Value = 6;
+        Check(log.SequenceEqual(["first", "extra"]));
+        first.Dispose();
+        second.Dispose();
+        first.Dispose();
+        source.Value = 7;
+        Check(log.SequenceEqual(["first", "extra", "extra"]));
+        call.Complete();
+    }
+});
+
+Test("computed subscriptions are lazy, coalesce invalidations and follow conditional reads", () =>
+{
+    var updates = new RuntimeUpdates();
+    ISignal<int> source;
+    ISignal<bool> enabled;
+    IReadOnlySignal<int> derived;
+    IDisposable subscription;
+    var calls = 0;
+    var runs = 0;
+    using (var call = updates.Begin()) {
+        source = updates.Create(0);
+        enabled = updates.Create(true);
+        derived = updates.Computed(() => { runs++; return enabled.Value ? source.Value % 2 : -1; });
+        subscription = derived.Subscribe(() => calls++);
+        source.Value = 1;
+        Check(runs == 0 && calls == 0);
+        Check(derived.Peek() == 1 && calls == 1 && runs == 1);
+        source.Value = 2;
+        source.Value = 3;
+        Check(calls == 2 && runs == 1);
+        Check(derived.Value == 1 && calls == 2 && runs == 2);
+        source.Value = 4;
+        Check(calls == 3 && derived.Peek() == 0 && calls == 4);
+        call.Complete();
+    }
+    using (updates.Begin()) {
+        enabled.Value = false;
+        Check(derived.Value == -1 && calls == 6);
+        source.Value = 7;
+        Check(calls == 6);
+        subscription.Dispose();
+    }
+    using (var call = updates.Begin()) {
+        source.Value = 5;
+        Check(calls == 7 && derived.Value == 1 && calls == 8);
+        enabled.Value = false;
+        Check(derived.Value == -1 && calls == 10);
+        source.Value = 6;
+        Check(calls == 10);
+        subscription.Dispose();
+        enabled.Value = true;
+        Check(calls == 10);
+        call.Complete();
+    }
+    var graph = updates.Committed.Signals;
+    Check(graph.Subscriptions.IsEmpty && graph.Observations.IsEmpty && graph.Listeners.IsEmpty);
+});
+
+Test("computed listeners may read immediately and retry an aborted first read", () =>
+{
+    var updates = new RuntimeUpdates();
+    ISignal<int> source;
+    IReadOnlySignal<int> result;
+    var seen = new List<int>();
+    using (var call = updates.Begin()) {
+        source = updates.Create(1);
+        result = updates.Computed(() => source.Value + 1);
+        result.Subscribe(() => seen.Add(result.Peek()));
+        call.Complete();
+    }
+    using (updates.Begin()) Check(result.Peek() == 2);
+    using (var call = updates.Begin()) {
+        Check(result.Peek() == 2);
+        source.Value = 2;
+        Check(seen.SequenceEqual([2, 2, 3, 3]));
+        call.Complete();
+    }
+});
+
+Test("window close detaches snapshot, animation and computed subscriptions", () =>
+{
+    var updates = new RuntimeUpdates();
+    using var call = updates.Begin();
+    var live = updates.ObserveSignals(snapshot);
+    var title = live.Title.Map(t => t?.Length ?? 0);
+    var length = updates.Computed(() => title.Value);
+    var previous = length.Peek();
+    var changes = 0;
+    title.Subscribe(() => changes++);
+    length.Subscribe(() => changes++);
+    var animation = updates.Animation(new(snapshot.Id));
+    var slide = new AnimationVariable("slide");
+    animation.Signal(slide).Subscribe(() => changes++);
+    animation.Start(slide, new() { From = 1, To = 2, Duration = 100 });
+    Check(changes == 1);
+    updates.ObserveSignals(Parse<WaylandWindowSnapshot>(Json(snapshot).Replace("Kitty", "Changed")));
+    Check(changes == 3 && length.Peek() != previous && changes == 4);
+    updates.ForgetWindow(snapshot.Id);
+    call.Complete();
+    var graph = updates.Committed.Signals;
+    Check(graph.Subscriptions.IsEmpty && graph.Observations.IsEmpty && graph.Listeners.IsEmpty);
+});
+
 Test("mapped signals transform each read and track only the original sources", () =>
 {
     var updates = new RuntimeUpdates();
@@ -1663,6 +1831,29 @@ sealed class LiveWindowConfig : IWindowConfig
             Roots++;
         }
         return new Label(window.Signals.Title);
+    }
+}
+
+sealed class SubscriptionConfig : IWindowConfig
+{
+    public int Version = 1;
+    public List<int> Seen = [];
+    private ISignal<int> count = null!;
+    public void Configure(IConfigBuilder config)
+    {
+        count = config.Signals.Create(0);
+        config.Key.Bind("tick", "Super+F9", () => count.Value++);
+    }
+    public CompositionNode RenderWindow(WaylandWindow window, RenderContext context)
+    {
+        var version = Version;
+        return version == 0 ? new Box() : new Component(hooks => {
+            hooks.UseEffect(() => {
+                var state = new { Version = version };
+                return count.Subscribe(() => Seen.Add(state.Version)).Dispose;
+            }, version);
+            return new Label { Text = "subscribed" };
+        });
     }
 }
 
