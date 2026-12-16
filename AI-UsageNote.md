@@ -864,6 +864,19 @@ config.Events.PointerMoveAsync += motion =>
 ハンドルの操作と保留中の更新は
 コールバックや結果のエンコードに失敗した場合に元に戻ります。
 
+### SSD 再構築の抑制を調べる
+
+起動時に `SHOJI_SSD_SUPPRESSION_DEBUG=1` を設定すると、標準出力に
+`ssd-suppression`、イベント名、JSON が一行ずつ出ます。上流 TS と同様に
+`0` も有効です。無効にするには変数を削除するか空にしてください。
+
+- `runtime-suppress-begin` と `runtime-suppress-release` の `id` で同じハンドルを追えます。`stackDepth` は開始後または解除後の深さです。
+- `runtime-suppress-delay` の `scope` と `id` は保留した変更の種類と対象です。`suppression.id` はその変更を保留したハンドルです。
+- `runtime-suppress-flush-targets` は対象別の更新、`runtime-suppress-flush-runtime` は全体更新を要求します。
+- `runtime-collect-dirty` は Rust 側でまとめた通知の内容です。`dirtyManagedWindowIds` と `dirtyWindowNodeIds` で配置とノードの更新を区別できます。レイヤーと全体更新は scheduler tick に載るため、ウィンドウの通知と別の行になることがあります。
+
+抑制の判断はコールバック中に記録するため、後でロールバックされた操作もログに残ります。
+
 ### 子要素の再構築を省く
 
 `RenderWindow` 内で、シグナルに応じて変化する部分を `ReactiveChildren` に分けられます。

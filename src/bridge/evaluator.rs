@@ -163,7 +163,53 @@ struct RuntimeState {
     windows: BTreeMap<String, CachedWindow>,
 }
 
+// The public reply types share window fields, but only a scheduler tick
+// carries global and layer invalidations. Log the final, merged delivery.
+static DEBUG_SSD: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+    std::env::var_os("SHOJI_SSD_SUPPRESSION_DEBUG").is_some_and(|v| !v.is_empty())
+});
+
+fn log_dirty(
+    global: bool,
+    layers: &[String],
+    windows: &[String],
+    managed: &[String],
+    nodes: &HashMap<String, Vec<String>>,
+    actions: &[shojiwm_lib::ssd::RuntimeWindowAction],
+    delay: Option<u64>,
+) {
+    use std::io::Write;
+    if !*DEBUG_SSD || (!global && layers.is_empty() && windows.is_empty()) {
+        return;
+    }
+    let details = serde_json::json!({
+        "runtimeDirty": global,
+        "dirtyWindowIds": windows,
+        "dirtyLayerIds": layers,
+        "dirtyManagedWindowIds": managed,
+        "dirtyWindowNodeIds": nodes,
+        "dirtyLayerNodeIds": {},
+        "actions": actions.iter().map(|action| serde_json::json!({
+            "windowId": action.window_id, "action": action.action,
+        })).collect::<Vec<_>>(),
+        "nextPollInMs": delay,
+    });
+    let _ = writeln!(
+        std::io::stdout(),
+        "ssd-suppression runtime-collect-dirty {details}"
+    );
+}
+
 impl RuntimeState {
+    fn next_delay(&self, next_close: Option<u64>) -> Option<u64> {
+        if self.runtime_dirty || !self.notify.is_empty() || !self.dirty_layers.is_empty() {
+            // Ask for a tick to deliver invalidations absent from this reply.
+            Some(0)
+        } else {
+            self.scheduler.delay().into_iter().chain(next_close).min()
+        }
+    }
+
     fn invalidate(&mut self, id: String, scope: DirtyScope) {
         self.notify.insert(id.clone());
         match self.stale.entry(id) {
@@ -409,7 +455,10 @@ impl DotNetDecorationEvaluator {
         // These public reply types have the same invalidation fields but
         // no common trait. Keep synchronous and asynchronous delivery aligned.
         macro_rules! deliver {
-            ($reply:ident, $dirty:expr) => {{
+            ($reply:ident, $dirty:expr) => {
+                deliver!($reply, $dirty, false, &[])
+            };
+            ($reply:ident, $dirty:expr, $global:expr, $layers:expr) => {{
                 if !state.notify.is_empty() {
                     state.drain_windows(
                         &mut $reply.dirty_window_ids,
@@ -420,30 +469,34 @@ impl DotNetDecorationEvaluator {
                         *dirty = true;
                     }
                 }
-                &mut $reply.next_poll_in_ms
+                $reply.next_poll_in_ms = state.next_delay(next_close);
+                log_dirty(
+                    $global,
+                    $layers,
+                    &$reply.dirty_window_ids,
+                    &$reply.dirty_managed_window_ids,
+                    &$reply.dirty_window_node_ids,
+                    &$reply.actions,
+                    $reply.next_poll_in_ms,
+                );
             }};
         }
-        let delay = match reply {
-            RuntimeReply::LayerEffects(r) => &mut r.next_poll_in_ms,
-            RuntimeReply::PopupEffects(r) => &mut r.next_poll_in_ms,
-            RuntimeReply::Evaluation(r) => &mut r.next_poll_in_ms,
-            RuntimeReply::CachedEvaluation(r) => &mut r.next_poll_in_ms,
+        match reply {
+            RuntimeReply::LayerEffects(r) => r.next_poll_in_ms = state.next_delay(next_close),
+            RuntimeReply::PopupEffects(r) => r.next_poll_in_ms = state.next_delay(next_close),
+            RuntimeReply::Evaluation(r) => r.next_poll_in_ms = state.next_delay(next_close),
+            RuntimeReply::CachedEvaluation(r) => r.next_poll_in_ms = state.next_delay(next_close),
             RuntimeReply::Handler(r) => deliver!(r, None::<&mut bool>),
             RuntimeReply::WindowMove(r) => deliver!(r, Some(&mut r.dirty)),
             RuntimeReply::WindowResize(r) => deliver!(r, Some(&mut r.dirty)),
             RuntimeReply::WindowStateRequest(r) => deliver!(r, Some(&mut r.dirty)),
             RuntimeReply::PointerHook(r) => deliver!(r, Some(&mut r.dirty)),
             RuntimeReply::KeyBinding(r) => deliver!(r, Some(&mut r.dirty)),
-            RuntimeReply::SchedulerTick(r) => deliver!(r, Some(&mut r.dirty)),
-            _ => return Ok(()),
-        };
-        *delay = if !state.runtime_dirty && state.notify.is_empty() && state.dirty_layers.is_empty()
-        {
-            state.scheduler.delay().into_iter().chain(next_close).min()
-        } else {
-            // Ask for a tick to deliver invalidations absent from this reply.
-            Some(0)
-        };
+            RuntimeReply::SchedulerTick(r) => {
+                deliver!(r, Some(&mut r.dirty), r.runtime_dirty, &r.dirty_layer_ids)
+            }
+            _ => {}
+        }
         Ok(())
     }
 
@@ -758,6 +811,15 @@ impl DotNetDecorationEvaluator {
         if state.runtime_dirty || !state.dirty_layers.is_empty() {
             result.next_poll_in_ms = Some(0);
         }
+        log_dirty(
+            false,
+            &[],
+            &result.dirty_window_ids,
+            &result.dirty_managed_window_ids,
+            &result.dirty_window_node_ids,
+            &result.actions,
+            result.next_poll_in_ms,
+        );
         self.runtime_host
             .send(HostMessage::PointerHookResult(result));
         Ok(())

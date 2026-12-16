@@ -1383,6 +1383,92 @@ Test("SSD suppression respects stack order, copied filters and target destructio
     Check(updates.Committed.Signals.Suppressions.IsEmpty && updates.Committed.Signals.Held.IsEmpty);
 });
 
+Test("SSD suppression diagnostics report nested scopes and delayed targets", () =>
+{
+    const string debugVariable = "SHOJI_SSD_SUPPRESSION_DEBUG";
+    const string prefix = "ssd-suppression ";
+    var previousDebug = Environment.GetEnvironmentVariable(debugVariable);
+    var previousOutput = Console.Out;
+    using var output = new StringWriter();
+    string enabledLog;
+    try {
+        Console.SetOut(output);
+        Environment.SetEnvironmentVariable(debugVariable, "0");
+        ExerciseSuppression();
+        enabledLog = output.ToString();
+
+        output.GetStringBuilder().Clear();
+        Environment.SetEnvironmentVariable(debugVariable, null);
+        ExerciseSuppression();
+        Check(output.ToString().Length == 0);
+    } finally {
+        Console.SetOut(previousOutput);
+        Environment.SetEnvironmentVariable(debugVariable, previousDebug);
+    }
+
+    var events = enabledLog.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        .Select(line => {
+            Check(line.StartsWith(prefix, StringComparison.Ordinal), line);
+            var jsonStart = line.IndexOf(' ', prefix.Length);
+            Check(jsonStart > prefix.Length, line);
+            return (Name: line[prefix.Length..jsonStart], Details: Parse<JsonElement>(line[(jsonStart + 1)..]));
+        }).ToArray();
+    Check(events.Select(item => item.Name).SequenceEqual([
+        "runtime-suppress-begin", "runtime-suppress-begin", "runtime-suppress-delay", "runtime-suppress-not-applicable",
+        "runtime-suppress-release", "runtime-suppress-flush-targets", "runtime-suppress-release",
+    ]), enabledLog);
+
+    var outer = events[0].Details;
+    var inner = events[1].Details;
+    var outerId = outer.GetProperty("id").GetUInt64();
+    var innerId = inner.GetProperty("id").GetUInt64();
+    Check(outerId != innerId && outer.GetProperty("stackDepth").GetInt32() == 1);
+    Check(inner.GetProperty("stackDepth").GetInt32() == 2 && inner.GetProperty("allowManagedWindowOnly").GetBoolean());
+    Check(inner.GetProperty("onViolation").GetString() == "fallback-last");
+    Check(Ids(inner, "windowIds") is ["one"] && Ids(inner, "layerIds") is ["panel"]);
+    Check(Ids(inner, "delayedDirtyWindows").Length == 0 && Ids(inner, "delayedDirtyLayers").Length == 0);
+
+    var delay = events[2].Details;
+    Check(delay.GetProperty("scope").GetString() == "window-structure" && delay.GetProperty("id").GetString() == "one");
+    var skipped = events[3].Details;
+    Check(skipped.GetProperty("scope").GetString() == "layer-structure" && skipped.GetProperty("id").GetString() == "other");
+    foreach (var state in new[] { delay.GetProperty("suppression"), skipped.GetProperty("suppression") }) {
+        Check(state.GetProperty("id").GetUInt64() == innerId && state.GetProperty("stackDepth").GetInt32() == 2);
+        Check(Ids(state, "delayedDirtyWindows") is ["one"] && Ids(state, "delayedDirtyLayers").Length == 0);
+    }
+    foreach (var state in new[] { events[4].Details, events[5].Details }) {
+        Check(state.GetProperty("id").GetUInt64() == innerId && state.GetProperty("stackDepth").GetInt32() == 1);
+        Check(Ids(state, "delayedDirtyWindows") is ["one"] && !state.GetProperty("delayedRuntimeDirty").GetBoolean());
+    }
+    var last = events[6].Details;
+    Check(last.GetProperty("id").GetUInt64() == outerId && last.GetProperty("stackDepth").GetInt32() == 0);
+
+    static string?[] Ids(JsonElement state, string property) =>
+        state.GetProperty(property).EnumerateArray().Select(id => id.GetString()).ToArray();
+
+    void ExerciseSuppression()
+    {
+        var updates = new RuntimeUpdates();
+        using var call = updates.Begin();
+        var window = updates.Create(0);
+        var layer = updates.Create(0);
+        updates.BeginRender();
+        _ = window.Value;
+        updates.EndRender("one");
+        updates.BeginRender();
+        _ = layer.Value;
+        updates.EndLayerRender("other");
+        using (updates.SuppressSsdRebuild())
+        using (updates.SuppressSsdRebuild(new() {
+            OnViolation = SsdRebuildPolicy.FallbackLast, WindowIds = ["one"], LayerIds = ["panel"],
+        })) {
+            window.Value++;
+            layer.Value++;
+        }
+        Check(call.Complete() is { DirtyWindowIds: ["one"], DirtyLayerIds: ["other"] });
+    }
+});
+
 Test("scoped SSD suppression releases after synchronous and asynchronous callbacks", () =>
 {
     var updates = new RuntimeUpdates();

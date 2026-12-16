@@ -9,6 +9,7 @@ internal sealed partial class RuntimeUpdates : IRuntimeController
     internal sealed record Suppression(IDisposable Handle, bool Enabled, SsdRebuildPolicy Policy,
         ImmutableHashSet<string>? Windows, ImmutableHashSet<string>? Layers)
     {
+        internal ulong DiagnosticId { get; init; }
         internal ImmutableHashSet<(string Scope, string Id)> Warned { get; init; } = [];
         internal ImmutableHashSet<SignalTarget> Delayed { get; init; } = [];
         internal bool All { get; init; }
@@ -52,8 +53,11 @@ internal sealed partial class RuntimeUpdates : IRuntimeController
         var handle = new Handle(this);
         var entry = new Suppression(handle, options.AllowManagedWindowOnly, options.OnViolation,
             options.WindowIds?.ToImmutableHashSet(StringComparer.Ordinal),
-            options.LayerIds?.ToImmutableHashSet(StringComparer.Ordinal));
+            options.LayerIds?.ToImmutableHashSet(StringComparer.Ordinal)) {
+            DiagnosticId = suppressionDebugEnabled ? ++nextSuppressionId : 0,
+        };
         Graph = Graph with { Suppressions = Graph.Suppressions.Add(entry) };
+        DebugSuppression("runtime-suppress-begin", entry);
         return handle;
     }
 
@@ -72,6 +76,9 @@ internal sealed partial class RuntimeUpdates : IRuntimeController
                 held = held.Remove(target);
         }
         Graph = Graph with { Suppressions = stack.RemoveAt(index), Held = held };
+        DebugSuppression("runtime-suppress-release", entry);
+        if (entry.Policy == SsdRebuildPolicy.FallbackLast)
+            DebugSuppression(entry.All ? "runtime-suppress-flush-runtime" : "runtime-suppress-flush-targets", entry);
         if (entry.All) RefreshAll();
         else foreach (var target in entry.Delayed) Refresh(target);
     }
@@ -92,13 +99,18 @@ internal sealed partial class RuntimeUpdates : IRuntimeController
 
     private bool Suppress(Suppression entry, string scope, SignalTarget? target)
     {
-        if (target is { } value) {
-            var ids = value.IsLayer ? entry.Layers : entry.Windows;
-            if (ids is not null && !ids.Contains(value.Id)) return false;
-        } else if (entry.Windows is not null || entry.Layers is not null) return false;
-
-        if (entry.Policy == SsdRebuildPolicy.SuppressUnsafe) return true;
         var id = target?.Id ?? "unknown-signal";
+        var applies = target is { } value
+            ? (value.IsLayer ? entry.Layers : entry.Windows)?.Contains(value.Id) != false
+            : entry.Windows is null && entry.Layers is null;
+        if (!applies) {
+            DebugSuppressionViolation("runtime-suppress-not-applicable", entry, scope, id);
+            return false;
+        }
+        if (entry.Policy == SsdRebuildPolicy.SuppressUnsafe) {
+            DebugSuppressionViolation("runtime-suppress-unsafe", entry, scope, id);
+            return true;
+        }
         var key = (scope, id);
         if (!entry.Warned.Contains(key) || entry.Policy == SsdRebuildPolicy.Throw) {
             var message = $"SSD rebuild was suppressed, but {scope} changed for {id}. policy={entry.Policy}";
@@ -109,10 +121,16 @@ internal sealed partial class RuntimeUpdates : IRuntimeController
             }
             if (entry.Policy == SsdRebuildPolicy.Throw) throw new InvalidOperationException(message);
         }
-        if (entry.Policy == SsdRebuildPolicy.FallbackLast)
-            ReplaceTop(target is { } delayed ? entry with { Delayed = entry.Delayed.Add(delayed) }
-                : entry with { All = true });
-        return entry.Policy != SsdRebuildPolicy.Fallback;
+        if (entry.Policy == SsdRebuildPolicy.FallbackLast) {
+            entry = target is { } delayed ? entry with { Delayed = entry.Delayed.Add(delayed) }
+                : entry with { All = true };
+            ReplaceTop(entry);
+            DebugSuppressionViolation("runtime-suppress-delay", entry, scope, id);
+            return true;
+        }
+        var warn = entry.Policy == SsdRebuildPolicy.Warn;
+        DebugSuppressionViolation(warn ? "runtime-suppress-warn-policy" : "runtime-suppress-fallback", entry, scope, id);
+        return warn;
     }
 
     private void ReplaceTop(Suppression entry) =>
@@ -172,6 +190,7 @@ internal sealed partial class RuntimeUpdates : IRuntimeController
             // Snapshot synchronization and resolved placement are internal writes.
             if (source.IsSnapshot) return;
             if (Graph.CurrentSuppression is { } entry && Suppress(entry, "runtime", null)) return;
+            DebugUnknownSignalFallback();
             unknownSignalDiagnostics?.Report(source);
             RefreshAll();
             return;
