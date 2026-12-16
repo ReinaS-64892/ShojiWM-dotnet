@@ -192,6 +192,42 @@ Test("live layer fields track only changed sources, roll back and detach across 
     }
 });
 
+Test("shader signal snapshots isolate nested stages, texture inputs and uniform arrays", () =>
+{
+    var updates = new RuntimeUpdates();
+    using var call = updates.Begin();
+    var level = updates.Create(.25f);
+    var values = updates.Create(new[] { 1f, 2f, 3f, 4f });
+    var module = new ShaderModule {
+        Path = "inner.glsl",
+        Uniforms = [ShaderUniform.Value("level", level), ShaderUniform.Array("points", 2, values)],
+    };
+    var input = EffectInput.FromShader(module);
+    var unit = new CompiledEffect { Input = input };
+    var shader = new CompiledEffect {
+        Pipeline = [
+            EffectStage.Unit(unit),
+            EffectStage.FromShader(new() {
+                Path = "outer.glsl", Uniforms = [ShaderUniform.Vector("tint", 4, values)],
+                Textures = [new() { Name = "image", Input = input }],
+            }),
+        ],
+    };
+    var node = new ShaderEffect { Shader = shader };
+    var first = node.ToWire((_, _) => "").Props.Shader!;
+    level.Value = .75f;
+    values.Value[0] = 9;
+    var second = node.ToWire((_, _) => "").Props.Shader!;
+    Check(first.Pipeline[0].Effect!.Input!.Shader!.Uniforms[0].Values.Single() == .25f);
+    Check(first.Pipeline[1].Shader!.Textures[0].Input.Shader!.Uniforms[1].Values[0] == 1);
+    Check(second.Pipeline[0].Effect!.Input!.Shader!.Uniforms[0].Values.Single() == .75f);
+    Check(second.Pipeline[1].Shader!.Uniforms.Single().Values.SequenceEqual([9f, 2f, 3f, 4f]));
+    values.Value = [0, 1, 2];
+    Check(Failure(() => node.ToWire((_, _) => "")).Contains("dimensions"));
+    level.Value = float.NaN;
+    Check(Failure(() => node.ToWire((_, _) => "")).Contains("non-finite"));
+});
+
 Test("invalid shader descriptors fail before crossing the ABI", () =>
 {
     string Reject(CompiledEffect effect) => Failure(() => AbiConvert.WriteEvaluate(new(

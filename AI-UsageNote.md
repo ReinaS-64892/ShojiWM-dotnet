@@ -967,6 +967,21 @@ var title = new ShaderEffect {
 `Path` は compositor が読み取れるシェーダーのパスです。
 `ShaderUniform.Value("tint", 1, .5f, 0, 1)` は vec4、
 `ShaderUniform.Array("points", 2, 1, 2, 3, 4)` は vec2 の配列です。
+シグナルも指定できます。例えば `level` が `ISignal<float>` のときは次のように書きます。
+
+```csharp
+var shader = new ShaderModule {
+    Path = "tint.glsl",
+    Uniforms = [
+        ShaderUniform.Value("level", level),
+        ShaderUniform.Vector("tint", 4, level.Map(x => new[] { x, .5f, 0f, 1f })),
+        ShaderUniform.Array("points", 2, level.Map(x => new[] { x, 0f, 1f, x })),
+    ],
+};
+```
+
+ベクトルと配列は幅 1～4 の要素を平坦な `float` 列で渡します。評価時に値をコピーし、
+空の列、幅が合わない列、非有限値は拒否します。配列を変更するときは新しい配列をシグナルに代入します。
 テクスチャは `ShaderTexture` で名前と入力を指定します。
 `RenderTo` の第 3 引数に依存元を指定すると、その入力が変化したときだけ
 `StateTexture` を更新します。効果の構成は上流の変換処理で検証されます。

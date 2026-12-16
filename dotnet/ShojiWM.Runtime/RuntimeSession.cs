@@ -146,7 +146,7 @@ public sealed partial class RuntimeSession : IDisposable
         using var changes = registrations.Updates.Begin(startup);
         registrations.Inputs.Sync(request);
         registrations.Outputs.Sync(request);
-        var background = RequireConfig().BackgroundEffect;
+        var background = RequireConfig().BackgroundEffect is { } effect ? EffectSnapshot.Resolve(effect) : null;
         return new(registrations.Updates.KeySnapshot(), registrations.Registry.Entries, changes.Complete(includeKeyBindings: false), background);
     }
 
@@ -324,8 +324,8 @@ public sealed partial class RuntimeSession : IDisposable
         var managed = preview ? ResolvePlacement() : updates.Capture(placement, ResolvePlacement);
         if (!preview) window.Signals.UpdatePlacement(managed?.Rect);
         var effectReads = new RuntimeUpdates.ReadSet();
-        var effects = preview ? current.EvaluateWindowEffects(window)
-            : updates.Capture(effectReads, () => current.EvaluateWindowEffects(window));
+        WindowEffects? ResolveEffects() => EffectSnapshot.Resolve(current.EvaluateWindowEffects(window));
+        var effects = preview ? ResolveEffects() : updates.Capture(effectReads, ResolveEffects);
         // Transport IDs also cover configurations that rebuild their root
         // every time. Suppression may retain a tree even without an input key.
         var reusedTree = held || (cache is not null && ReferenceEquals(cache, prior));

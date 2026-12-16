@@ -78,6 +78,7 @@ public abstract class CompositionNode
         if (!paths.Add(path)) throw new InvalidOperationException($"duplicate decoration node path: {path}");
         if (depth > 0) visit?.Invoke(path);
         var props = Props(register, path);
+        if (props.Shader is { } shader) props = props with { Shader = EffectSnapshot.Resolve(shader) };
         if (props.Style is Style { Signals: { } signals })
             props = props with { Style = signals.Resolve(props.Style) };
         if (OnHoverChange is not null || OnActiveChange is not null)

@@ -35,7 +35,7 @@ public sealed partial class RuntimeSession
         foreach (var popup in request.Snapshots) {
             if (popup.OutputName != request.OutputName) continue;
             assignments.Add(new() {
-                Id = popup.Id, Effects = current.EvaluatePopupEffects(popup),
+                Id = popup.Id, Effects = EffectSnapshot.Resolve(current.EvaluatePopupEffects(popup)),
                 OpaqueRegion = current.PopupOpaqueRegion(popup),
             });
         }

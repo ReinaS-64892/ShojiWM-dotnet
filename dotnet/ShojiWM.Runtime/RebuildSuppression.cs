@@ -123,7 +123,7 @@ internal sealed partial class RuntimeUpdates : IRuntimeController
         if (Graph.Held.ContainsKey(target) && Graph.LayerAssignments.TryGetValue(layer.Id, out var previous))
             return previous;
         BeginRender();
-        var result = new WireSurfaceEffect { Id = layer.Id, Effects = config.EvaluateLayerEffects(layer) };
+        var result = new WireSurfaceEffect { Id = layer.Id, Effects = EffectSnapshot.Resolve(config.EvaluateLayerEffects(layer)) };
         EndLayerRender(layer.Id);
         Graph = Graph with { LayerAssignments = Graph.LayerAssignments.SetItem(layer.Id, result) };
         return result;

@@ -58,12 +58,32 @@ public sealed class ShaderUniform
     public required string Name { get; init; }
     public int Width { get; init; } = 1;
     public bool IsArray { get; init; }
-    public required List<float> Values { get; init; }
+    private Func<List<float>>? Read { get; init; }
+    internal bool IsBound => Read is not null;
+    public required List<float> Values { get => Read is null ? field : Read(); init; }
+
+    internal ShaderUniform Snapshot()
+    {
+        if (!IsBound) return this;
+        var snapshot = new ShaderUniform { Name = Name, Width = Width, IsArray = IsArray, Values = Values };
+        snapshot.Validate();
+        return snapshot;
+    }
+
+    public static ShaderUniform Value(string name, IReadOnlySignal<float> value) =>
+        new() { Name = name, Values = [], Read = () => [value.Value] };
+    public static ShaderUniform Vector(string name, int width, IReadOnlySignal<IReadOnlyList<float>> values) =>
+        new() { Name = name, Width = width, Values = [], Read = () => [.. values.Value] };
+    public static ShaderUniform Array(string name, int width, IReadOnlySignal<IReadOnlyList<float>> values) =>
+        new() { Name = name, Width = width, IsArray = true, Values = [], Read = () => [.. values.Value] };
 
     public void Validate()
     {
-        if (Width is < 1 or > 4 || Values.Count == 0 || Values.Count % Width != 0 || (!IsArray && Values.Count != Width))
+        var values = Values;
+        if (Width is < 1 or > 4 || values.Count == 0 || values.Count % Width != 0 || (!IsArray && values.Count != Width))
             throw new ArgumentException($"invalid shader uniform dimensions for {Name}");
+        if (values.Exists(static value => !float.IsFinite(value)))
+            throw new ArgumentException($"non-finite shader uniform value for {Name}");
     }
 
     public static ShaderUniform Value(string name, params float[] values) =>
