@@ -325,7 +325,9 @@ public sealed partial class RuntimeSession : IDisposable
         {
             var transform = window.Signals.Transform;
             var root = composition as ManagedWindow;
-            return root is null && transform is null ? null : new WireManagedWindow(root, transform);
+            var policy = root?.OpaqueRegion ?? current.WindowOpaqueRegion(window);
+            return root is null && transform is null && policy is null
+                ? null : new WireManagedWindow(root, transform, policy);
         }
         var placement = new RuntimeUpdates.ReadSet();
         var managed = preview ? ResolvePlacement() : updates.Capture(placement, ResolvePlacement);

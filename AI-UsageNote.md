@@ -811,6 +811,22 @@ return new ManagedWindow {
 `AllowTearing` と `OpaqueRegion` の未指定時は compositor の判断に従います。
 通常の装飾だけを返す設定は従来どおり unmanaged として扱います。
 
+### ウィンドウの不透明領域
+
+上流の `COMPOSITOR.rendering.surfacePolicy` のトップレベル向け設定は
+`IWindowConfig.WindowOpaqueRegion` に対応します。`ManagedWindow` がない場合にも呼ばれます。
+
+```csharp
+public OpaqueRegionPolicy? WindowOpaqueRegion(WaylandWindow window) =>
+    window.AppId == "example" && !window.Signals.IsFocused.Value
+        ? OpaqueRegionPolicy.Ignore : null;
+```
+
+`Ignore` はクライアントが申告した不透明領域を無視し、`Trust` は信頼します。
+`null` で compositor の既定に戻ります。`ManagedWindow.OpaqueRegion` が明示された場合は
+そちらを使い、コールバックは呼びません。方針が参照したシグナルは配置と同じ範囲で追跡し、
+装飾を再利用している間も評価します。ポップアップには `PopupOpaqueRegion` を使います。
+
 ### ウィンドウの重なり順
 
 `config.CreateWindowStack()` は上流の `createWindowStack` に対応します。

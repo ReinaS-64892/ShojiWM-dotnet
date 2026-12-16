@@ -65,7 +65,8 @@ internal sealed class WireManagedWindow
     public WireManagedWindow() { }
     private static readonly ManagedWindow Defaults = new();
     public bool Managed { get; init; }
-    public WireManagedWindow(ManagedWindow? root, WindowTransformSettings? fallback = null)
+    public WireManagedWindow(ManagedWindow? root, WindowTransformSettings? fallback = null,
+        OpaqueRegionPolicy? policy = null)
     {
         Managed = root is not null;
         root ??= Defaults;
@@ -98,7 +99,7 @@ internal sealed class WireManagedWindow
             Opacity = Visible && !Idle ? signals?.Opacity?.Value ?? root.ExplicitOpacity
                 ?? (float)(boundTransform?.Opacity?.Value ?? fallback.Opacity) : 0,
         };
-        OpaqueRegion = root.OpaqueRegion;
+        OpaqueRegion = root.OpaqueRegion ?? policy;
     }
 
     private static TransformOrigin ResolveOrigin(ManagedWindowTransform transform, WindowTransformSettings fallback)

@@ -1386,6 +1386,8 @@ fn exercise_animation_frames(runtime: &mut dyn ConfigRuntime, host: &RuntimeHost
     assert!(
         matches!(runtime.request(1300.25, transform).unwrap(), RuntimeReply::Evaluation(r)
         if !r.managed_window.managed && r.transform.opacity == 0.
+        && r.managed_window.surface_policy.as_ref().is_some_and(|policy|
+            policy.opaque_region == shojiwm_lib::ssd::OpaqueRegionPolicy::Ignore)
         && r.transform.scale_x == 0.5 && r.transform.translate_x == -5.)
     );
     for (now, progress) in [(1350.25, 0.5), (1400.25, 1.)] {
@@ -1402,6 +1404,7 @@ fn exercise_animation_frames(runtime: &mut dyn ConfigRuntime, host: &RuntimeHost
         assert!(
             matches!(runtime.request(now, cached).unwrap(), RuntimeReply::CachedEvaluation(r)
             if r.managed_window_only && !r.managed_window.managed && r.node_patches.is_empty()
+            && r.managed_window.surface_policy.is_some() == (progress < 1.)
             && r.transform.opacity == progress as f32 && r.transform.scale_x == 0.5 + 0.5 * progress
             && r.managed_window.transform.scale_y == r.transform.scale_x)
         );

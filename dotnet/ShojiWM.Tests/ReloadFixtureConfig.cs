@@ -395,6 +395,9 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
         } };
     }
 
+    public OpaqueRegionPolicy? WindowOpaqueRegion(WaylandWindow window) =>
+        window.Id == "transform" && window.Animation.Signal(fade).Value < 1 ? OpaqueRegionPolicy.Ignore : null;
+
     public OpaqueRegionPolicy? PopupOpaqueRegion(ShojiWM.Wire.WaylandPopupSnapshot popup) =>
         popup.Id == "popup" ? OpaqueRegionPolicy.Ignore : null;
 

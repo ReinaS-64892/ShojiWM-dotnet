@@ -12,6 +12,9 @@ public interface IWindowConfig
     CompiledEffect? BackgroundEffect => null;
     WindowEffects? EvaluateLayerEffects(WaylandLayerSnapshot layer) => null;
     WindowEffects? EvaluatePopupEffects(WaylandPopupSnapshot popup) => null;
+    /// Evaluated in the placement scope, including windows without a ManagedWindow root.
+    /// An explicit ManagedWindow.OpaqueRegion takes precedence.
+    OpaqueRegionPolicy? WindowOpaqueRegion(WaylandWindow window) => null;
     OpaqueRegionPolicy? PopupOpaqueRegion(WaylandPopupSnapshot popup) => null;
     /// Decoration negotiation runs independently of the live window lifecycle.
     WindowDecorationModeSnapshot DecorationPolicy(WaylandWindowSnapshot window, WindowDecorationPolicyContextSnapshot context)

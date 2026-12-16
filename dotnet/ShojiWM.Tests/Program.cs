@@ -1122,6 +1122,26 @@ Test("window signal effects ignore equal icon and interaction contents and detac
     Check(graph.Windows.IsEmpty && graph.Effects.IsEmpty && graph.Values.IsEmpty && graph.Listeners.IsEmpty);
 });
 
+Test("toplevel opaque regions update independently of cached decorations and clear to default", () =>
+{
+    var config = new SurfacePolicyConfig();
+    using var session = new RuntimeSession(config);
+    session.LifecycleEnable(new("initial"));
+    var first = session.Evaluate(Evaluate());
+    Check(first.ManagedWindow is null);
+    var cached = Cached() with { TreeId = first.TreeId };
+    Check(session.InvokeKeyBinding(new("ignore")).Updates!.WindowScopes is [{ NodeIds: [] }]);
+    var changed = session.EvaluateCached(cached);
+    Check(changed.ReuseTree && config.Roots == 1);
+    Check(changed.ManagedWindow is { Managed: false, OpaqueRegion: OpaqueRegionPolicy.Ignore });
+    Check(session.EvaluatePreview(Preview()).ManagedWindow is { Managed: true, OpaqueRegion: OpaqueRegionPolicy.Trust });
+    Check(session.InvokeKeyBinding(new("clear")).Updates!.WindowScopes is [{ NodeIds: [] }]);
+    var cleared = session.EvaluateCached(cached);
+    Check(cleared.ReuseTree && cleared.ManagedWindow is null && config.Roots == 2);
+    session.WindowClosed(new(snapshot.Id));
+    Check(session.InvokeKeyBinding(new("ignore")).Updates?.WindowScopes.Count is null or 0);
+});
+
 Test("window transforms survive cached renders, isolate preview, roll back and expire", () =>
 {
     var config = new TransformConfig();
@@ -2331,6 +2351,28 @@ sealed class StackConfig : IWindowConfig
     public CompositionNode RenderWindow(WaylandWindow window, RenderContext context) => new ManagedWindow {
         Signals = new() { ZIndex = Stack.ZIndex(window) }, Children = [new ClientWindow()],
     };
+}
+
+sealed class SurfacePolicyConfig : IWindowConfig
+{
+    private ISignal<bool> ignore = null!;
+    public int Roots;
+    public void Configure(IConfigBuilder config)
+    {
+        ignore = config.Signals.Create(false);
+        config.Key.Bind("ignore", "Super+I", () => ignore.Value = true);
+        config.Key.Bind("clear", "Super+C", () => ignore.Value = false);
+    }
+    public OpaqueRegionPolicy? WindowOpaqueRegion(WaylandWindow window) =>
+        ignore.Value ? OpaqueRegionPolicy.Ignore : null;
+    public object WindowRenderInputs(WaylandWindow window, RenderContext context) => true;
+    public CompositionNode RenderWindow(WaylandWindow window, RenderContext context)
+    {
+        Roots++;
+        return context.IsPreview
+            ? new ManagedWindow { OpaqueRegion = OpaqueRegionPolicy.Trust, Children = [new ClientWindow()] }
+            : new ClientWindow();
+    }
 }
 
 sealed class BoundTransformConfig : IWindowConfig
