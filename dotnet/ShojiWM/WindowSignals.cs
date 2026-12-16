@@ -33,13 +33,18 @@ public sealed class WindowSignals
     internal static WindowTransformSettings Identity { get; } = new();
     private readonly ISignal<WindowTransformSettings?>? transform;
     private readonly Func<WindowSignals, bool>? isCurrent;
+    internal void EnsureCurrent()
+    {
+        if (isCurrent?.Invoke(this) == false) throw new ObjectDisposedException(nameof(WaylandWindow));
+    }
+
     internal WindowTransformSettings? Transform
     {
         get => transform is null ? field : transform.Value;
         set {
             if (transform is null) field = value;
             else {
-                if (isCurrent?.Invoke(this) == false) throw new ObjectDisposedException(nameof(WaylandWindow));
+                EnsureCurrent();
                 transform.Value = value;
             }
         }

@@ -57,6 +57,22 @@ internal sealed partial class RuntimeUpdates : ISignals
                     : Windows.GetValueOrDefault(removed.Id)?.Sources) ?? [])
                 .Concat(tracks.Select(k => Tracks[k].Source)).ToArray();
             var graph = WithReads(removed, ImmutableHashSet<object>.Empty);
+            if (!removed.IsLayer)
+                foreach (var stack in Stacks.Keys)
+                    graph = graph.WithoutStackEntry(stack, removed.Id);
+            return graph.WithoutSources(sources) with {
+                LayerSources = removed.IsLayer ? LayerSources.Remove(removed.Id) : LayerSources,
+                Windows = removed.IsLayer ? Windows : Windows.Remove(removed.Id),
+                Controllers = Controllers.Remove(removed),
+                Active = Active.RemoveRange(tracks.Select(k => Tracks[k].Id)),
+                Tracks = Tracks.RemoveRange(tracks),
+                Local = Local.RemoveRange(keys),
+            };
+        }
+
+        internal SignalGraph WithoutSources(object[] sources)
+        {
+            var graph = this;
             var effects = Effects;
             if (sources.Length > 0) {
                 // Other windows or layers may have read these signals.
@@ -75,12 +91,6 @@ internal sealed partial class RuntimeUpdates : ISignals
             }
             return graph with {
                 Effects = effects,
-                LayerSources = removed.IsLayer ? LayerSources.Remove(removed.Id) : LayerSources,
-                Windows = removed.IsLayer ? Windows : Windows.Remove(removed.Id),
-                Controllers = Controllers.Remove(removed),
-                Active = Active.RemoveRange(tracks.Select(k => Tracks[k].Id)),
-                Tracks = Tracks.RemoveRange(tracks),
-                Local = Local.RemoveRange(keys),
                 Values = Values.RemoveRange(sources),
                 Listeners = Listeners.RemoveRange(sources)
             };

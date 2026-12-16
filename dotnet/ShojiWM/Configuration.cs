@@ -3,6 +3,7 @@ namespace ShojiWM;
 /// Registrations are scoped to one configuration generation.
 public interface IConfigBuilder
 {
+    IWindowStack CreateWindowStack(int baseZIndex = 0, int step = 1);
     IIpcServer CreateIpcServer(string? socketPath = null);
     IDebugController Debug { get; }
     ISignals Signals { get; }

@@ -65,7 +65,7 @@ internal static class NestedValidation
         string Dll(string project) => Path.Combine(root, $"dotnet/{project}/bin/Release/net10.0/{project}.dll");
         using var x = Start("Xvfb", "-displayfd", "1", "-nolisten", "tcp", "-auth", auth,
             "-screen", "0", "1600x1000x24", "-fbdir", dir);
-        Process? wm = null, client = null;
+        Process? wm = null, client = null, second = null;
         try {
             var number = x.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
             if (!uint.TryParse(number, out var display)) throw new Exception("Xvfb did not allocate a display");
@@ -77,7 +77,7 @@ internal static class NestedValidation
             {
                 var timer = Stopwatch.StartNew();
                 while (!ready()) {
-                    if (wm.HasExited || x.HasExited || client?.HasExited == true)
+                    if (wm.HasExited || x.HasExited || client?.HasExited == true || second?.HasExited == true)
                         throw new Exception($"Unexpected process exit during {stage}");
                     if (timer.Elapsed.TotalSeconds > 15)
                         throw new TimeoutException($"{stage} timed out ({string.Join(", ", Directory.GetFiles(dir).Select(Path.GetFileName))})");
@@ -115,12 +115,19 @@ internal static class NestedValidation
             Until("pressed decoration", () => frame.Marker(0x9e36ea) == start + 64);
             Input("mouseup", "1");
             Until("click on transformed decoration after reload", () => frame.Marker(0xe2af13) == start + 64);
+            Input("mousemove", "700", "500");
+            second = Start("weston-simple-shm");
+            Until("second client overlaps the first", () => frame.Marker(0x4463bf) == start && frame.Marker(0xe2af13) < 0);
+            Key("Super_L+F9");
+            Until("raise first client", () => frame.Marker(0xe2af13) == start + 64 && frame.Marker(0x4463bf) < 0);
+            Key("Super_L+F10");
+            Until("lower first client", () => frame.Marker(0x4463bf) == start && frame.Marker(0xe2af13) < 0);
             Key("Super_L+Shift_L+q");
             if (!wm.WaitForExit(10000) || wm.ExitCode != 0 || File.Exists(socket))
                 throw new Exception("Compositor shutdown or IPC cleanup failed");
             Console.WriteLine("PASS compositor shutdown and IPC cleanup");
         } finally {
-            foreach (var process in new[] { client, wm, x }) {
+            foreach (var process in new[] { second, client, wm, x }) {
                 if (process is null) continue;
                 if (!process.HasExited) {
                     using var stop = Process.Start("kill", ["-TERM", process.Id.ToString()]);

@@ -212,6 +212,7 @@ dotnet run --project tools/ShojiWM.Tools.csproj -- validate-nested
 キー入力による装飾の色変更、既定の Unix ソケット経由で開始した 64 px の移動の途中と終点、
 reload 後の同じ Wayland クライアントの再描画、IPC の再接続、移動後のボタンの
 ホバー・押下・クリック結果を画面のピクセルで検証します。
+さらに2つ目のクライアントを重ね、前面・背面への移動で表示される色が変わることを確認します。
 最後に終了キーを送り、プロセス終了と IPC ソケットの削除を確認します。
 物理入力デバイス、DRM/KMS、実機 GPU の確認は別途必要です。
 
@@ -235,7 +236,7 @@ reload 後の同じ Wayland クライアントの再描画、IPC の再接続、
 | cursor / pointer | 一部（テーマ、サイズ、再読込、修飾キー、移動・スワイプの同期・非同期購読、解除、変更ノード・次回実行時刻の通知） | 上流でのノード通知の利用、実機検証 |
 | window.composition | 一部（ManagedWindow、ShaderEffect、WindowBorder、Box、Label、Button、AppIcon、Image、ClientWindow、FontWeight、Fragment、キー付き子要素、ReactiveChildren、文字列・画像・スタイル・配置のシグナル） | 仮想画面でボタンと背景色を確認済み、画像・テキストの描画確認 |
 | window.decoration / event | 一部（装飾方針、評価、プレビュー、クリック、ホバー、押下状態、open、initial configure、first commit、focus、start close、close） | 仮想画面で移動後のボタン操作を確認済み、装飾方針の切り替え確認 |
-| window の操作と要求 | 一部（移動・リサイズ通知、最大化・最小化・全画面・activate 要求への応答、close、focus などの発行、スナップショットのシグナル、変形と透明度のシグナル追跡） | 仮想画面で平行移動を確認済み、拡縮・透明度の描画確認 |
+| window の操作と要求 | 一部（移動・リサイズ通知、最大化・最小化・全画面・activate 要求への応答、close、focus などの発行、スナップショットのシグナル、変形と透明度のシグナル追跡） | 仮想画面で平行移動と重なり順を確認済み、拡縮・透明度の描画確認 |
 | signals / scheduler / runtime | 一部（ウィンドウ単位の依存追跡・状態、派生値のキャッシュ、同期 effect、ルート・子要素の依存追跡、変更ノード・配置の通知、C ABI の部分木転送、SchedulerTick、次回実行時刻） | 仮想画面でシグナルによる色変更を確認済み、部分更新の描画負荷測定 |
 | animation / effect | 一部（数値シグナルの補間と繰り返し、配置・変形、矩形・オフセット・透明度のアニメーション予約と取消、装飾シェーダー、背景・ウィンドウ効果） | 仮想画面で移動の補間を確認済み、シェーダーの描画確認 |
 | layer / popup | 一部（出力別の効果、ポップアップの不透明領域方針、レイヤー通知、位置・属性のシグナル、作業領域、レイヤー効果のシグナル依存と数値アニメーション） | 実画面での確認 |
@@ -723,6 +724,40 @@ return new ManagedWindow {
 `Visible = false` または `Idle = true` の間は透明度が 0 になります。
 `AllowTearing` と `OpaqueRegion` の未指定時は compositor の判断に従います。
 通常の装飾だけを返す設定は従来どおり unmanaged として扱います。
+
+### ウィンドウの重なり順
+
+`config.CreateWindowStack()` は上流の `createWindowStack` に対応します。
+次の例では、開いたウィンドウとフォーカスを得たウィンドウを最前面に出します。
+
+```csharp
+private IWindowStack stack = null!;
+
+public void Configure(IConfigBuilder config)
+{
+    stack = config.CreateWindowStack(baseZIndex: 0, step: 1);
+    config.Events.Open += window => stack.Add(window);
+    config.Events.Focus += (window, focused) => {
+        if (focused) stack.Raise(window);
+    };
+}
+
+public CompositionNode RenderWindow(WaylandWindow window, RenderContext context) =>
+    new ManagedWindow {
+        Signals = new() { ZIndex = stack.ZIndex(window) },
+        Children = [new ClientWindow()],
+    };
+```
+
+`Ids` と `Windows` は背面から前面の順で、`Back` と `Front` は空なら `null` です。
+`Add(window, WindowStackPlacement.Back)` は背面に追加します。
+`Raise` と `Lower` は移動したウィンドウの Z 値だけを変更します。
+`MoveBefore(window, target)` と `MoveAfter(window, target)` は対象の直前・直後に移動し、
+背面から `baseZIndex` と `step` で振り直します。対象が一覧にない場合は末尾に置きます。
+
+`Has` で登録を確認でき、`ZIndexValue` は購読せず現在値を取得します。
+`Remove` と `Clear` は登録とシグナルを解放します。ウィンドウの終了時にも自動で解放します。
+手動で削除したウィンドウを再登録するときは `ZIndex(window)` を再取得してください。
 
 ### 配置だけを更新する
 

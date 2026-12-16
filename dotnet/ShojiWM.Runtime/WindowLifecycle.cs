@@ -33,6 +33,7 @@ public sealed partial class RuntimeSession
             Committed = entry.Committed || commit,
         };
         var updates = registrations.Updates;
+        updates.RefreshStackWindow(window);
         if (previous is null) {
             updates.Events.Open?.Invoke(window);
             if (initial) updates.Events.InitialConfigure?.Invoke(window);

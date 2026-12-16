@@ -813,6 +813,114 @@ Test("managed transforms inherit per axis and respect explicit identity override
     Check(new WireManagedWindow(new() { Idle = true }, fallback).Transform.Opacity == 0);
 });
 
+Test("window stack order and per-window Z values match upstream edge and relative moves", () =>
+{
+    var builder = new ConfigurationBuilder();
+    var updates = builder.Updates;
+    WaylandWindow Window(string id) => new(Parse<WaylandWindowSnapshot>(
+        fixture.Replace("\"id\": \"1\"", $"\"id\": \"{id}\"")), _ => { });
+    var (a, b, c, d) = (Window("a"), Window("b"), Window("c"), Window("d"));
+    using var call = updates.Begin();
+    var stack = builder.CreateWindowStack(baseZIndex: 10, step: 3);
+    void Order(string ids, params int[] indices) {
+        Check(string.Concat(stack.Ids) == ids);
+        Check(stack.Windows.Select(w => w.Id).SequenceEqual(stack.Ids));
+        Check(stack.Windows.Select(stack.ZIndexValue).SequenceEqual(indices));
+        Check(stack.Back == stack.Windows.FirstOrDefault() && stack.Front == stack.Windows.LastOrDefault());
+    }
+    var index = stack.ZIndex(a);
+    Check(index is not ISignal<int> && index.Value == 10 && !stack.Has(a));
+    Order("");
+    stack.Add(a);
+    stack.Add(b);
+    stack.Add(c, WindowStackPlacement.Back);
+    Order("cab", 7, 10, 13);
+    var before = stack.Ids;
+    stack.Raise(a);
+    stack.Raise(a);
+    Order("cba", 7, 13, 16);
+    Check(string.Concat(before) == "cab" && index.Value == 16);
+    stack.Lower(a);
+    Order("acb", 4, 7, 13);
+    stack.MoveBefore(b, c);
+    Order("abc", 10, 13, 16);
+    stack.MoveAfter(a, c);
+    Order("bca", 10, 13, 16);
+    stack.MoveBefore(b, d);
+    Order("cab", 10, 13, 16);
+    stack.MoveAfter(c, c);
+    Order("abc", 10, 13, 16);
+    Check(!stack.Has(d) && stack.Has(a) && ReferenceEquals(index, stack.ZIndex(a)));
+    stack.Remove(a);
+    Order("bc", 13, 16);
+    Check(!ReferenceEquals(index, stack.ZIndex(a)));
+    stack.Clear();
+    Order("");
+    call.Complete();
+    Check(updates.Committed.Signals.Stacks.IsEmpty && updates.Committed.Signals.Values.IsEmpty);
+});
+
+Test("stack edits roll back, invalidate placement only and release closed handles", () =>
+{
+    var builder = new ConfigurationBuilder();
+    var updates = builder.Updates;
+    var a = new WaylandWindow(snapshot, _ => { });
+    var b = new WaylandWindow(Parse<WaylandWindowSnapshot>(fixture.Replace("\"id\": \"1\"", "\"id\": \"2\"")), _ => { });
+    IWindowStack stack;
+    IReadOnlySignal<int> index;
+    using (var call = updates.Begin()) {
+        stack = builder.CreateWindowStack();
+        stack.Add(a);
+        stack.Add(b);
+        index = stack.ZIndex(a);
+        foreach (var window in new[] { a, b }) {
+            var root = new ManagedWindow { Signals = new() { ZIndex = stack.ZIndex(window) } };
+            var placement = new RuntimeUpdates.ReadSet();
+            updates.BeginRender();
+            updates.Capture(placement, () => new WireManagedWindow(root));
+            updates.EndRender(window.Id, new(), placement);
+        }
+        call.Complete();
+    }
+    using (updates.Begin()) {
+        stack.Raise(a);
+        Check(index.Value == 2);
+        stack.Clear();
+    }
+    Check(stack.Front == b && index.Value == 0);
+    using (var call = updates.Begin()) {
+        stack.Raise(a);
+        Check(ReferenceEquals(index, stack.ZIndex(a)));
+        Check(call.Complete() is { DirtyWindowIds: ["1"], WindowScopes: [{ WindowId: "1", NodeIds: [] }] });
+    }
+    updates.ReleaseClosedWindow(a.Id);
+    Check(!stack.Has(a) && stack.Front == b);
+    using (var call = updates.Begin()) {
+        updates.ForgetWindow(b.Id);
+        call.Complete();
+    }
+    var graph = updates.Committed.Signals;
+    Check(graph.Stacks.IsEmpty && graph.Values.IsEmpty && graph.Readers.IsEmpty && graph.Scopes.IsEmpty);
+});
+
+Test("stack handles follow live snapshots without capturing previews or retired windows", () =>
+{
+    var config = new StackConfig();
+    using var session = new RuntimeSession(config);
+    session.LifecycleEnable(new("initial"));
+    var first = session.Evaluate(Evaluate());
+    var changed = Parse<WaylandWindowSnapshot>(Json(snapshot).Replace("Kitty", "Next"));
+    Check(session.EvaluateCached(Cached() with { Snapshot = changed, TreeId = first.TreeId }).ReuseTree);
+    Check(config.Stack.Front!.Title == changed.Title);
+    session.EvaluatePreview(Preview());
+    Check(config.Stack.Front.Title == changed.Title);
+    session.WindowClosed(new(snapshot.Id));
+    Check(config.Stack.Front is null);
+    session.Evaluate(Evaluate());
+    Check(Failure(() => session.InvokeKeyBinding(new("stale"))).Contains("disposed"));
+    Check(config.Stack.Front!.Title == snapshot.Title);
+});
+
 Test("managed window signals track placement and preserve output and visibility semantics", () =>
 {
     var updates = new RuntimeUpdates();
@@ -1389,6 +1497,22 @@ sealed class WindowStateConfig : IWindowConfig
     {
         if (Fail) throw new InvalidOperationException("listener failure");
     }
+}
+
+sealed class StackConfig : IWindowConfig
+{
+    public IWindowStack Stack = null!;
+    private WaylandWindow? first;
+    public void Configure(IConfigBuilder config)
+    {
+        Stack = config.CreateWindowStack();
+        config.Events.Open += w => { first ??= w; Stack.Add(w); };
+        config.Key.Bind("stale", "Super+F9", () => Stack.Remove(first!));
+    }
+    public object WindowRenderInputs(WaylandWindow window, RenderContext context) => true;
+    public CompositionNode RenderWindow(WaylandWindow window, RenderContext context) => new ManagedWindow {
+        Signals = new() { ZIndex = Stack.ZIndex(window) }, Children = [new ClientWindow()],
+    };
 }
 
 sealed class TransformConfig : IWindowConfig

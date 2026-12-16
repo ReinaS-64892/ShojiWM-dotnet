@@ -11,6 +11,7 @@ public sealed class NestedConfig : IWindowConfig
     private ISignal<bool> active = null!;
     private IReadOnlySignal<string> background = null!;
     private WaylandWindow? client;
+    private IWindowStack stack = null!;
 
     public void Configure(IConfigBuilder config)
     {
@@ -19,9 +20,17 @@ public sealed class NestedConfig : IWindowConfig
         // Click is dispatched on press. Keep its result under the pressed
         // style until release so both callbacks produce observable frames.
         background = config.Signals.Computed(() => active.Value ? "#9e36ea" : color.Value);
+        stack = config.CreateWindowStack();
+        config.Key.Bind("raise", "Super+F9", () => stack.Raise(client!));
+        config.Key.Bind("lower", "Super+F10", () => stack.Lower(client!));
         config.Key.Bind("recolor", "Super+F8", () => color.Value = "#de3174");
         config.Events.Open += window => {
+            client ??= window;
+            stack.Add(window);
             window.Transform = new() { Signals = new() { TranslateX = window.Animation.Signal(slide) } };
+        };
+        config.Events.Close += window => {
+            if (client?.Id == window.Id) client = null;
         };
         config.CreateIpcServer().Handle("slide", (_, _) => {
             if (client is null) throw new InvalidOperationException("No live client");
@@ -39,20 +48,26 @@ public sealed class NestedConfig : IWindowConfig
 
     public CompositionNode RenderWindow(WaylandWindow window, RenderContext context)
     {
-        if (!context.IsPreview) client = window;
-        return new WindowBorder {
-            Children = [new Box {
-                Direction = LayoutDirection.Column,
-                Children = [
-                    new Button {
-                        Id = "marker",
-                        Style = new() { Height = 28, Signals = new() { Background = background } },
-                        OnHoverChange = hovered => { if (hovered) color.Value = "#36cbea"; },
-                        OnActiveChange = pressed => active.Value = pressed,
-                        OnClick = () => color.Value = "#e2af13",
-                    },
-                    new ClientWindow(),
-                ],
+        var primary = client is null || client.Id == window.Id;
+        var marker = primary ? new Style { Height = 28, Signals = new() { Background = background } }
+            : new Style { Height = 28, Background = "#4463bf" };
+        return new ManagedWindow {
+            Rect = new() { X = 80, Y = 80, Width = 256, Height = 256 },
+            Signals = new() { ZIndex = stack.ZIndex(window) },
+            Children = [new WindowBorder {
+                Children = [new Box {
+                    Direction = LayoutDirection.Column,
+                    Children = [
+                        new Button {
+                            Id = "marker",
+                            Style = marker,
+                            OnHoverChange = hovered => { if (hovered) color.Value = "#36cbea"; },
+                            OnActiveChange = pressed => active.Value = pressed,
+                            OnClick = () => color.Value = "#e2af13",
+                        },
+                        new ClientWindow(),
+                    ],
+                }],
             }],
         };
     }

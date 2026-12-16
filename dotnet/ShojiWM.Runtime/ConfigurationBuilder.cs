@@ -4,6 +4,9 @@ internal sealed class ConfigurationBuilder : IConfigBuilder
 {
     internal List<IpcServer> Servers { get; } = [];
     private bool registering = true;
+    public IWindowStack CreateWindowStack(int baseZIndex = 0, int step = 1) =>
+        Updates.CreateWindowStack(baseZIndex, step);
+
     public IIpcServer CreateIpcServer(string? socketPath = null)
     {
         if (!registering) throw new InvalidOperationException("Create IPC servers during Configure");
