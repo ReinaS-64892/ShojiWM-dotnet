@@ -198,6 +198,23 @@ native response allocation が一回であることは回帰テストでも検�
 コンパイル失敗後は修正を保存すると再試行します。手動 reload と同じく
 `ReloadReady` で compositor に通知し、反映時にだけ世代を切り替えます。
 
+## 仮想画面での統合検証
+
+Linux で `Xvfb`、`xdotool`、`weston-simple-shm` を PATH に用意し、Mesa のソフトウェア描画と
+通常のビルド環境が使える状態で実行します。Cargo は `--locked --offline` を使います。
+
+```sh
+dotnet run --project tools/ShojiWM.Tools.csproj -- validate-nested
+```
+
+専用の Xvfb と一時ディレクトリで ShojiWM の winit バックエンドを起動し、
+`dotnet/ShojiWM.NestedTests` の C# 設定と実際の Wayland クライアントを使います。
+キー入力による装飾の色変更、既定の Unix ソケット経由で開始した 64 px の移動の途中と終点、
+reload 後の同じ Wayland クライアントの再描画、IPC の再接続、移動後のボタンの
+ホバー・押下・クリック結果を画面のピクセルで検証します。
+最後に終了キーを送り、プロセス終了と IPC ソケットの削除を確認します。
+物理入力デバイス、DRM/KMS、実機 GPU の確認は別途必要です。
+
 ## TS runtime との機能対応表
 
 比較基準は upstream `76c8cf2` の [TS 公開 API](ShojiWM/packages/shoji_wm/src/index.ts)、
@@ -209,21 +226,21 @@ native response allocation が一回であることは回帰テストでも検�
 
 | 機能 | C# の対応 | 残る実装・検証 |
 |---|---|---|
-| 起動・終了・reload | 対応（既定設定の探索、enable、disable、失敗時の旧世代維持、開発時監視、世代間の persist / restore） | 実セッションでの切り替え確認 |
+| 起動・終了・reload | 対応（既定設定の探索、enable、disable、失敗時の旧世代維持、開発時監視、世代間の persist / restore） | 仮想画面で reload と終了を確認済み、実機での切り替え確認 |
 | key | 対応（実行中の登録・置換・解除、シグナル連動、press / release、ホイール） | 実機での入力確認 |
 | process / env | 一部（once、service、spawn、共通・個別の環境変数） | 実セッションでの再起動ポリシー検証 |
 | workspace | 対応（グループ設定、Activate 通知、再設定、ウィンドウ操作） | 実セッションでの切り替え確認 |
 | input | 対応（共通・機器別設定、追加・変更・削除通知、配列変更） | 実機での入力確認 |
 | output | 対応（拡張・ミラー・無効化、設定と変更通知） | 実機でのモード変更確認 |
 | cursor / pointer | 一部（テーマ、サイズ、再読込、修飾キー、移動・スワイプの同期・非同期購読、解除、変更ノード・次回実行時刻の通知） | 上流でのノード通知の利用、実機検証 |
-| window.composition | 一部（ManagedWindow、ShaderEffect、WindowBorder、Box、Label、Button、AppIcon、Image、ClientWindow、FontWeight、Fragment、キー付き子要素、ReactiveChildren、文字列・画像・スタイル・配置のシグナル） | 実画面での確認 |
-| window.decoration / event | 一部（装飾方針、評価、プレビュー、クリック、ホバー、押下状態、open、initial configure、first commit、focus、start close、close） | アニメーション描画、実セッションでの装飾切り替え |
-| window の操作と要求 | 一部（移動・リサイズ通知、最大化・最小化・全画面・activate 要求への応答、close、focus などの発行、スナップショットのシグナル、変形と透明度のシグナル追跡） | 実画面での変形確認 |
-| signals / scheduler / runtime | 一部（ウィンドウ単位の依存追跡・状態、派生値のキャッシュ、同期 effect、ルート・子要素の依存追跡、変更ノード・配置の通知、C ABI の部分木転送、SchedulerTick、次回実行時刻） | 実画面での部分更新の確認 |
-| animation / effect | 一部（数値シグナルの補間と繰り返し、配置・変形、矩形・オフセット・透明度のアニメーション予約と取消、装飾シェーダー、背景・ウィンドウ効果） | 実画面での補間・描画確認 |
+| window.composition | 一部（ManagedWindow、ShaderEffect、WindowBorder、Box、Label、Button、AppIcon、Image、ClientWindow、FontWeight、Fragment、キー付き子要素、ReactiveChildren、文字列・画像・スタイル・配置のシグナル） | 仮想画面でボタンと背景色を確認済み、画像・テキストの描画確認 |
+| window.decoration / event | 一部（装飾方針、評価、プレビュー、クリック、ホバー、押下状態、open、initial configure、first commit、focus、start close、close） | 仮想画面で移動後のボタン操作を確認済み、装飾方針の切り替え確認 |
+| window の操作と要求 | 一部（移動・リサイズ通知、最大化・最小化・全画面・activate 要求への応答、close、focus などの発行、スナップショットのシグナル、変形と透明度のシグナル追跡） | 仮想画面で平行移動を確認済み、拡縮・透明度の描画確認 |
+| signals / scheduler / runtime | 一部（ウィンドウ単位の依存追跡・状態、派生値のキャッシュ、同期 effect、ルート・子要素の依存追跡、変更ノード・配置の通知、C ABI の部分木転送、SchedulerTick、次回実行時刻） | 仮想画面でシグナルによる色変更を確認済み、部分更新の描画負荷測定 |
+| animation / effect | 一部（数値シグナルの補間と繰り返し、配置・変形、矩形・オフセット・透明度のアニメーション予約と取消、装飾シェーダー、背景・ウィンドウ効果） | 仮想画面で移動の補間を確認済み、シェーダーの描画確認 |
 | layer / popup | 一部（出力別の効果、ポップアップの不透明領域方針、レイヤー通知、作業領域、レイヤー効果のシグナル依存と数値アニメーション） | 実画面での確認 |
 | debug | 対応（FPS 表示・プロファイルの変更、reload 時の解除） | 実画面での表示確認 |
-| IPC | 対応（Unix ソケット、同期・非同期応答、通知、reload と終了時の接続管理） | 実セッションで外部バーと接続、残存ソケットの扱い |
+| IPC | 対応（Unix ソケット、同期・非同期応答、通知、reload と終了時の接続管理） | 仮想画面で外部クライアントからの接続と終了時の削除を確認済み、異常終了時の残存ソケットの扱い |
 
 ### 機能追加時の確認項目
 

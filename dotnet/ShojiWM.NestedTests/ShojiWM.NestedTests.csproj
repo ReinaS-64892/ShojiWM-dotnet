@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../ShojiWM/ShojiWM.csproj" />
+  </ItemGroup>
+</Project>

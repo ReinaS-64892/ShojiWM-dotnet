@@ -42,7 +42,10 @@ internal static class Program
         var validate = new Command("validate", "Run builds, tests and runtime integration validation.");
         validate.SetAction(_ => Validation.Run(FindRoot()));
 
-        var root = new RootCommand("ShojiWM .NET binding generation and validation tools.") { generate, test, validate };
+        var nested = new Command("validate-nested", "Exercise rendering, input, IPC and reload under Xvfb.");
+        nested.SetAction(_ => NestedValidation.Run(FindRoot()));
+
+        var root = new RootCommand("ShojiWM .NET binding generation and validation tools.") { generate, test, validate, nested };
         // Show help for an empty invocation, while retaining errors for unknown arguments.
         root.SetAction(result => new HelpAction().Invoke(result));
         return root;

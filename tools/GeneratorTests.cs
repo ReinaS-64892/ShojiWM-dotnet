@@ -11,7 +11,7 @@ internal static class GeneratorTests
         Test("CLI parses subcommands and check option", () =>
         {
             var command = Program.CreateCommand();
-            foreach (string name in new[] { "generate", "test", "validate" })
+            foreach (string name in new[] { "generate", "test", "validate", "validate-nested" })
             {
                 var result = command.Parse([name]);
                 if (result.Errors.Count != 0) throw new Exception("valid command rejected");
@@ -23,7 +23,7 @@ internal static class GeneratorTests
         });
         Test("CLI root and subcommand help succeed", () =>
         {
-            foreach (string[] args in new string[][] { [], ["--help"], ["generate", "--help"], ["test", "--help"], ["validate", "--help"] })
+            foreach (string[] args in new string[][] { [], ["--help"], ["generate", "--help"], ["test", "--help"], ["validate", "--help"], ["validate-nested", "--help"] })
             {
                 using var output = new StringWriter();
                 using var error = new StringWriter();
@@ -36,7 +36,7 @@ internal static class GeneratorTests
         Test("CLI rejects invalid arguments before invoking actions", () =>
         {
             foreach (string[] args in new string[][] { ["unknown"], ["generate", "--unknown"], ["test", "--check"],
-                ["validate", "extra"], ["generate", "--check", "invalid"] })
+                ["validate", "extra"], ["validate-nested", "extra"], ["generate", "--check", "invalid"] })
             {
                 using var output = new StringWriter();
                 using var error = new StringWriter();

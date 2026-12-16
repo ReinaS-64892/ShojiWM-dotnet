@@ -1,0 +1,191 @@
+using System.Buffers.Binary;
+using System.Diagnostics;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text.Json;
+
+namespace ShojiWM.Tools;
+
+internal static class NestedValidation
+{
+    internal static void Run(string root)
+    {
+        if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException("Linux is required");
+        Validation.UpstreamClean(root);
+        foreach (var project in new[] { "ShojiWM.Runtime", "ShojiWM.NestedTests" })
+            Validation.RunProcess(root, "dotnet", ["build", $"dotnet/{project}", "-c", "Release"]);
+
+        Validation.RunProcess(root, "cargo", ["build", "--locked", "--offline"]);
+        var dir = Directory.CreateTempSubdirectory("shoji-nested-");
+        try { Exercise(root, dir.FullName); }
+        finally {
+            dir.Delete(recursive: true);
+            Validation.UpstreamClean(root);
+        }
+    }
+
+    private static void Exercise(string root, string dir)
+    {
+        // A wildcard cookie matches the display number allocated by -displayfd.
+        var auth = Path.Combine(dir, "Xauthority");
+        File.WriteAllBytes(auth, [0xff, 0xff, 0, 0, 0, 0, 0, 18, .. "MIT-MAGIC-COOKIE-1"u8, 0, 16,
+            .. RandomNumberGenerator.GetBytes(16)]);
+        var env = new Dictionary<string, string> {
+            ["HOME"] = dir, ["XDG_RUNTIME_DIR"] = dir, ["XDG_CONFIG_HOME"] = dir,
+            ["XDG_DATA_HOME"] = dir, ["XDG_CACHE_HOME"] = dir, ["XDG_STATE_HOME"] = dir, ["XAUTHORITY"] = auth,
+            ["SHOJI_PUBLISH_ACTIVATION_ENV"] = "0", ["SHOJI_XWAYLAND_SATELLITE"] = "off",
+            ["LIBGL_ALWAYS_SOFTWARE"] = "1", ["__GLX_VENDOR_LIBRARY_NAME"] = "mesa",
+        };
+        const string mesa = "/usr/share/glvnd/egl_vendor.d/50_mesa.json";
+        if (File.Exists(mesa)) env["__EGL_VENDOR_LIBRARY_FILENAMES"] = mesa;
+
+        Process Start(string file, params string[] args)
+        {
+            var info = new ProcessStartInfo(file) { UseShellExecute = false, WorkingDirectory = dir,
+                RedirectStandardOutput = file == "Xvfb" };
+            foreach (var key in info.Environment.Keys.ToArray())
+                if (key.StartsWith("SHOJI_", StringComparison.Ordinal) ||
+                    key is "WAYLAND_DISPLAY" or "WAYLAND_SOCKET" or "DISPLAY" or "DBUS_SESSION_BUS_ADDRESS")
+                    info.Environment.Remove(key);
+            foreach (var (key, value) in env) info.Environment[key] = value;
+            foreach (var arg in args) info.ArgumentList.Add(arg);
+            return Process.Start(info) ?? throw new InvalidOperationException($"Cannot start {file}");
+        }
+
+        void Input(params string[] args)
+        {
+            using var command = Start("xdotool", args);
+            if (!command.WaitForExit(5000)) command.Kill();
+            if (!command.HasExited || command.ExitCode != 0)
+                throw new Exception($"xdotool failed: {string.Join(' ', args)}");
+        }
+
+        void Key(string chord) => Input("key", "--delay", "70", chord);
+
+        string Dll(string project) => Path.Combine(root, $"dotnet/{project}/bin/Release/net10.0/{project}.dll");
+        using var x = Start("Xvfb", "-displayfd", "1", "-nolisten", "tcp", "-auth", auth,
+            "-screen", "0", "1600x1000x24", "-fbdir", dir);
+        Process? wm = null, client = null;
+        try {
+            var number = x.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+            if (!uint.TryParse(number, out var display)) throw new Exception("Xvfb did not allocate a display");
+            env["DISPLAY"] = $":{display}";
+            wm = Start(Path.Combine(root, "target/debug/ShojiWM-dotnet"), "--log-off",
+                "--decoration-runtime", Dll("ShojiWM.Runtime"), "--config", Dll("ShojiWM.NestedTests"));
+
+            void Until(string stage, Func<bool> ready)
+            {
+                var timer = Stopwatch.StartNew();
+                while (!ready()) {
+                    if (wm.HasExited || x.HasExited || client?.HasExited == true)
+                        throw new Exception($"Unexpected process exit during {stage}");
+                    if (timer.Elapsed.TotalSeconds > 15)
+                        throw new TimeoutException($"{stage} timed out ({string.Join(", ", Directory.GetFiles(dir).Select(Path.GetFileName))})");
+                    Thread.Sleep(20);
+                }
+                Console.WriteLine($"PASS {stage}");
+            }
+
+            string? Wayland() => Directory.GetFiles(dir, "wayland-*").SingleOrDefault(p => !p.EndsWith(".lock"));
+            Until("Wayland display", () => Wayland() is not null);
+            var socket = Path.Combine(dir, $"shojiwm-{Path.GetFileName(Wayland())}.sock");
+            Until("IPC socket for the active display", () => File.Exists(socket));
+            env["WAYLAND_DISPLAY"] = Wayland()!;
+            // Keep the pointer clear of the titlebar until the hit test.
+            Input("mousemove", "700", "500");
+            client = Start("weston-simple-shm");
+            using var frame = new Frame(Path.Combine(dir, "Xvfb_screen0"));
+            int start = -1;
+            Until("initial C# decoration", () => (start = frame.Marker(0x1375cd)) >= 0);
+            // Separate focus from key injection: key releases after quit
+            // must not be addressed to an already destroyed X11 window.
+            Input("search", "--onlyvisible", "--name", "^Smithay$", "windowfocus", "--sync");
+            Key("Super_L+F8");
+            Until("key updates decoration color", () => frame.Marker(0xde3174) == start);
+            Slide(socket);
+            Until("intermediate animation frame", () => frame.Marker(0xde3174) - start is > 1 and < 63);
+            Until("final transform", () => frame.Marker(0xde3174) == start + 64);
+            Key("Super_L+Shift_L+r");
+            Until("reload repaints the same client", () => frame.Marker(0x27b653) == start);
+            Slide(socket);
+            Until("animation after reload", () => frame.Marker(0x27b653) == start + 64);
+            Input("mousemove", (start + 64 + 155).ToString(), (frame.Row + 14).ToString());
+            Until("hover on transformed decoration", () => frame.Marker(0x36cbea) == start + 64);
+            Input("mousedown", "1");
+            Until("pressed decoration", () => frame.Marker(0x9e36ea) == start + 64);
+            Input("mouseup", "1");
+            Until("click on transformed decoration after reload", () => frame.Marker(0xe2af13) == start + 64);
+            Key("Super_L+Shift_L+q");
+            if (!wm.WaitForExit(10000) || wm.ExitCode != 0 || File.Exists(socket))
+                throw new Exception("Compositor shutdown or IPC cleanup failed");
+            Console.WriteLine("PASS compositor shutdown and IPC cleanup");
+        } finally {
+            foreach (var process in new[] { client, wm, x }) {
+                if (process is null) continue;
+                if (!process.HasExited) {
+                    using var stop = Process.Start("kill", ["-TERM", process.Id.ToString()]);
+                    stop?.WaitForExit();
+                    if (!process.WaitForExit(3000)) process.Kill(entireProcessTree: true);
+                }
+                if (process != x) process.Dispose();
+            }
+        }
+    }
+
+    private static void Slide(string path)
+    {
+        using var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified) {
+            ReceiveTimeout = 5000, SendTimeout = 5000,
+        };
+        socket.Connect(new UnixDomainSocketEndPoint(path));
+        using var stream = new NetworkStream(socket);
+        stream.Write("{\"method\":\"slide\",\"id\":1}\n"u8);
+        using var reader = new StreamReader(stream);
+        var response = reader.ReadLine() ?? throw new EndOfStreamException("IPC closed");
+        using var json = JsonDocument.Parse(response);
+        if (!json.RootElement.TryGetProperty("result", out var result) || result.ValueKind != JsonValueKind.True)
+            throw new Exception($"IPC failed: {response}");
+    }
+
+    // Xvfb exposes a live XWD file. Read only the private display we started.
+    private sealed class Frame : IDisposable
+    {
+        private readonly FileStream file;
+        private readonly byte[] pixels = new byte[1600 * 1000 * 4];
+        private readonly long offset;
+
+        internal Frame(string path)
+        {
+            file = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            var header = new byte[100];
+            file.ReadExactly(header);
+            int Field(int i) => BinaryPrimitives.ReadInt32BigEndian(header.AsSpan(i * 4));
+            if (Field(1) != 7 || Field(4) != 1600 || Field(5) != 1000 || Field(7) != 0 ||
+                Field(11) != 32 || Field(12) != 6400 || Field(14) != 0xff0000)
+                throw new Exception("Expected a little-endian 32-bit XWD framebuffer");
+            offset = Field(0) + 12L * Field(19);
+        }
+
+        internal int Row { get; private set; }
+
+        internal int Marker(int color)
+        {
+            file.Position = offset;
+            file.ReadExactly(pixels);
+            // Require a solid run to exclude incidental colors in client content.
+            int run = 0;
+            for (int i = 0; i < pixels.Length; i += 4) {
+                int rgb = BinaryPrimitives.ReadInt32LittleEndian(pixels.AsSpan(i)) & 0xffffff;
+                if (i % 6400 == 0) run = 0;
+                run = rgb == color ? run + 1 : 0;
+                if (run == 100) {
+                    Row = i / 6400;
+                    return i / 4 % 1600 - 99;
+                }
+            }
+            return -1;
+        }
+
+        public void Dispose() => file.Dispose();
+    }
+}
