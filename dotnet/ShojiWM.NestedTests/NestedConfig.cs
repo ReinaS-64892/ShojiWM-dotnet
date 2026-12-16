@@ -12,6 +12,7 @@ public sealed class NestedConfig : IWindowConfig
     private readonly WindowStateKey<string> markerColor = new("marker", "#1375cd");
     private bool reloaded;
     private ISignal<bool> tint = null!;
+    private ISignal<bool> popupGreen = null!;
     private ISignal<bool> highlight = null!;
     private ISignal<bool> showLabel = null!;
     private ISignal<float> red = null!;
@@ -30,7 +31,7 @@ public sealed class NestedConfig : IWindowConfig
     // Like the TS runtime, popup evaluations sample signals without subscribing.
     public WindowEffects? EvaluatePopupEffects(WaylandPopupSnapshot popup) =>
         popup.ParentKind == PopupParentKindSnapshot.Layer
-            ? Paint(tint.Value ? [1, 0, 1] : reloaded ? [0, 0, 1] : [0, 1, 1]) : null;
+            ? Paint(popupGreen.Value ? [0, 1, 0] : tint.Value ? [1, 0, 1] : reloaded ? [0, 0, 1] : [0, 1, 1]) : null;
 
     private static WindowEffects Paint(List<float> rgb) => new() {
         Behind = new() { Effect = new() {
@@ -61,7 +62,15 @@ public sealed class NestedConfig : IWindowConfig
             config.Workspace.Reconfigure();
         };
         tint = config.Signals.Create(false);
+        popupGreen = config.Signals.Create(false);
         config.Key.Bind("tint-layer", "Super+F12", () => tint.Value = !tint.Peek());
+        config.Key.Bind("tint-popup", "Super+b", () => popupGreen.Value = !popupGreen.Peek());
+        config.Key.Bind("hold-popup-tint", "Super+n", () => {
+            tint.Value = !tint.Peek();
+            hold?.Dispose();
+            hold = config.Runtime.SuppressSsdRebuild(new() { OnViolation = SsdRebuildPolicy.FallbackLast });
+            popupGreen.Value = !popupGreen.Peek();
+        });
         stack = config.CreateWindowStack();
         highlight = config.Signals.Create(false);
         red = config.Signals.Create(1f);

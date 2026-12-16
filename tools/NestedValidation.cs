@@ -276,12 +276,17 @@ internal static class NestedValidation
             Key("Super_L+F5");
             Until("removing the label clears previous glyphs", () => frame.Assets(start + 64, assetsRow, true, hidden: true));
             layer = Start(layerPath);
-            bool SurfaceColors(int bar, int popup) =>
-                frame.Marker(bar) == 700 && frame.Row == 10 &&
-                frame.Marker(popup) == 700 && frame.Row == 50;
-            Until("layer and child popup shaders", () => SurfaceColors(0xffff00, 0x00ffff));
+            Until("layer and child popup shaders", () => frame.SurfaceColors(0xffff00, 0x00ffff));
             Key("Super_L+F12");
-            Until("signal updates layer and preserves cached popup", () => SurfaceColors(0xff0000, 0x00ffff));
+            Until("signal updates layer and preserves cached popup", () => frame.SurfaceColors(0xff0000, 0x00ffff));
+            Key("Super_L+b");
+            Until("popup-only signal invalidates the popup cache", () => frame.SurfaceColors(0xff0000, 0x00ff00));
+            Key("Super_L+n");
+            Until("layer repaints while the popup update is held", () => frame.SurfaceColors(0xffff00, 0x00ff00));
+            Key("Super_L+F7");
+            Until("release flushes the pending popup update", () => frame.SurfaceColors(0xffff00, 0x00ffff));
+            Key("Super_L+F12");
+            Until("layer changes independently after release", () => frame.SurfaceColors(0xff0000, 0x00ffff));
             foreach (var protocol in new[] { "kde", "xdg" }) {
                 probe = Start(probePath, protocol);
                 void Negotiate(string command, string expected, int color)
@@ -308,7 +313,7 @@ internal static class NestedValidation
                 probe.Dispose();
                 probe = null;
             }
-            Until("reload resets layer and reevaluates popup", () => SurfaceColors(0xffff00, 0x0000ff));
+            Until("reload resets layer and reevaluates popup", () => frame.SurfaceColors(0xffff00, 0x0000ff));
             layer.StandardInput.Close();
             if (!layer.WaitForExit(5000) || layer.ExitCode != 0) throw new Exception("Layer probe failed");
             layer.Dispose();
@@ -456,11 +461,13 @@ internal static class NestedValidation
             file.ReadExactly(pixels);
         }
 
+        private int Rgb(int x, int y) =>
+            BinaryPrimitives.ReadInt32LittleEndian(pixels.AsSpan(y * 6400 + x * 4)) & 0xffffff;
+
         internal bool Assets(int x, int y, bool highlighted, bool hidden = false)
         {
             Read();
-            int Pixel(int dx, int dy) =>
-                BinaryPrimitives.ReadInt32LittleEndian(pixels.AsSpan((y + dy) * 6400 + (x + dx) * 4)) & 0xffffff;
+            int Pixel(int dx, int dy) => Rgb(x + dx, y + dy);
             if (Pixel(12, 12) != (highlighted ? 0xed8721 : 0x6bcdef)) return false;
             // Distinguish one M from four without matching an exact font bitmap.
             int rightmost = -1;
@@ -479,6 +486,16 @@ internal static class NestedValidation
             // Average the foreground #e2af13 and background #4463bf in BGR order.
             return Math.Abs(pixels[index] - 105) <= 1 && Math.Abs(pixels[index + 1] - 137) <= 1
                 && Math.Abs(pixels[index + 2] - 147) <= 1;
+        }
+
+        internal bool SurfaceColors(int bar, int popup)
+        {
+            // Compare both surfaces in one frame, even if the decoration uses the same colors.
+            Read();
+            for (int x = 700; x < 800; x++) {
+                if (Rgb(x, 10) != bar || Rgb(x, 50) != popup) return false;
+            }
+            return true;
         }
 
         internal int Marker(int color)
