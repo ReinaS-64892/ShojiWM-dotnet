@@ -217,6 +217,7 @@ dotnet run --project tools/ShojiWM.Tools.csproj -- validate-nested
 reload 後の同じ Wayland クライアントの再描画、IPC の再接続、移動後のボタンの
 ホバー・押下・クリック結果を画面のピクセルで検証します。
 装飾の再構築を保留し、同じシグナルを参照するシェーダーの帯だけが緑からマゼンタに変わること、
+別のシグナルで vec2 配列の 2 要素目だけを変更して帯が青に変わり、元に戻せること、
 保留中にも配置シグナルで X・Y 座標と幅・高さを更新できること、
 移動後の解除でボタンの色も変わり、reload で帯が緑に戻ることを確認します。
 設定 DLL と作業ディレクトリを分け、相対パスで読み込んだ SVG とシェーダーの描画、
@@ -780,7 +781,9 @@ using var hold = config.Runtime.SuppressSsdRebuild(new() {
 
 警告は同じハンドル・対象・変更種別につき一度です。描画の依存先が分からないシグナルは
 対象 ID を指定した場合に抑制せず、上流のランタイム全体の更新要求を C# 側で把握している
-全ウィンドウとレイヤーの更新要求に展開します。ハンドルの操作と保留中の更新は
+全ウィンドウとレイヤーの更新要求に展開します。例えば配置と uniform を同時に変更して
+全体評価が入ると、未購読の `Position` の更新で装飾が解除前に再描画される場合があります。
+ハンドルの操作と保留中の更新は
 コールバックや結果のエンコードに失敗した場合に元に戻ります。
 
 ### 子要素の再構築を省く
@@ -1094,6 +1097,20 @@ var shader = new ShaderModule {
     ],
 };
 ```
+
+ベクトルの成分や配列の一部だけを変える場合は、固定値と `ShaderUniformScalar` を組み合わせます。
+
+```csharp
+var phase = new ShaderUniformScalar(level);
+var tint = ShaderUniform.Vector("tint", 1, phase, 0, 1);
+var weights = ShaderUniform.ComponentArray("weights", 1, 1, phase, .25f);
+var points = ShaderUniform.ComponentArray("points", 2, 0, 0, phase, 1);
+```
+
+`ComponentArray` の第 2 引数は 1 要素の幅です。上の `points` は vec2 で
+`(0, 0)` と `(phase, 1)` の 2 要素になります。成分の並びは登録時にコピーします。
+配列長や参照するシグナルも変更する場合は `ISignal<ShaderUniformScalar[]>` を
+第 3 引数に渡し、配列ごと差し替えます。
 
 ベクトルと配列は幅 1～4 の要素を平坦な `float` 列で渡します。評価時に値をコピーし、
 空の列、幅が合わない列、非有限値は拒否します。配列を変更するときは新しい配列をシグナルに代入します。

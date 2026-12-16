@@ -229,6 +229,47 @@ Test("uniform-only refresh keeps components and callbacks, rolls back and skips 
     Check(session.InvokeKeyBinding(new("level")).Updates is null);
 });
 
+Test("uniform component arrays switch dependencies even when the new values match", () =>
+{
+    var config = new ComponentArrayConfig();
+    using var session = new RuntimeSession(config);
+    session.LifecycleEnable(new("initial"));
+    var first = session.Evaluate(Evaluate());
+    var cached = Cached() with { TreeId = first.TreeId };
+    List<float> Points(WireDecorationNode node) => node.Props.Shader!.Input!.Shader!.Uniforms.Single().Values;
+    Check(Points(first.Node).SequenceEqual([0f, 1f]));
+    Check(session.InvokeKeyBinding(new("switch")).Updates is not null);
+    Check(session.EvaluateCached(cached).ReuseTree);
+    Check(session.InvokeKeyBinding(new("old")).Updates is null);
+    Check(session.InvokeKeyBinding(new("next")).Updates is not null);
+    var changed = session.EvaluateCached(cached);
+    Check(Points(changed.Node).SequenceEqual([0f, 2f]) && Points(first.Node).SequenceEqual([0f, 1f]));
+    cached = cached with { TreeId = changed.TreeId };
+    session.InvokeKeyBinding(new("resize"));
+    Check(Points(session.EvaluateCached(cached).Node).SequenceEqual([0f, 2f, 1f, 2f]));
+    Check(config.Renders == 1);
+    session.WindowClosed(new(snapshot.Id));
+    Check(session.InvokeKeyBinding(new("next")).Updates is null);
+});
+
+Test("mixed shader components snapshot their bindings and validate on every read", () =>
+{
+    var updates = new RuntimeUpdates();
+    using var call = updates.Begin();
+    var component = updates.Create(.5f);
+    ShaderUniformScalar[] values = [1, new(component), 0];
+    var vector = ShaderUniform.Vector("tint", values);
+    var array = ShaderUniform.ComponentArray("weights", 1, values);
+    values[1] = 9;
+    var first = vector.Values;
+    component.Value = .75f;
+    Check(first.SequenceEqual([1f, .5f, 0f]));
+    Check(array.Values.SequenceEqual([1f, .75f, 0f]));
+    Check(Failure(() => ShaderUniform.ComponentArray("pairs", 2, values).Validate()).Contains("dimensions"));
+    component.Value = float.NaN;
+    Check(Failure(() => vector.Validate()).Contains("non-finite"));
+});
+
 Test("held decoration still applies shared shader inputs and defers ordinary text", () =>
 {
     var config = new UniformConfig { Shared = true };
@@ -2370,6 +2411,34 @@ sealed class LifecycleConfig : IWindowConfig
         Disables++;
     }
     public CompositionNode RenderWindow(WaylandWindow window, RenderContext context) => new ClientWindow();
+}
+
+sealed class ComponentArrayConfig : IWindowConfig
+{
+    private ISignal<ShaderUniformScalar[]> points = null!;
+    public int Renders;
+
+    public void Configure(IConfigBuilder config)
+    {
+        var old = config.Signals.Create(1f);
+        var next = config.Signals.Create(1f);
+        points = config.Signals.Create<ShaderUniformScalar[]>([0, new(old)]);
+        config.Key.Bind("switch", "Super+F1", () => points.Value = [0, new(next)]);
+        config.Key.Bind("old", "Super+F2", () => old.Value++);
+        config.Key.Bind("next", "Super+F3", () => next.Value++);
+        config.Key.Bind("resize", "Super+F4", () => points.Value = [0, new(next), 1, new(next)]);
+    }
+
+    public object WindowRenderInputs(WaylandWindow window, RenderContext context) => true;
+    public CompositionNode RenderWindow(WaylandWindow window, RenderContext context)
+    {
+        Renders++;
+        return new ShaderEffect {
+            Shader = new() { Input = EffectInput.FromShader(new() {
+                Path = "points.glsl", Uniforms = [ShaderUniform.ComponentArray("points", 2, points)],
+            }) },
+        };
+    }
 }
 
 sealed class UniformConfig : IWindowConfig

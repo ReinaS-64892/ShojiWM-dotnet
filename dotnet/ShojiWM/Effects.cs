@@ -56,6 +56,19 @@ public sealed class ShaderModule
     }
 }
 
+/// One component of a shader vector or flattened uniform array.
+public readonly struct ShaderUniformScalar
+{
+    private readonly float constant;
+    private readonly IReadOnlySignal<float>? signal;
+
+    public ShaderUniformScalar(float value) => constant = value;
+    public ShaderUniformScalar(IReadOnlySignal<float> value) =>
+        signal = value ?? throw new ArgumentNullException(nameof(value));
+    public static implicit operator ShaderUniformScalar(float value) => new(value);
+    internal float Read() => signal?.Value ?? constant;
+}
+
 public sealed class ShaderUniform
 {
     public required string Name { get; init; }
@@ -71,6 +84,29 @@ public sealed class ShaderUniform
         var snapshot = new ShaderUniform { Name = Name, Width = Width, IsArray = IsArray, Values = Values };
         snapshot.Validate();
         return snapshot;
+    }
+
+    private static List<float> ReadComponents(IReadOnlyList<ShaderUniformScalar> components)
+    {
+        var values = new List<float>(components.Count);
+        for (var i = 0; i < components.Count; i++) values.Add(components[i].Read());
+        return values;
+    }
+
+    public static ShaderUniform Vector(string name, params ShaderUniformScalar[] components) =>
+        BindComponents(name, components.Length, false, components);
+
+    public static ShaderUniform ComponentArray(string name, int width, params ShaderUniformScalar[] components) =>
+        BindComponents(name, width, true, components);
+
+    public static ShaderUniform ComponentArray(string name, int width, IReadOnlySignal<IReadOnlyList<ShaderUniformScalar>> components) =>
+        new() { Name = name, Width = width, IsArray = true, Values = [], Read = () => ReadComponents(components.Value) };
+
+    private static ShaderUniform BindComponents(string name, int width, bool array, ShaderUniformScalar[] components)
+    {
+        // The caller can reuse its array. Keep the original signal identities for future refreshes.
+        var copy = components.ToArray();
+        return new() { Name = name, Width = width, IsArray = array, Values = [], Read = () => ReadComponents(copy) };
     }
 
     public static ShaderUniform Value(string name, IReadOnlySignal<float> value) =>

@@ -76,6 +76,14 @@ internal static class NestedValidation
                 return vec4(marker_rgb, 1.0);
             }
             """);
+        File.WriteAllText(Path.Combine(config, "strip.frag"), """
+            uniform vec2 strip_pairs[2];
+            uniform vec2 strip_color;
+            vec4 shader_main(EffectContext effect) {
+                return vec4(strip_pairs[0].x * strip_pairs[1].y,
+                            strip_color.x - strip_color.y, strip_color.y, 1.0);
+            }
+            """);
         // A wildcard cookie matches the display number allocated by -displayfd.
         var auth = Path.Combine(dir, "Xauthority");
         File.WriteAllBytes(auth, [0xff, 0xff, 0, 0, 0, 0, 0, 18, .. "MIT-MAGIC-COOKIE-1"u8, 0, 16,
@@ -176,6 +184,11 @@ internal static class NestedValidation
             Key("Super_L+F6");
             Until("uniform updates while decoration is held", () =>
                 frame.Marker(0xff00ff) == start && frame.Marker(0xde3174) == start && frame.Assets(start, assetsRow, false));
+            Key("Super_L+u");
+            Until("second array element updates independently while held", () =>
+                frame.Marker(0x0000ff) == start && frame.Marker(0xff00ff) < 0 && frame.Marker(0xde3174) == start);
+            Key("Super_L+u");
+            Until("restored array component repaints the strip", () => frame.Marker(0xff00ff) == start);
             Key("Super_L+F1");
             Until("placement signals move held decoration", () =>
                 frame.Marker(0xde3174) == start + 32 && frame.Row == top + 48 &&
@@ -185,6 +198,8 @@ internal static class NestedValidation
             Until("placement size changes the scale origin", () =>
                 frame.Marker(0xde3174) == start + 32 + 80 && frame.Row == top + 48 + 72);
             Key("Super_L+F3");
+            Until("scale reset preserves the shader strip", () =>
+                frame.Marker(0xde3174) == start + 32 && frame.Row == top + 48 && frame.Marker(0xff00ff) == start + 32);
             Key("Super_L+F1");
             Until("placement reset before animation", () => frame.Marker(0xde3174) == start && frame.Row == top);
             Slide(socket);

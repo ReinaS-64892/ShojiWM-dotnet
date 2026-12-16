@@ -14,6 +14,7 @@ public sealed class NestedConfig : IWindowConfig
     private ISignal<bool> tint = null!;
     private ISignal<bool> highlight = null!;
     private ISignal<bool> showLabel = null!;
+    private ISignal<float> red = null!;
     private ISignal<bool> moved = null!;
     private ISignal<bool> pinned = null!;
     private ISignal<double> scale = null!;
@@ -48,6 +49,8 @@ public sealed class NestedConfig : IWindowConfig
         config.Key.Bind("tint-layer", "Super+F12", () => tint.Value = !tint.Peek());
         stack = config.CreateWindowStack();
         highlight = config.Signals.Create(false);
+        red = config.Signals.Create(1f);
+        config.Key.Bind("toggle-red", "Super+u", () => red.Value = 1f - red.Peek());
         moved = config.Signals.Create(false);
         pinned = config.Signals.Create(false);
         scale = config.Signals.Create(1d);
@@ -155,6 +158,7 @@ public sealed class NestedConfig : IWindowConfig
         }
         var color = window.State(markerColor);
         var primary = client is null || client.Id == window.Id;
+        var bright = new ShaderUniformScalar(highlight.Map(on => on ? 1f : 0f));
         return new ManagedWindow {
             Transform = new() {
                 Signals = primary ? new() {
@@ -180,9 +184,11 @@ public sealed class NestedConfig : IWindowConfig
                             Style = new() { Height = 6 },
                             Shader = new() {
                                 Input = EffectInput.FromShader(new() {
-                                    Path = "marker.frag",
-                                    Uniforms = [ShaderUniform.Vector("marker_rgb", 3,
-                                        highlight.Map(on => on ? new float[] { 1, 0, 1 } : new float[] { 0, 1, 0 }))],
+                                    Path = "strip.frag",
+                                    Uniforms = [
+                                        ShaderUniform.Vector("strip_color", 1, bright),
+                                        ShaderUniform.ComponentArray("strip_pairs", 2, bright, 0, 0, new ShaderUniformScalar(red)),
+                                    ],
                                 }),
                             },
                         },
