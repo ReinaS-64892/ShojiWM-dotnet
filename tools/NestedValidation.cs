@@ -114,7 +114,8 @@ internal static class NestedValidation
             using var frame = new Frame(Path.Combine(dir, "Xvfb_screen0"));
             int start = -1;
             Until("initial C# decoration", () => (start = frame.Marker(0x1375cd)) >= 0);
-            int assetsRow = frame.Row + 28 + 6;
+            int top = frame.Row;
+            int assetsRow = top + 28 + 6;
             Until("relative SVG and initial label", () => frame.Assets(start, assetsRow, false));
             // Separate focus from key injection: key releases after quit
             // must not be addressed to an already destroyed X11 window.
@@ -140,17 +141,34 @@ internal static class NestedValidation
                 frame.Marker(0x00ff00) == start && frame.Marker(0xff00ff) < 0);
             Slide(socket);
             Until("animation after reload", () => frame.Marker(0x27b653) == start + 64);
-            Input("mousemove", (start + 64 + 155).ToString(), (frame.Row + 14).ToString());
-            Until("hover on transformed decoration", () => frame.Marker(0x36cbea) == start + 64);
+            Key("Super_L+F3");
+            // Scaling around the center of a 256x256 window shifts each edge by 64.
+            int scaled = start + 64 + 64;
+            Until("centered half scale after translation", () =>
+                frame.Marker(0x27b653) == scaled && frame.Row == top + 64 &&
+                frame.Marker(0x00ff00) == scaled && frame.Row == top + 64 + 14);
+            Input("mousemove", (scaled + 77).ToString(), (top + 64 + 7).ToString());
+            Until("hover on transformed decoration", () => frame.Marker(0x36cbea) == scaled);
             Input("mousedown", "1");
-            Until("pressed decoration", () => frame.Marker(0x9e36ea) == start + 64);
+            Until("pressed decoration", () => frame.Marker(0x9e36ea) == scaled);
             Input("mouseup", "1");
-            Until("click on transformed decoration after reload", () => frame.Marker(0xe2af13) == start + 64);
+            Until("click on transformed decoration after reload", () => frame.Marker(0xe2af13) == scaled);
             Input("mousemove", "700", "500");
+            Key("Super_L+F2");
+            int pinned = start + 64 + 128;
+            Until("right edge fixed with vertical scale restored", () =>
+                frame.Marker(0xe2af13) == pinned && frame.Row == top &&
+                frame.Marker(0x00ff00) == pinned && frame.Row == top + 28);
+            Key("Super_L+F3");
+            Until("reset scale preserves translation", () => frame.Marker(0xe2af13) == start + 64 && frame.Row == top);
             second = Start("weston-simple-shm");
             Until("second client overlaps the first", () => frame.Marker(0x4463bf) == start && frame.Marker(0xe2af13) < 0);
             Key("Super_L+F9");
             Until("raise first client", () => frame.Marker(0xe2af13) == start + 64 && frame.Marker(0x4463bf) < 0);
+            Key("Super_L+F4");
+            Until("half opacity blends both decorations", () => frame.Blended(start + 140, top + 14));
+            Key("Super_L+F4");
+            Until("reset opacity restores foreground", () => frame.Marker(0xe2af13) == start + 64);
             Key("Super_L+F10");
             Until("lower first client", () => frame.Marker(0x4463bf) == start && frame.Marker(0xe2af13) < 0);
             Key("Super_L+Shift_L+q");
@@ -226,6 +244,15 @@ internal static class NestedValidation
                         rightmost = Math.Max(rightmost, column);
             if (hidden) return rightmost == -1;
             return highlighted ? rightmost >= 54 : rightmost is >= 24 and < 54;
+        }
+
+        internal bool Blended(int x, int y)
+        {
+            Read();
+            int index = y * 6400 + x * 4;
+            // Average the foreground #e2af13 and background #4463bf in BGR order.
+            return Math.Abs(pixels[index] - 105) <= 1 && Math.Abs(pixels[index + 1] - 137) <= 1
+                && Math.Abs(pixels[index + 2] - 147) <= 1;
         }
 
         internal int Marker(int color)

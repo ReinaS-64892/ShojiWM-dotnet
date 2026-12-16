@@ -11,6 +11,9 @@ public sealed class NestedConfig : IWindowConfig
     private bool reloaded;
     private ISignal<bool> highlight = null!;
     private ISignal<bool> showLabel = null!;
+    private ISignal<bool> pinned = null!;
+    private ISignal<double> scale = null!;
+    private ISignal<float> opacity = null!;
     private IDisposable? hold;
     private WaylandWindow? client;
     private IWindowStack stack = null!;
@@ -19,6 +22,12 @@ public sealed class NestedConfig : IWindowConfig
     {
         stack = config.CreateWindowStack();
         highlight = config.Signals.Create(false);
+        pinned = config.Signals.Create(false);
+        scale = config.Signals.Create(1d);
+        opacity = config.Signals.Create(1f);
+        config.Key.Bind("pin-right", "Super+F2", () => pinned.Value = true);
+        config.Key.Bind("toggle-scale", "Super+F3", () => scale.Value = scale.Peek() == 1 ? .5 : 1);
+        config.Key.Bind("toggle-opacity", "Super+F4", () => opacity.Value = opacity.Peek() == 1 ? .5f : 1);
         showLabel = config.Signals.Create(true);
         config.Key.Bind("hide-label", "Super+F5", () => showLabel.Value = false);
         config.Key.Bind("hold-highlight", "Super+F6", () => {
@@ -65,7 +74,14 @@ public sealed class NestedConfig : IWindowConfig
         var primary = client is null || client.Id == window.Id;
         return new ManagedWindow {
             Rect = new() { X = 80, Y = 80, Width = 256, Height = 256 },
-            Signals = new() { ZIndex = stack.ZIndex(window) },
+            Transform = new() {
+                Signals = primary ? new() {
+                    Scale = scale,
+                    OriginX = pinned.Map(on => on ? 1d : .5),
+                    ScaleY = pinned.Map(on => on ? 1d : scale.Value),
+                } : null,
+            },
+            Signals = new() { ZIndex = stack.ZIndex(window), Opacity = primary ? opacity : null },
             Children = [new WindowBorder {
                 Children = [new Box {
                     Direction = LayoutDirection.Column,
