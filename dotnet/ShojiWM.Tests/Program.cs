@@ -109,6 +109,8 @@ Test("layer lifecycle, snapshot isolation and output usable area", () =>
     events.Clear();
     Sync();
     Sync();
+    using (updates.Begin())
+        Check(Failure(() => layers.Animation(panel)).Contains("no longer active"));
     Check(events.SequenceEqual(["-panel", "-edge", "-corner", "-other"]));
     Check(layers.List.Count == 0);
 });
@@ -127,6 +129,76 @@ Test("invalid shader descriptors fail before crossing the ABI", () =>
     var recursive = new CompiledEffect();
     recursive.Pipeline.Add(EffectStage.Unit(recursive));
     Check(Reject(recursive).Contains("depth"));
+});
+
+Test("animation tracks isolate owners, retarget, loop, stop and roll back", () =>
+{
+    var updates = new RuntimeUpdates();
+    var fade = new AnimationVariable("fade");
+    var other = new AnimationVariable("fade");
+    var frames = 0;
+    void Tick(double now) => updates.Tick(new() { NowMs = now, Due = [] });
+    IAnimationController window, layer;
+    IReadOnlySignal<double> progress;
+    using (var call = updates.Begin()) {
+        Tick(10.5);
+        window = updates.Animation(new("shared"));
+        layer = updates.Animation(new("shared", true));
+        progress = window.Signal(fade);
+        Check(progress is not ISignal<double> && ReferenceEquals(progress, window.Signal(fade)));
+        Check(!ReferenceEquals(progress, window.Signal(other)));
+        window.Start(fade, new() { Duration = 10.9, From = -2, To = 2, Easing = t => { frames++; return t * t; } });
+        layer.Start(fade, new() { Duration = 10, Repeat = AnimationRepeatMode.PingPong });
+        Check(call.Complete() is { Animating: true, DirtyWindowIds: ["shared"], DirtyLayerIds: ["shared"] });
+    }
+    using (var call = updates.Begin()) {
+        Tick(10.5);
+        Check(frames == 0);
+        Tick(15.5);
+        Tick(15.5);
+        Check(frames == 1 && progress.Value == -1 && layer.Signal(fade).Value == .5);
+        window.Start(fade, new() { Duration = 20, To = 3, Easing = _ => double.NaN });
+        call.Complete();
+    }
+    using (updates.Begin()) {
+        window.Set(fade, 90);
+        layer.Stop(fade);
+    }
+    using (var call = updates.Begin()) {
+        Tick(25.5);
+        Check(window.Running(fade) && progress.Value == 1 && layer.Signal(fade).Value == .5);
+        Tick(35.5);
+        Check(!window.Running(fade) && progress.Value == 3);
+        window.Start(other, new() { Duration = 10, Repeat = AnimationRepeatMode.Loop });
+        Tick(48);
+        Check(window.Signal(other).Value == .25);
+        window.Stop(other);
+        Tick(50);
+        Check(window.Signal(other).Value == .25);
+        window.Set(other, 7);
+        Check(window.Signal(other).Value == 7);
+        updates.ForgetLayer("shared");
+        Check(Failure(() => layer.Signal(fade)).Contains("disposed"));
+        Check(window.Signal(fade).Value == 3);
+        window.Start(fade, new() { Duration = 10, Repeat = AnimationRepeatMode.Loop });
+        updates.ForgetWindow("shared");
+        Check(call.Complete() is { Animating: false });
+    }
+    Check(updates.Committed.Signals.Active.IsEmpty && updates.Committed.Signals.Tracks.IsEmpty);
+    Check(updates.Committed.Signals.Values.IsEmpty);
+});
+
+Test("failed close releases the last animation and clears native polling", () =>
+{
+    var updates = new RuntimeUpdates();
+    using (var call = updates.Begin()) {
+        updates.Animation(new("closing")).Start(new(), new() { Duration = 100 });
+        Check(call.Complete() is { Animating: true });
+    }
+    updates.ReleaseClosedWindow("closing");
+    using var frame = updates.Begin();
+    updates.Tick(new() { NowMs = 10, Due = [], FrameOnly = true });
+    Check(frame.Complete() is { Animating: false });
 });
 
 Test("window animations validate tracks before emitting actions", () =>

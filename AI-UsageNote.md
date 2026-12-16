@@ -78,7 +78,11 @@ internal partial class ConfigJson : JsonSerializerContext;
 復元には `state.Restore("layout", ConfigJson.Default.LayoutState)` を使います。
 設定の型を変更する場合は、保存キーにバージョンを含めると異なる形式を区別できます。
 
-## Native transport ABI v31
+## Native transport ABI v32
+
+v32 では `SWMInitialize` に compositor の時刻を取得する関数を追加しました。
+`WireUpdates.Animating` で次のフレームを要求し、`SchedulerTickSnapshot.FrameOnly` で
+通常の poll や IPC を処理せずに補間を進めます。Rust と .NET の両方を再ビルドしてください。
 
 v31 では `EvaluateResult` に `BaseTreeId` と `Replacements` を追加しました。
 Rust と .NET の両方を再ビルドしてください。スタイルと関連する Wire 型を
@@ -206,8 +210,8 @@ native response allocation が一回であることは回帰テストでも検�
 | window.decoration / event | 一部（装飾方針、評価、プレビュー、クリック、ホバー、押下状態、open、initial configure、first commit、focus、start close、close） | アニメーション描画、実セッションでの装飾切り替え |
 | window の操作と要求 | 一部（移動・リサイズ通知、最大化・最小化・全画面・activate 要求への応答、close、focus などの発行、スナップショットのシグナル） | アニメーション中の変形値の追跡 |
 | signals / scheduler / runtime | 一部（ウィンドウ単位の依存追跡・状態、派生値のキャッシュ、同期 effect、ルート・子要素の依存追跡、C ABI の部分木転送、SchedulerTick、次回実行時刻） | 実画面での部分更新の確認 |
-| animation / effect | 一部（配置・変形、矩形・オフセット・透明度のアニメーション予約と取消、装飾シェーダー、背景・ウィンドウ効果） | 実画面での補間・描画確認 |
-| layer / popup | 一部（出力別の効果、ポップアップの不透明領域方針、レイヤー通知、作業領域、レイヤー効果のシグナル依存） | レイヤーのアニメーション、実画面での確認 |
+| animation / effect | 一部（数値シグナルの補間と繰り返し、配置・変形、矩形・オフセット・透明度のアニメーション予約と取消、装飾シェーダー、背景・ウィンドウ効果） | 実画面での補間・描画確認 |
+| layer / popup | 一部（出力別の効果、ポップアップの不透明領域方針、レイヤー通知、作業領域、レイヤー効果のシグナル依存と数値アニメーション） | 実画面での確認 |
 | debug | 対応（FPS 表示・プロファイルの変更、reload 時の解除） | 実画面での表示確認 |
 | IPC | 対応（Unix ソケット、同期・非同期応答、通知、reload と終了時の接続管理） | 実セッションで外部バーと接続、残存ソケットの扱い |
 
@@ -702,6 +706,38 @@ return new ManagedWindow {
 `WindowRenderInputs` でルートを再利用すると、配置だけが変わったキャッシュ評価では
 装飾ツリーの再構築と転送を省けます。`Signals.VisibleOutputs` の値が `null` のときは
 固定値にかかわらず全出力が対象です。空配列はどの出力にも表示しません。
+
+## 数値のアニメーション
+
+`AnimationVariable` はインスタンスが識別子です。設定のフィールドに保持し、
+開始時と描画時に同じ変数を渡します。値はウィンドウやレイヤーごとに独立しています。
+
+```csharp
+private readonly AnimationVariable fade = new("fade");
+
+public void Configure(IConfigBuilder config)
+{
+    config.Events.Open += window => window.Animation.Start(fade, new() {
+        Duration = 180, From = 0, To = 1, Easing = t => 1 - (1 - t) * (1 - t),
+    });
+    config.Events.CreateLayer += layer => config.Layer.Animation(layer).Start(fade, new() {
+        Duration = 500, Repeat = AnimationRepeatMode.PingPong,
+    });
+}
+
+public CompositionNode RenderWindow(WaylandWindow window, RenderContext context) =>
+    new WindowBorder {
+        Style = new() { Opacity = (float)window.Animation.Signal(fade).Value },
+        Children = [new ClientWindow()],
+    };
+```
+
+`Duration` はミリ秒で、小数点以下を切り捨て、最短 1 ms とします。
+`From` を省くと現在値（初期値 0）から、`To` を省くと 1 まで補間します。
+`Repeat` は省略で 1 回、`Loop` で繰り返し、`PingPong` で往復します。
+`Running` で実行中かを確認し、`Stop` で現在値を保持、`Set` で停止して値を指定できます。
+レイヤーの効果には `config.Layer` を保持して `Animation(layer).Signal(fade).Value` を読みます。
+同じ compositor 時刻での補間は 1 回です。対象の破棄で補間と購読が解除されます。
 
 ## ウィンドウのアニメーション
 

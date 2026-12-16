@@ -9,6 +9,7 @@ internal sealed record WirePoll(ulong Id, double IntervalMs)
 
 internal sealed class SchedulerTickSnapshot
 {
+    public bool FrameOnly { get; init; }
     public required double NowMs { get; init; }
     public required List<ulong> Due { get; init; }
 }
@@ -49,7 +50,12 @@ internal sealed partial class RuntimeUpdates : IScheduler
 
     internal bool Tick(SchedulerTickSnapshot tick)
     {
-        nowMs = tick.NowMs;
+        nowMs = Math.Max(nowMs, tick.NowMs);
+        // A failed Close callback can release the last track without sending
+        // updates. Confirm idle on the next frame so native polling stops.
+        if (Graph.Active.IsEmpty && tick.Due.Count == 0) pending ??= new();
+        AdvanceAnimations(nowMs);
+        if (tick.FrameOnly) return false;
         var dirty = false;
         foreach (var id in tick.Due) {
             // Earlier callbacks can cancel other polls in the same batch.
@@ -72,7 +78,7 @@ public sealed partial class RuntimeSession
         actions.Clear();
         try {
             var dirty = enabled && registrations.Updates.Tick(request.Tick);
-            if (enabled)
+            if (enabled && !request.Tick.FrameOnly)
                 foreach (var server in registrations.Servers) dirty |= server.Drain();
             return new(dirty, null, [.. actions]) { Updates = changes.Complete() };
         } finally { actions.Clear(); }

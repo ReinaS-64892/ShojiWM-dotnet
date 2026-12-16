@@ -484,7 +484,10 @@ impl ConfigRuntime for DotNetRuntime {
         self.ensure_running()?;
         let now = now_ms as u64;
         if self.enabled {
-            self.evaluator()?.begin_turn(now_ms)?;
+            let actions = self
+                .evaluator()?
+                .begin_turn(now_ms, matches!(request, RuntimeRequest::SchedulerTick))?;
+            self.device_actions.extend(actions);
         }
         // As with the TS runtime, post() only records the latest snapshots.
         // Flush them before dispatch, including on an otherwise idle scheduler tick.

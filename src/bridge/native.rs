@@ -273,6 +273,7 @@ pub struct WirePoll {
     pub interval_ms: f64,
 }
 pub struct SchedulerTickSnapshot {
+    pub frame_only: bool,
     pub now_ms: f64,
     pub due: Vec<u64>,
 }
@@ -291,6 +292,7 @@ impl SchedulerTickSnapshot {
 }
 
 pub struct WireUpdates {
+    pub animating: bool,
     pub debug: Option<RuntimeDebugConfigUpdate>,
     pub key_bindings: Option<shojiwm_lib::runtime_key_binding::RuntimeKeyBindingConfigUpdate>,
     pub dirty_window_ids: Vec<String>,
@@ -308,6 +310,7 @@ pub struct WireUpdates {
 
 #[derive(Debug, Default)]
 pub struct ConfigUpdates {
+    pub animating: bool,
     pub dirty_window_ids: Vec<String>,
     pub dirty_layer_ids: Vec<String>,
     pub polls: Vec<WirePoll>,
@@ -322,6 +325,7 @@ impl ConfigUpdates {
             return Ok(None);
         };
         Ok(Some(Box::new(Self {
+            animating: updates.animating,
             dirty_window_ids: updates.dirty_window_ids,
             dirty_layer_ids: updates.dirty_layer_ids,
             polls: updates.polls,

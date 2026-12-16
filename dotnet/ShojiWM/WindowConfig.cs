@@ -37,6 +37,11 @@ public sealed record RenderContext(
 public sealed class WaylandWindow(WaylandWindowSnapshot snapshot, Action<RuntimeWindowAction> emit, Action<ulong>? setCloseDuration = null)
 {
     public WaylandWindowSnapshot Snapshot { get; } = snapshot;
+    public IAnimationController Animation
+    {
+        get => field ?? throw new InvalidOperationException("No active window animation controller");
+        internal init;
+    }
     public WindowSignals Signals { get => field ??= new(Snapshot); internal init; }
     public string Id => Snapshot.Id;
     public string Title => Snapshot.Title;

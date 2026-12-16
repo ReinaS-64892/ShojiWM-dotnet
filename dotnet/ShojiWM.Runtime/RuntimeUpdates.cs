@@ -5,6 +5,7 @@ namespace ShojiWM.Runtime;
 
 internal sealed class WireUpdates
 {
+    public bool Animating { get; set; }
     public RuntimeDebugConfigUpdate? Debug { get; set; }
     public RuntimeKeyBindingConfigUpdate? KeyBindings { get; set; }
     public List<string> DirtyLayerIds { get; set; } = [];
@@ -194,6 +195,8 @@ internal sealed partial class RuntimeUpdates : IRuntimeEnvironment, ICursor, IPo
             var debug = owner.ResolveDebug(owner.Committed.Debug);
             if (debug != owner.Committed.Debug)
                 (owner.pending ??= new()).Debug = debug;
+            if (owner.pending is not null || owner.Graph.Active.IsEmpty != owner.Committed.Signals.Active.IsEmpty)
+                (owner.pending ??= new()).Animating = !owner.Graph.Active.IsEmpty;
             owner.Committed = new(owner.edits ?? owner.Values,
                 owner.pending?.Cursor ?? owner.Committed.Cursor,
                 owner.pending?.Pointer ?? owner.Committed.Pointer, owner.Events, owner.Polls, owner.Graph) {

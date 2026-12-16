@@ -8,7 +8,7 @@ namespace ShojiWM.Runtime;
 /// Inputs are borrowed for one call; result graphs belong to one arena.
 public static unsafe partial class NativeEntryPoint
 {
-    public const uint AbiVersion = 31;
+    public const uint AbiVersion = 32;
 
     private static ConfigurationHost? host;
     private static int ownerThreadId;
@@ -20,6 +20,9 @@ public static unsafe partial class NativeEntryPoint
     {
         if (wakeRuntime != null) wakeRuntime();
     }
+
+    [ThreadStatic] private static delegate* unmanaged<double> frameTime;
+    internal static double? FrameTime => frameTime == null ? null : frameTime();
 
     [ThreadStatic] private static delegate* unmanaged<ArenaString, byte, byte> validateShortcut;
 
@@ -38,14 +41,16 @@ public static unsafe partial class NativeEntryPoint
     public static uint GetAbiVersion() => AbiVersion;
 
     [UnmanagedCallersOnly]
-    public static SwmStatusResult SWMInitialize(ArenaString path, delegate* unmanaged<ArenaString, byte, byte> validator, delegate* unmanaged<void> wake)
+    public static SwmStatusResult SWMInitialize(ArenaString path, delegate* unmanaged<ArenaString, byte, byte> validator, delegate* unmanaged<void> wake, delegate* unmanaged<double> clock)
     {
         if (!TryEnter()) return AbiConvert.FailureStatus(NativeFailureStatus.HostError, "concurrent or reentrant host call");
         try {
             if (host is not null) return AbiConvert.FailureStatus(NativeFailureStatus.HostError, "host already initialized");
             if (validator == null) return AbiConvert.FailureStatus(NativeFailureStatus.HostError, "missing shortcut validator");
             if (wake == null) return AbiConvert.FailureStatus(NativeFailureStatus.HostError, "missing runtime wake");
+            if (clock == null) return AbiConvert.FailureStatus(NativeFailureStatus.HostError, "missing frame clock");
             var loaded = new ConfigurationHost(AbiConvert.ReadString(path));
+            frameTime = clock;
             wakeRuntime = wake;
             validateShortcut = validator;
             host = loaded; ownerThreadId = Environment.CurrentManagedThreadId;
@@ -60,7 +65,7 @@ public static unsafe partial class NativeEntryPoint
         try {
             if (host is not null) {
                 var current = CurrentHost(); host = null; ownerThreadId = 0;
-                try { current.Dispose(); } finally { validateShortcut = null; wakeRuntime = null; }
+                try { current.Dispose(); } finally { validateShortcut = null; wakeRuntime = null; frameTime = null; }
             }
             return AbiConvert.WriteAck();
         } catch (Exception e) { return AbiConvert.FailureStatus(e, NativeFailureStatus.HostError); }

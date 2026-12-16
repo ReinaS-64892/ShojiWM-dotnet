@@ -402,6 +402,7 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
     assert!(
         matches!(&actions[0].launch, RuntimeProcessLaunch::Command { command } if command == &["terminal", "two words"])
     );
+    exercise_animation_frames(runtime.as_mut(), &host);
     let mut subscriber = window.clone();
     subscriber.id = "5".into();
     assert_eq!(
@@ -1354,6 +1355,81 @@ fn test_layer(id: &str, output: &str) -> shojiwm_lib::ssd::WaylandLayerSnapshot 
             height: 30,
         },
     }
+}
+
+fn exercise_animation_frames(runtime: &mut dyn ConfigRuntime, host: &RuntimeHost) {
+    use shojiwm_lib::runtime_api::EffectRequest;
+    let mut window = test_window();
+    window.id = "animated".into();
+    let start = 1500.25;
+    let render = RuntimeRequest::Decoration(DecorationRequest::Evaluate {
+        window: &window,
+        preview: false,
+    });
+    assert!(
+        matches!(runtime.request(start, render).unwrap(), RuntimeReply::Evaluation(result)
+        if label(&result.node) == Some("0") && result.next_poll_in_ms == Some(0))
+    );
+    let layer = [test_layer("animated", "display")];
+    let layers = |snapshots| {
+        RuntimeRequest::Effect(EffectRequest::Layers {
+            output_name: "display",
+            layers: snapshots,
+        })
+    };
+    runtime.request(start, layers(&layer)).unwrap();
+    assert!(
+        matches!(runtime.request(start + 25., RuntimeRequest::SchedulerTick).unwrap(),
+        RuntimeReply::SchedulerTick(tick) if tick.dirty && !tick.runtime_dirty
+        && tick.dirty_window_ids == ["animated"] && tick.dirty_layer_ids == ["animated"]
+        && tick.next_poll_in_ms == Some(0))
+    );
+    let cached = RuntimeRequest::Decoration(DecorationRequest::EvaluateCached {
+        window_id: "animated",
+        window: None,
+        force_full: false,
+    });
+    // A wall-clock request behind the predicted frame must not rewind either track.
+    assert!(matches!(runtime.request(start + 20., cached).unwrap(),
+        RuntimeReply::CachedEvaluation(result) if result.node_patches.len() == 1
+        && label(result.node_patches[0].replacement_node().unwrap()) == Some("25")));
+    let RuntimeReply::LayerEffects(result) = runtime.request(start + 25., layers(&layer)).unwrap()
+    else {
+        panic!("expected animated layer");
+    };
+    let behind = result.effects[0]
+        .effects
+        .as_ref()
+        .unwrap()
+        .behind
+        .as_ref()
+        .unwrap();
+    assert!(
+        matches!(&behind.effect.pipeline[0], shojiwm_lib::ssd::EffectStage::DualKawaseBlur(blur) if blur.radius == 6)
+    );
+    // A cached evaluation alone must advance time before consulting the cache.
+    assert!(matches!(runtime.request(start + 50., cached).unwrap(),
+        RuntimeReply::CachedEvaluation(result) if result.node_patches.len() == 1
+        && label(result.node_patches[0].replacement_node().unwrap()) == Some("50")));
+    runtime.request(start + 50., layers(&[])).unwrap();
+    assert!(
+        matches!(runtime.request(start + 100., RuntimeRequest::SchedulerTick).unwrap(),
+        RuntimeReply::SchedulerTick(tick) if tick.dirty_window_ids == ["animated"]
+        && tick.dirty_layer_ids.is_empty() && tick.next_poll_in_ms.is_none())
+    );
+    assert!(matches!(runtime.request(start + 100., cached).unwrap(),
+        RuntimeReply::CachedEvaluation(result) if label(result.node_patches[0].replacement_node().unwrap()) == Some("100")));
+    runtime
+        .request(
+            start + 100.,
+            RuntimeRequest::Decoration(DecorationRequest::Closed {
+                window_id: "animated",
+            }),
+        )
+        .unwrap();
+    assert!(
+        matches!(host.pop(), Some(HostMessage::Env(env)) if env.operations[0].value.as_deref() == Some("animated"))
+    );
 }
 
 fn exercise_surface_effects(runtime: &mut dyn ConfigRuntime) {

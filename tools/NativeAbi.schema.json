@@ -1107,6 +1107,11 @@
           "name": "Debug",
           "rust": "debug",
           "type": "RuntimeDebugConfigUpdate?"
+        },
+        {
+          "name": "Animating",
+          "rust": "animating",
+          "type": "bool"
         }
       ]
     },
@@ -2004,6 +2009,11 @@
           "name": "Due",
           "rust": "due",
           "type": "List<ulong>"
+        },
+        {
+          "name": "FrameOnly",
+          "rust": "frame_only",
+          "type": "bool"
         }
       ]
     },

@@ -30,6 +30,16 @@ internal sealed partial class RuntimeUpdates
     private IReadOnlyDictionary<string, WaylandLayerSnapshot>? layers;
     internal IReadOnlyDictionary<string, WaylandLayerSnapshot> Layers => layers ?? Committed.Layers;
 
+    private string? destroyingLayer;
+
+    internal IAnimationController LayerAnimation(string id)
+    {
+        CheckActive();
+        if (id != destroyingLayer && !Layers.ContainsKey(id))
+            throw new ObjectDisposedException(nameof(WaylandLayerSnapshot), $"Layer {id} is no longer active");
+        return Animation(new(id, IsLayer: true));
+    }
+
     internal void SyncLayers(List<WaylandLayerSnapshot> snapshots)
     {
         var previous = Layers;
@@ -44,7 +54,9 @@ internal sealed partial class RuntimeUpdates
         }
         foreach (var old in previous.Values) {
             if (layers.ContainsKey(old.Id)) continue;
-            Events.DestroyLayer?.Invoke(old);
+            destroyingLayer = old.Id;
+            try { Events.DestroyLayer?.Invoke(old); }
+            finally { destroyingLayer = null; }
             ForgetLayer(old.Id);
         }
     }
@@ -52,6 +64,9 @@ internal sealed partial class RuntimeUpdates
 
 internal sealed class LayerRegistry(RuntimeUpdates updates, IOutputs outputs) : ILayers
 {
+    public IAnimationController Animation(WaylandLayerSnapshot layer) =>
+        updates.LayerAnimation(layer.Id);
+
     public IReadOnlyList<string> List => Current.Keys.ToArray();
     public IReadOnlyDictionary<string, WaylandLayerSnapshot> Current => updates.Layers;
     public IReadOnlyList<WaylandLayerSnapshot> ForOutput(string outputName) =>

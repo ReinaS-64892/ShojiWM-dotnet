@@ -1,0 +1,128 @@
+using System.Collections.Immutable;
+
+namespace ShojiWM.Runtime;
+
+internal sealed partial class RuntimeUpdates
+{
+    // Store both progress and timelines in the transactional signal graph.
+    // A failed callback must not leave a running task or a changed start time.
+    internal sealed partial record SignalGraph
+    {
+        internal ImmutableDictionary<SignalTarget, AnimationController> Controllers { get; init; } =
+            ImmutableDictionary<SignalTarget, AnimationController>.Empty;
+        internal ImmutableDictionary<(SignalTarget Target, AnimationVariable Variable), Progress> Tracks { get; init; } =
+            ImmutableDictionary<(SignalTarget, AnimationVariable), Progress>.Empty;
+        internal ImmutableSortedDictionary<ulong, Timeline> Active { get; init; } =
+            ImmutableSortedDictionary<ulong, Timeline>.Empty;
+        internal double? LastFrame { get; init; }
+    }
+
+    internal sealed class Progress(ulong id, ISignal<double> source) : IReadOnlySignal<double>
+    {
+        internal ulong Id => id;
+        internal ISignal<double> Source => source;
+        public double Value => source.Value;
+        public double Peek() => source.Peek();
+    }
+
+    internal sealed record Timeline(Progress Track, double StartMs, double Duration, double From, AnimationStartOptions Options);
+    private ulong nextTrack;
+
+    internal IAnimationController Animation(SignalTarget target)
+    {
+        CheckActive();
+        if (Graph.Controllers.TryGetValue(target, out var controller)) return controller;
+        controller = new(this, target);
+        Graph = Graph with { Controllers = Graph.Controllers.Add(target, controller) };
+        return controller;
+    }
+
+    internal sealed class AnimationController(RuntimeUpdates owner, SignalTarget target) : IAnimationController
+    {
+        private Progress? Find(AnimationVariable variable)
+        {
+            owner.CheckActive();
+            ArgumentNullException.ThrowIfNull(variable);
+            if (owner.Graph.Controllers.GetValueOrDefault(target) != this)
+                throw new ObjectDisposedException(nameof(IAnimationController));
+            return owner.Graph.Tracks.GetValueOrDefault((target, variable));
+        }
+
+        private Progress Ensure(AnimationVariable variable)
+        {
+            if (Find(variable) is { } track) return track;
+            track = new(checked(++owner.nextTrack), owner.Create(0d));
+            owner.Graph = owner.Graph with { Tracks = owner.Graph.Tracks.Add((target, variable), track) };
+            return track;
+        }
+
+        private void Invalidate() => (owner.invalidated ??= []).Add(target);
+
+        public IReadOnlySignal<double> Signal(AnimationVariable variable) => Ensure(variable);
+        public bool Running(AnimationVariable variable) =>
+            Find(variable) is { } track && owner.Graph.Active.ContainsKey(track.Id);
+
+        public void Start(AnimationVariable variable, AnimationStartOptions options)
+        {
+            ArgumentNullException.ThrowIfNull(options);
+            if (!double.IsFinite(options.Duration) || !double.IsFinite(options.To) ||
+                options.From is { } start && !double.IsFinite(start) ||
+                options.Repeat is { } repeat && !Enum.IsDefined(repeat))
+                throw new ArgumentOutOfRangeException(nameof(options));
+            var track = Ensure(variable);
+            var from = options.From ?? track.Peek();
+            var now = NativeEntryPoint.FrameTime ?? owner.nowMs;
+            var timeline = new Timeline(track, now, Math.Max(1, Math.Floor(options.Duration)), from, options);
+            owner.Graph = owner.Graph with {
+                Active = owner.Graph.Active.SetItem(track.Id, timeline),
+                LastFrame = owner.Graph.Active.IsEmpty ? now : owner.Graph.LastFrame,
+            };
+            track.Source.Value = from;
+            Invalidate();
+        }
+
+        public void Stop(AnimationVariable variable)
+        {
+            if (Find(variable) is not { } track || !owner.Graph.Active.ContainsKey(track.Id)) return;
+            owner.Graph = owner.Graph with { Active = owner.Graph.Active.Remove(track.Id) };
+            Invalidate();
+        }
+
+        public void Set(AnimationVariable variable, double value)
+        {
+            if (!double.IsFinite(value)) throw new ArgumentOutOfRangeException(nameof(value));
+            var track = Ensure(variable);
+            owner.Graph = owner.Graph with { Active = owner.Graph.Active.Remove(track.Id) };
+            if (track.Peek() == value) return;
+            track.Source.Value = value;
+            Invalidate();
+        }
+    }
+
+    private void AdvanceAnimations(double now)
+    {
+        if (Graph.Active.IsEmpty || Graph.LastFrame >= now) return;
+        Graph = Graph with { LastFrame = now };
+        // A signal effect may stop or retarget another track during this pass.
+        foreach (var (id, timeline) in Graph.Active) {
+            if (!ReferenceEquals(Graph.Active.GetValueOrDefault(id), timeline)) continue;
+            var options = timeline.Options;
+            var raw = Math.Max(0, now - timeline.StartMs) / timeline.Duration;
+            var cycle = raw % 2;
+            var progress = options.Repeat switch {
+                AnimationRepeatMode.Loop => raw - Math.Floor(raw),
+                AnimationRepeatMode.PingPong => cycle <= 1 ? cycle : 2 - cycle,
+                _ => Math.Min(1, raw),
+            };
+            var eased = options.Easing?.Invoke(progress) ?? progress;
+            if (!ReferenceEquals(Graph.Active.GetValueOrDefault(id), timeline)) continue;
+            if (!double.IsFinite(eased)) eased = progress;
+            var next = timeline.From + (options.To - timeline.From) * eased;
+            if (options.Repeat is null && (raw >= 1 || Math.Abs(next - options.To) <= 1e-4)) {
+                next = options.To;
+                Graph = Graph with { Active = Graph.Active.Remove(id) };
+            }
+            timeline.Track.Source.Value = next;
+        }
+    }
+}

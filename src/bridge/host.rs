@@ -16,7 +16,7 @@ use std::{
     },
     thread::{self, JoinHandle},
 };
-const ABI_VERSION: u32 = 31;
+const ABI_VERSION: u32 = 32;
 type ValidateShortcut = extern "system" fn(ArenaString, u8) -> u8;
 
 extern "system" fn validate_shortcut(shortcut: ArenaString, release: u8) -> u8 {
@@ -67,7 +67,18 @@ extern "system" fn wake_runtime() {
     }
 }
 
-type Initialize = extern "system" fn(ArenaString, ValidateShortcut, Wake) -> SwmStatusResult;
+// The current job's compositor timestamp is borrowed synchronously on
+// the managed host thread, including callbacks with no context parameter.
+thread_local! {
+    static FRAME_MS: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
+}
+type FrameClock = extern "system" fn() -> f64;
+extern "system" fn frame_time() -> f64 {
+    FRAME_MS.get()
+}
+
+type Initialize =
+    extern "system" fn(ArenaString, ValidateShortcut, Wake, FrameClock) -> SwmStatusResult;
 type Shutdown = extern "system" fn() -> SwmStatusResult;
 #[derive(Clone, Copy)]
 struct DotNetExports {
@@ -181,7 +192,7 @@ fn find_hostfxr() -> Result<PathBuf, String> {
 
 fn bootstrap(path: &Path) -> Result<DotNetExports, String> {
     if std::mem::size_of::<usize>() != 8 {
-        return Err("native ABI v31 requires 64-bit pointers".into());
+        return Err("native ABI v32 requires 64-bit pointers".into());
     }
     let path = component_path(path)?;
     let loaded = BOOTSTRAP.get_or_init(|| {
@@ -214,7 +225,7 @@ fn bootstrap(path: &Path) -> Result<DotNetExports, String> {
                 "ABI version mismatch: expected {ABI_VERSION}, got {version}"
             ));
         }
-        let initialize = *loader.get_function_with_unmanaged_callers_only::<fn(ArenaString, ValidateShortcut, Wake) -> SwmStatusResult>(name, pdcstr!("SWMInitialize")).map_err(|e| e.to_string())?;
+        let initialize = *loader.get_function_with_unmanaged_callers_only::<fn(ArenaString, ValidateShortcut, Wake, FrameClock) -> SwmStatusResult>(name, pdcstr!("SWMInitialize")).map_err(|e| e.to_string())?;
         let shutdown = *loader.get_function_with_unmanaged_callers_only::<fn() -> SwmStatusResult>(name, pdcstr!("SWMShutdown")).map_err(|e| e.to_string())?;
         let arena_free = *loader.get_function_with_unmanaged_callers_only::<fn(ResultArena)>(name, pdcstr!("SWMArenaFree")).map_err(|e| e.to_string())?;
         let evaluate = *loader.get_function_with_unmanaged_callers_only::<fn(SwmEvaluateInput) -> SwmEvaluateResult>(name, pdcstr!("SWMEvaluate")).map_err(|e| e.to_string())?;
@@ -273,6 +284,7 @@ impl ManagedHost {
             },
             validate_shortcut,
             wake_runtime,
+            frame_time,
         );
         let host = (result.status == 0).then(|| Self {
             api,
@@ -429,6 +441,7 @@ impl Drop for ManagedHost {
 type RuntimeJob = Box<dyn FnOnce(&ManagedHost) + Send>;
 #[derive(Debug)]
 pub struct InProcessDotNetHost {
+    pub(super) frame_ms: f64,
     wake: Arc<WakeTarget>,
     commands: Option<mpsc::Sender<RuntimeJob>>,
     thread: Option<JoinHandle<()>>,
@@ -483,6 +496,7 @@ impl InProcessDotNetHost {
         }
         Ok(Self {
             wake,
+            frame_ms: 0.,
             commands: Some(commands),
             thread: Some(thread),
         })
@@ -492,12 +506,14 @@ impl InProcessDotNetHost {
         job: impl FnOnce(&ManagedHost) -> Result<T, BridgeError> + Send + 'static,
     ) -> Result<T, BridgeError> {
         let (tx, rx) = mpsc::sync_channel(1);
+        let now = self.frame_ms;
         self.commands
             .as_ref()
             .ok_or_else(|| {
                 BridgeError::Host("runtime host unavailable; ShojiWM restart required".into())
             })?
             .send(Box::new(move |host| {
+                FRAME_MS.set(now);
                 let _ = tx.send(job(host));
             }))
             .map_err(|e| BridgeError::Host(e.to_string()))?;

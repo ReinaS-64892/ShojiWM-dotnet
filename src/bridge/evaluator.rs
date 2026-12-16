@@ -303,9 +303,34 @@ impl DotNetDecorationEvaluator {
         }
     }
 
-    pub(crate) fn begin_turn(&self, now_ms: f64) -> Result<(), DecorationEvaluationError> {
-        self.lock()?.scheduler.advance(now_ms);
-        Ok(())
+    pub(crate) fn begin_turn(
+        &self,
+        now_ms: f64,
+        tick: bool,
+    ) -> Result<Vec<shojiwm_lib::ssd::RuntimeWindowAction>, DecorationEvaluationError> {
+        let mut state = self.lock()?;
+        state.scheduler.advance(now_ms);
+        if tick {
+            return Ok(Vec::new());
+        }
+        self.advance_frame(&mut state)
+    }
+
+    fn advance_frame(
+        &self,
+        state: &mut RuntimeState,
+    ) -> Result<Vec<shojiwm_lib::ssd::RuntimeWindowAction>, DecorationEvaluationError> {
+        if !state.scheduler.animating {
+            return Ok(Vec::new());
+        }
+        let tick = super::native::SchedulerTickSnapshot {
+            now_ms: state.scheduler.now,
+            due: vec![],
+            frame_only: true,
+        };
+        let response = self.use_host(state, |host| host.scheduler_tick(tick))?;
+        self.publish_callback(state, response.updates)?;
+        Ok(response.actions)
     }
 
     pub(crate) fn finish_turn(
@@ -452,7 +477,9 @@ impl DotNetDecorationEvaluator {
                 }
             }
         }
-        let result = call(state.host.as_mut().expect("host initialized above"));
+        let host = state.host.as_mut().expect("host initialized above");
+        host.frame_ms = state.scheduler.now;
+        let result = call(host);
         match result {
             Ok(value) => Ok(value),
             Err(BridgeError::Semantic(error)) => {
@@ -560,6 +587,7 @@ impl DotNetDecorationEvaluator {
             }
         }
         state.dirty_layers.extend(updates.dirty_layer_ids);
+        state.scheduler.animating = updates.animating;
         state.scheduler.apply(updates.polls);
         // The environment must be applied before any services or spawn actions.
         if let Some(env) = updates.env {
@@ -669,7 +697,9 @@ impl DotNetDecorationEvaluator {
             return Ok(());
         }
         state.scheduler.advance(now_ms);
+        let actions = self.advance_frame(&mut state)?;
         let mut result = self.dispatch_hook(&mut state, event, true)?;
+        result.actions.splice(..0, actions);
         result.dirty_window_ids = std::mem::take(&mut state.notify).into_iter().collect();
         result.dirty = !result.dirty_window_ids.is_empty();
         if !state.dirty_layers.is_empty() {

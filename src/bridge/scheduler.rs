@@ -10,7 +10,8 @@ struct Poll {
 
 #[derive(Default, Debug)]
 pub(super) struct Scheduler {
-    now: f64,
+    pub(super) now: f64,
+    pub(super) animating: bool,
     polls: BTreeMap<u64, Poll>,
 }
 
@@ -47,13 +48,17 @@ impl Scheduler {
                 poll.deadline = self.now + poll.interval;
             }
         }
-        (woken || !due.is_empty()).then_some(SchedulerTickSnapshot {
+        (woken || self.animating || !due.is_empty()).then_some(SchedulerTickSnapshot {
+            frame_only: false,
             now_ms: self.now,
             due,
         })
     }
 
     pub fn delay(&self) -> Option<u64> {
+        if self.animating {
+            return Some(0);
+        }
         self.polls
             .values()
             .map(|poll| (poll.deadline - self.now).ceil().max(1.0) as u64)

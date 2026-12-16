@@ -51,6 +51,8 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
     private IReadOnlySignal<string>? counterLabel;
     private IReadOnlySignal<float>? counterOpacity;
     private ISignal<int>? blurRadius;
+    private readonly AnimationVariable fade = new("fade");
+    private ILayers? layers;
     private WaylandWindow? lastWindow;
     private IProcesses? processes;
 
@@ -168,7 +170,15 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
                 if (request.Source == ShojiWM.Wire.WindowActivateRequestSourceSnapshot.XdgActivation)
                     window.Focus();
             };
-            config.Events.Open += window => Trace("open-" + window.Id);
+            layers = config.Layer;
+            config.Events.CreateLayer += layer => {
+                if (layer.Id == "animated")
+                    config.Layer.Animation(layer).Start(fade, new() { Duration = 50, To = 10, Repeat = AnimationRepeatMode.PingPong });
+            };
+            config.Events.Open += window => {
+                Trace("open-" + window.Id);
+                if (window.Id == "animated") window.Animation.Start(fade, new() { Duration = 100, To = 100 });
+            };
             config.Events.InitialConfigure += window => Trace("initial-" + window.Id);
             config.Events.FirstCommit += window => Trace("first-" + window.Id);
             config.Events.Focus += (window, focused) => Trace($"focus-{window.Id}-{focused}");
@@ -335,6 +345,10 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
 
     public WindowEffects? EvaluateLayerEffects(ShojiWM.Wire.WaylandLayerSnapshot layer)
     {
+        if (layer.Id == "animated")
+            return new() { Behind = new() { Effect = new() {
+                Pipeline = [EffectStage.DualKawaseBlur((int)layers!.Animation(layer).Signal(fade).Value + 1)],
+            } } };
         if (layer.Id == "other") throw new Exception("wrong output");
         if (layer.Id == "invalid") return new() { Replace = new() {
             Effect = new() { Input = EffectInput.Window(), Pipeline = [EffectStage.Noise()] },
@@ -402,6 +416,11 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
     public CompositionNode RenderWindow(WaylandWindow window, RenderContext context)
     {
         Trace("render");
+        if (window.Id == "animated")
+            return new WindowBorder { Children = [
+                new Label { Text = window.Animation.Signal(fade).Value.ToString(System.Globalization.CultureInfo.InvariantCulture) },
+                new ClientWindow(),
+            ] };
         if (window.Title == "reload-state")
             return new WindowBorder { Children = [
                 new Label { Text = $"{saved.Generation}/{saved.Name}{savedCount}" }, new ClientWindow(),

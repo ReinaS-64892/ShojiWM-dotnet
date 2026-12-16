@@ -24,26 +24,30 @@ internal static unsafe class NativeAbiTests
     [System.Runtime.InteropServices.UnmanagedCallersOnly]
     private static void Wake() { }
 
+    [System.Runtime.InteropServices.UnmanagedCallersOnly]
+    private static double Clock() => 0;
+
     public static void Run(string config, EvaluateRequest request)
     {
         delegate* unmanaged<uint> version = &NativeEntryPoint.GetAbiVersion;
-        delegate* unmanaged<ArenaString, delegate* unmanaged<ArenaString, byte, byte>, delegate* unmanaged<void>, SwmStatusResult> initialize = &NativeEntryPoint.SWMInitialize;
+        delegate* unmanaged<ArenaString, delegate* unmanaged<ArenaString, byte, byte>, delegate* unmanaged<void>, delegate* unmanaged<double>, SwmStatusResult> initialize = &NativeEntryPoint.SWMInitialize;
         delegate* unmanaged<SwmEvaluateInput, SwmEvaluateResult> evaluate = &NativeEntryPoint.SWMEvaluate;
         delegate* unmanaged<SwmStatusResult> shutdown = &NativeEntryPoint.SWMShutdown;
-        Check(version() == 31);
+        Check(version() == 32);
         var hostError = Consume(evaluate(default), 2);
         Check(hostError.Contains("System.InvalidOperationException") && hostError.Contains("NativeEntryPoint.CurrentHost"));
         Consume(shutdown(), 0);
         var path = Encoding.UTF8.GetBytes(config);
         fixed (byte* p = path) {
-            Consume(initialize(new() { Ptr = p, Length = path.Length }, null, &Wake), 2);
-            Consume(initialize(new() { Ptr = p, Length = path.Length }, &Validate, null), 2);
-            Consume(initialize(new() { Ptr = null, Length = 1 }, &Validate, &Wake), 2);
-            Consume(initialize(new() { Ptr = p, Length = -1 }, &Validate, &Wake), 2);
-            Consume(initialize(new() { Ptr = p, Length = path.Length }, &Validate, &Wake), 0);
+            Consume(initialize(new() { Ptr = p, Length = path.Length }, null, &Wake, &Clock), 2);
+            Consume(initialize(new() { Ptr = p, Length = path.Length }, &Validate, null, &Clock), 2);
+            Consume(initialize(new() { Ptr = p, Length = path.Length }, &Validate, &Wake, null), 2);
+            Consume(initialize(new() { Ptr = null, Length = 1 }, &Validate, &Wake, &Clock), 2);
+            Consume(initialize(new() { Ptr = p, Length = -1 }, &Validate, &Wake, &Clock), 2);
+            Consume(initialize(new() { Ptr = p, Length = path.Length }, &Validate, &Wake, &Clock), 0);
         }
         try {
-            fixed (byte* p = path) Check(Consume(initialize(new() { Ptr = p, Length = path.Length }, &Validate, &Wake), 2).Contains("already initialized"));
+            fixed (byte* p = path) Check(Consume(initialize(new() { Ptr = p, Length = path.Length }, &Validate, &Wake, &Clock), 2).Contains("already initialized"));
             Task.Run(() => {
                 delegate* unmanaged<SwmEvaluateInput, SwmEvaluateResult> call = &NativeEntryPoint.SWMEvaluate;
                 delegate* unmanaged<SwmStatusResult> stop = &NativeEntryPoint.SWMShutdown;
@@ -74,7 +78,7 @@ internal static unsafe class NativeAbiTests
             ArenaTests.Differential(request, baseline);
         } finally { Consume(shutdown(), 0); }
         Consume(evaluate(default), 2); Consume(shutdown(), 0);
-        fixed (byte* p = path) Consume(initialize(new() { Ptr = p, Length = path.Length }, &Validate, &Wake), 0);
+        fixed (byte* p = path) Consume(initialize(new() { Ptr = p, Length = path.Length }, &Validate, &Wake, &Clock), 0);
         Consume(shutdown(), 0);
     }
 }
