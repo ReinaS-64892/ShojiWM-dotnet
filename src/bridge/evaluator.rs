@@ -1170,22 +1170,26 @@ impl DecorationEvaluator for DotNetDecorationEvaluator {
         let window_effects: Option<shojiwm_lib::ssd::WindowEffectConfig> =
             response.window_effects.map(TryInto::try_into).transpose()?;
         self.publish_callback(&mut state, response.updates)?;
-        let managed_window = node
-            .as_ref()
-            .map(|_| response.managed_window.unwrap_or_default());
-        if let (Some(node), Some(managed)) = (&node, &managed_window) {
+        let placement_only =
+            response.invoked && node.is_none() && response.managed_window.is_some();
+        let managed_window = response
+            .invoked
+            .then(|| response.managed_window.unwrap_or_default());
+        if let Some(managed) = &managed_window {
             state.refreshed(window_id);
             if let Some(entry) = state.windows.get_mut(window_id) {
-                // Handler replies carry a full tree without a cache ID.
-                entry.tree_id = 0;
+                if let Some(node) = &node {
+                    // Only full handler replies replace the tree without a cache ID.
+                    entry.tree_id = 0;
+                    entry.result.node = node.clone();
+                }
                 let cached = &mut entry.result;
-                cached.node = node.clone();
                 cached.window_effects = window_effects.clone();
                 cached.transform = managed.transform;
                 cached.managed_window = managed.clone();
             }
         }
-        Ok(DecorationHandlerInvocation {
+        let mut invocation = DecorationHandlerInvocation {
             invoked: response.invoked,
             transform: managed_window.as_ref().map(|m| m.transform),
             managed_window,
@@ -1193,7 +1197,14 @@ impl DecorationEvaluator for DotNetDecorationEvaluator {
             node,
             actions: response.actions,
             ..Default::default()
-        })
+        };
+        if placement_only {
+            invocation.dirty_window_ids.push(window_id.to_owned());
+            invocation
+                .dirty_managed_window_ids
+                .push(window_id.to_owned());
+        }
+        Ok(invocation)
     }
 
     fn start_close(

@@ -700,6 +700,26 @@ Test("rectangle fields combine with a bound rectangle and reject incomplete plac
     Check(Failure(() => new WireManagedWindow(new() { Signals = new() { RectX = x } })).Contains("Partial rectangle"));
 });
 
+Test("placement handlers preserve the tree across rejection and restore full replies on input changes", () =>
+{
+    var config = new PlacementConfig(false);
+    using var session = new RuntimeSession(config);
+    session.LifecycleEnable(new("initial"));
+    var first = session.Evaluate(Evaluate());
+    var click = Invoke(Nodes(first.Node).Single(n => n.Kind == "Button").Props.OnClick!.Handler!.Id);
+    Check(Failure(() => session.Publish<InvokeHandlerRequest, int>(snapshot.Id, click, (s, r) => {
+        var result = s.InvokeHandler(r);
+        Check(result is { Invoked: true, Node: null, ManagedWindow.Rect.X: 11 });
+        throw new InvalidOperationException("rejected");
+    })) == "rejected");
+    Check(config.Opened!.Rect.X == 10);
+    Check(session.InvokeHandler(click) is { Invoked: true, Node: null, ManagedWindow.Rect.X: 11 });
+    Check(session.EvaluateCached(Cached() with { TreeId = first.TreeId }).ReuseTree);
+    config.Managed = false;
+    Check(session.InvokeHandler(click) is { Invoked: true, Node.Kind: "Window" });
+    Check(!session.InvokeHandler(click).Invoked);
+});
+
 Test("window rect follows cached placement, rollback and removal", () => CheckPlacement(false));
 Test("rectangle field signals follow cached placement, rollback and removal", () => CheckPlacement(true));
 void CheckPlacement(bool fields)
@@ -2586,7 +2606,9 @@ sealed class PlacementConfig(bool fields) : IWindowConfig
         return Managed ? new ManagedWindow {
             Rect = fields ? At(0) : null,
             Signals = fields ? new() { RectX = rect.Map(r => r.X) } : new() { Rect = rect },
-            Children = [new ClientWindow()],
+            Children = [new Box { Children = [
+                new Button { OnClick = () => rect.Update(r => At(r.X + 1)) }, new ClientWindow(),
+            ] }],
         } : new ClientWindow();
     }
     public WindowEffects? EvaluateWindowEffects(WaylandWindow window)

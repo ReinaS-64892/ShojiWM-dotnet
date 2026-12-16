@@ -217,6 +217,10 @@ public sealed class NestedConfig : IWindowConfig
                                         },
                                     ] : []),
                                 },
+                                new Button {
+                                    Id = "move", Style = new() { Width = 120, Height = 24, Background = "#215482" },
+                                    OnClick = () => moved.Value = !moved.Peek(),
+                                },
                             ],
                         },
                         new ClientWindow(),

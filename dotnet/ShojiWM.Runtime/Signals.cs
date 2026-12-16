@@ -137,6 +137,9 @@ internal sealed partial class RuntimeUpdates : ISignals, IWindowStateStore
     private readonly record struct PendingInvalidation(HashSet<string>? Paths, bool Decoration);
     private Dictionary<SignalTarget, PendingInvalidation>? invalidated;
 
+    internal bool PlacementOnly(string id) =>
+        invalidated?.GetValueOrDefault(new(id)) is { Paths.Count: 0, Decoration: false };
+
     private void Invalidate(SignalTarget target, string[]? paths = null, bool decoration = false)
     {
         invalidated ??= [];

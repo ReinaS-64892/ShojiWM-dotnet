@@ -260,6 +260,21 @@ internal static class NestedValidation
             Until("reload restores SVG and initial label", () => frame.Assets(start, assetsRow, false));
             Until("reload restores initial shader uniform", () =>
                 frame.Marker(0x00ff00) == start && frame.Marker(0xff00ff) < 0);
+            void ClickMoveButton(int y)
+            {
+                var x = -1;
+                Until("locate placement button", () => (x = frame.Marker(0x215482)) >= 0 && frame.Row == y);
+                Input("mousemove", (x + 50).ToString(), (y + 12).ToString());
+                Input("click", "1");
+            }
+            ClickMoveButton(assetsRow);
+            Until("placement-only button moves the decoration", () =>
+                frame.Marker(0x27b653) == start + 32 && frame.Row == top + 48 &&
+                frame.Assets(start + 32, assetsRow + 48, false));
+            ClickMoveButton(assetsRow + 48);
+            Until("same button restores placement after moving", () =>
+                frame.Marker(0x27b653) == start && frame.Row == top);
+            Input("mousemove", "700", "500");
             Key("Super_L+i");
             Until("scheduled offset retains the signal value at dispatch", () =>
                 frame.Marker(0x27b653) - start is > 64 and < 140);

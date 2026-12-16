@@ -436,7 +436,10 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
         };
     }
 
+    private readonly WindowStateKey<int> handlerPosition = new("handler-position", 0);
+
     public object? WindowRenderInputs(WaylandWindow window, RenderContext context) =>
+        window.Title == "move-button" ? window.Title :
         window.Title is "shader-dim" or "shader-bright" or "shader-resized" or "shader-padding" or "shader-dirty" ? "shader" :
         window.Id switch { "5" => window.Title, "6" or "animated" or "transform" => true, _ => null };
 
@@ -456,6 +459,17 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
         if (context.IsPreview) processes?.Spawn(ProcessSpec.Exec("preview"));
         if (failure == "tree") return new WindowBorder();
         if (failure == "render") throw new InvalidOperationException("fixture render failure");
+        if (window.Title == "move-button") {
+            var step = window.State(handlerPosition);
+            return new ManagedWindow {
+                Signals = new() { ZIndex = step },
+                Transform = new() { Signals = new() { TranslateX = step.Map(n => n * 12d) } },
+                Children = [new Box { Children = [
+                    new Button { OnClick = () => { step.Value++; window.Focus(); } },
+                    new ClientWindow(),
+                ] }],
+            };
+        }
         if (window.Title.StartsWith("buttons-", StringComparison.Ordinal)) {
             var button = new Button {
                 Id = "focus", Key = "先頭", OnClick = window.Focus,

@@ -136,8 +136,14 @@ public sealed partial class RuntimeSession : IDisposable
                 var handler = entry.Handlers.Values.FirstOrDefault(handler => handler.Id == request.HandlerId);
                 if (handler.Callback is not null) {
                     handler.Callback();
+                    // EndRender consumes the notification. Also check tree identity afterwards:
+                    // an earlier edit or a changed render input can still require a rebuild.
+                    var placementOnly = registrations.Updates.PlacementOnly(request.WindowId);
                     var result = Render(entry.Snapshot, request.Context, false, reuse: true);
-                    return new(true, result.Node, result.Actions) { ManagedWindow = result.ManagedWindow, WindowEffects = result.WindowEffects, Updates = changes.Complete() };
+                    var reuseTree = placementOnly && result.ManagedWindow is not null && entry.TreeId == result.TreeId;
+                    return new(true, reuseTree ? null : result.Node, result.Actions) {
+                        ManagedWindow = result.ManagedWindow, WindowEffects = result.WindowEffects, Updates = changes.Complete(),
+                    };
                 }
             }
             return new(false, null, []);

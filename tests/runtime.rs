@@ -1698,6 +1698,43 @@ fn exercise_surface_effects(runtime: &mut dyn ConfigRuntime) {
 
 fn exercise_interactions(runtime: &mut dyn ConfigRuntime, window: &WaylandWindowSnapshot) {
     let mut changed = window.clone();
+    changed.title = "move-button".into();
+    let initial = evaluate(runtime, &changed);
+    let id = handler(&initial).unwrap();
+    for step in 1..=2 {
+        let request = RuntimeRequest::Decoration(DecorationRequest::InvokeHandler {
+            window_id: &changed.id,
+            handler_id: id,
+        });
+        let RuntimeReply::Handler(reply) = runtime.request(0., request).unwrap() else {
+            panic!("expected placement reply")
+        };
+        assert!(reply.invoked && reply.node.is_none());
+        assert_eq!(reply.dirty_window_ids, [changed.id.as_str()]);
+        assert_eq!(reply.dirty_managed_window_ids, reply.dirty_window_ids);
+        assert_eq!(reply.actions[0].action, WaylandWindowAction::Focus);
+        let managed = reply.managed_window.as_ref().unwrap();
+        assert_eq!(managed.z_index, Some(step));
+        assert_eq!(reply.transform.unwrap().translate_x, f64::from(step * 12));
+        for snapshot in [None, Some(&changed)] {
+            let request = RuntimeRequest::Decoration(DecorationRequest::EvaluateCached {
+                window_id: &changed.id,
+                window: snapshot,
+                force_full: false,
+            });
+            let RuntimeReply::CachedEvaluation(cached) = runtime.request(0., request).unwrap()
+            else {
+                panic!("expected cached placement")
+            };
+            assert!(
+                cached.managed_window_only
+                    && cached.node.is_none()
+                    && cached.node_patches.is_empty()
+            );
+            assert_eq!(cached.managed_window.z_index, managed.z_index);
+            assert_eq!(cached.transform, managed.transform);
+        }
+    }
     changed.title = "buttons-first".into();
     let tree = evaluate(runtime, &changed);
     let button = &tree.children[0];
