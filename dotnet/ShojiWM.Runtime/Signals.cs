@@ -318,10 +318,13 @@ internal sealed partial class RuntimeUpdates : ISignals
             signals.Update(snapshot);
             return signals;
         }
-        signals = new(snapshot, this);
+        var id = snapshot.Id;
+        signals = new(snapshot, this, current => Graph.Windows.GetValueOrDefault(id) == current);
         Graph = Graph with { Windows = Graph.Windows.Add(snapshot.Id, signals) };
         return signals;
     }
+
+    internal WindowTransformSettings? PreviewTransform(string id) => Graph.Windows.GetValueOrDefault(id)?.Transform;
 
     internal void ClearSignals() => Committed = Committed with { Signals = new() };
 

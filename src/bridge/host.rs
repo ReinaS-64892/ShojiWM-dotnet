@@ -16,7 +16,7 @@ use std::{
     },
     thread::{self, JoinHandle},
 };
-const ABI_VERSION: u32 = 33;
+const ABI_VERSION: u32 = 34;
 type ValidateShortcut = extern "system" fn(ArenaString, u8) -> u8;
 
 extern "system" fn validate_shortcut(shortcut: ArenaString, release: u8) -> u8 {
@@ -192,7 +192,7 @@ fn find_hostfxr() -> Result<PathBuf, String> {
 
 fn bootstrap(path: &Path) -> Result<DotNetExports, String> {
     if std::mem::size_of::<usize>() != 8 {
-        return Err("native ABI v33 requires 64-bit pointers".into());
+        return Err("native ABI v34 requires 64-bit pointers".into());
     }
     let path = component_path(path)?;
     let loaded = BOOTSTRAP.get_or_init(|| {

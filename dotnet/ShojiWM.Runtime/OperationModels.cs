@@ -63,8 +63,14 @@ public sealed record AssemblyCommitResult(RuntimeDebugConfigUpdate? DebugConfig)
 internal sealed class WireManagedWindow
 {
     public WireManagedWindow() { }
-    public WireManagedWindow(ManagedWindow root)
+    private static readonly ManagedWindow Defaults = new();
+    public bool Managed { get; init; }
+    public WireManagedWindow(ManagedWindow? root, WindowTransformSettings? fallback = null)
     {
+        Managed = root is not null;
+        root ??= Defaults;
+        fallback ??= WindowSignals.Identity;
+        var boundTransform = fallback.Signals;
         var signals = root.Signals;
         Rect = signals?.Rect?.Value ?? root.Rect;
         var workspace = signals?.Workspace?.Value ?? root.Workspace;
@@ -82,11 +88,13 @@ internal sealed class WireManagedWindow
         ZIndex = signals?.ZIndex?.Value ?? root.ZIndex;
         var transform = signals?.Transform?.Value ?? root.Transform;
         Transform = new() {
-            Origin = transform.Origin,
-            TranslateX = transform.TranslateX, TranslateY = transform.TranslateY,
-            ScaleX = transform.ScaleX ?? transform.Scale,
-            ScaleY = transform.ScaleY ?? transform.Scale,
-            Opacity = Visible && !Idle ? signals?.Opacity?.Value ?? root.Opacity : 0,
+            Origin = transform.ExplicitOrigin ?? boundTransform?.Origin?.Value ?? fallback.Origin,
+            TranslateX = transform.ExplicitX ?? boundTransform?.TranslateX?.Value ?? fallback.TranslateX,
+            TranslateY = transform.ExplicitY ?? boundTransform?.TranslateY?.Value ?? fallback.TranslateY,
+            ScaleX = transform.ScaleX ?? transform.ExplicitScale ?? boundTransform?.ScaleX?.Value ?? fallback.ScaleX,
+            ScaleY = transform.ScaleY ?? transform.ExplicitScale ?? boundTransform?.ScaleY?.Value ?? fallback.ScaleY,
+            Opacity = Visible && !Idle ? signals?.Opacity?.Value ?? root.ExplicitOpacity
+                ?? (float)(boundTransform?.Opacity?.Value ?? fallback.Opacity) : 0,
         };
         OpaqueRegion = root.OpaqueRegion;
     }

@@ -680,6 +680,41 @@ Test("window signal effects ignore equal icon and interaction contents and detac
     Check(graph.Windows.IsEmpty && graph.Effects.IsEmpty && graph.Values.IsEmpty && graph.Listeners.IsEmpty);
 });
 
+Test("window transforms survive cached renders, isolate preview, roll back and expire", () =>
+{
+    var config = new TransformConfig();
+    using var session = new RuntimeSession(config);
+    session.LifecycleEnable(new("initial"));
+    var first = session.Evaluate(Evaluate());
+    Check(first.ManagedWindow is { Managed: false, Transform.TranslateX: 12 });
+    var cached = Cached() with { TreeId = first.TreeId };
+    Check(session.EvaluatePreview(Preview()).ManagedWindow!.Transform.TranslateX == 42);
+    Check(Failure(() => session.InvokeKeyBinding(new("fail"))).Contains("rejected"));
+    var after = session.EvaluateCached(cached);
+    Check(after.ReuseTree && after.ManagedWindow!.Transform.TranslateX == 12);
+    Check(session.InvokeKeyBinding(new("move")).Updates!.WindowScopes is [{ NodeIds: [] }]);
+    var moved = session.EvaluateCached(cached);
+    Check(moved.ReuseTree && moved.ManagedWindow!.Transform.TranslateX == 24);
+    session.WindowClosed(new(snapshot.Id));
+    Check(Failure(() => session.InvokeKeyBinding(new("move"))).Contains("disposed"));
+    Check(session.Evaluate(Evaluate()).ManagedWindow!.Transform.TranslateX == 12);
+});
+
+Test("managed transforms inherit per axis and respect explicit identity overrides", () =>
+{
+    var fallback = new WindowTransformSettings {
+        Origin = new() { X = 0, Y = 1 }, TranslateX = 9, TranslateY = -4, ScaleX = 2, ScaleY = 3, Opacity = .5,
+    };
+    var merged = new WireManagedWindow(new() {
+        Transform = new() { TranslateX = 0, ScaleY = 1 }, Opacity = 1,
+    }, fallback);
+    Check(merged is { Managed: true, Transform: { Origin.X: 0, Origin.Y: 1, TranslateX: 0, TranslateY: -4,
+        ScaleX: 2, ScaleY: 1, Opacity: 1 } });
+    Check(new WireManagedWindow(new() { Transform = new() { Scale = 1, ScaleX = 4 } }, fallback)
+        .Transform is { ScaleX: 4, ScaleY: 1, Opacity: .5f });
+    Check(new WireManagedWindow(new() { Idle = true }, fallback).Transform.Opacity == 0);
+});
+
 Test("managed window signals track placement and preserve output and visibility semantics", () =>
 {
     var updates = new RuntimeUpdates();
@@ -1255,6 +1290,29 @@ sealed class WindowStateConfig : IWindowConfig
     public void OnWindowClosed(string windowId)
     {
         if (Fail) throw new InvalidOperationException("listener failure");
+    }
+}
+
+sealed class TransformConfig : IWindowConfig
+{
+    private WaylandWindow current = null!;
+    public void Configure(IConfigBuilder config)
+    {
+        config.Events.Open += window => {
+            current = window;
+            window.Transform = new() { TranslateX = 12 };
+        };
+        config.Key.Bind("move", "Super+M", () => current.Transform = new() { TranslateX = 24 });
+        config.Key.Bind("fail", "Super+F", () => {
+            current.Transform = new() { TranslateX = 99 };
+            throw new InvalidOperationException("rejected");
+        });
+    }
+    public object WindowRenderInputs(WaylandWindow window, RenderContext context) => true;
+    public CompositionNode RenderWindow(WaylandWindow window, RenderContext context)
+    {
+        if (context.IsPreview) window.Transform = window.Transform with { TranslateX = 42 };
+        return new ClientWindow();
     }
 }
 

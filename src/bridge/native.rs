@@ -421,6 +421,7 @@ impl From<AnimationEasing> for shojiwm_lib::ssd::ManagedWindowAnimationEasingSna
 }
 
 pub struct WireManagedWindow {
+    pub managed: bool,
     pub rect: Option<shojiwm_lib::ssd::ManagedWindowRectSnapshot>,
     pub workspace_name: Option<String>,
     pub workspace_number: Option<f64>,
@@ -439,7 +440,7 @@ pub struct WireManagedWindow {
 impl From<WireManagedWindow> for shojiwm_lib::ssd::ManagedWindowState {
     fn from(v: WireManagedWindow) -> Self {
         Self {
-            managed: true,
+            managed: v.managed,
             rect: v.rect,
             workspace: v.workspace_name.map(Into::into).or_else(|| {
                 v.workspace_number.map(|n| {

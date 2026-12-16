@@ -2121,6 +2121,11 @@
       "semantic": "super::native::WireManagedWindow",
       "fields": [
         {
+          "name": "Managed",
+          "rust": "managed",
+          "type": "bool"
+        },
+        {
           "name": "Rect",
           "rust": "rect",
           "type": "ManagedWindowRectSnapshot?"

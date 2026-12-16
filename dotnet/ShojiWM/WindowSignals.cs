@@ -36,8 +36,26 @@ public sealed class WindowSignals
 
     internal List<object> Sources { get; } = [];
 
-    internal WindowSignals(WaylandWindowSnapshot snapshot, ISignals? signals = null)
+    internal static WindowTransformSettings Identity { get; } = new();
+    private readonly ISignal<WindowTransformSettings?>? transform;
+    private readonly Func<WindowSignals, bool>? isCurrent;
+    internal WindowTransformSettings? Transform
     {
+        get => transform is null ? field : transform.Value;
+        set {
+            if (transform is null) field = value;
+            else {
+                if (isCurrent?.Invoke(this) == false) throw new ObjectDisposedException(nameof(WaylandWindow));
+                transform.Value = value;
+            }
+        }
+    }
+
+    internal WindowSignals(WaylandWindowSnapshot snapshot, ISignals? signals = null, Func<WindowSignals, bool>? isCurrent = null)
+    {
+        this.isCurrent = isCurrent;
+        transform = signals?.Create<WindowTransformSettings?>(null);
+        if (transform is not null) Sources.Add(transform);
         Field<T> Bind<T>(T value)
         {
             var source = signals?.Create(value);

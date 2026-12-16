@@ -179,6 +179,14 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
             };
             config.Events.Open += window => {
                 Trace("open-" + window.Id);
+                if (window.Id == "transform") {
+                    var t = window.Animation.Signal(fade);
+                    var scale = config.Signals.Computed(() => .5 + t.Value * .5);
+                    window.Transform = new() {
+                        TranslateX = -5, Signals = new() { Opacity = t, ScaleX = scale, ScaleY = scale },
+                    };
+                    window.Animation.Start(fade, new() { Duration = 100 });
+                }
                 if (window.Id == "animated") window.Animation.Start(fade, new() { Duration = 100, To = 100 });
             };
             config.Events.InitialConfigure += window => Trace("initial-" + window.Id);
@@ -417,11 +425,12 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
     }
 
     public object? WindowRenderInputs(WaylandWindow window, RenderContext context) =>
-        window.Id switch { "5" => window.Title, "6" or "animated" => true, _ => null };
+        window.Id switch { "5" => window.Title, "6" or "animated" or "transform" => true, _ => null };
 
     public CompositionNode RenderWindow(WaylandWindow window, RenderContext context)
     {
         Trace("render");
+        if (window.Id == "transform") return new WindowBorder { Children = [new ClientWindow()] };
         if (window.Id == "animated")
             return new WindowBorder { Children = [
                 new Label(signals!.Computed(() => window.Animation.Signal(fade).Value.ToString(System.Globalization.CultureInfo.InvariantCulture))),

@@ -15,10 +15,15 @@ public enum OpaqueRegionPolicy { Trust, Ignore }
 
 public sealed class ManagedWindowTransform
 {
-    public TransformOrigin Origin { get; init; } = new() { X = .5, Y = .5 };
-    public double TranslateX { get; init; }
-    public double TranslateY { get; init; }
-    public double Scale { get; init; } = 1;
+    // Explicit identity values override a per-window transform too.
+    internal TransformOrigin? ExplicitOrigin { get; private init; }
+    internal double? ExplicitX { get; private init; }
+    internal double? ExplicitY { get; private init; }
+    internal double? ExplicitScale { get; private init; }
+    public TransformOrigin Origin { get => ExplicitOrigin ?? new() { X = .5, Y = .5 }; init => ExplicitOrigin = value; }
+    public double TranslateX { get => ExplicitX ?? 0; init => ExplicitX = value; }
+    public double TranslateY { get => ExplicitY ?? 0; init => ExplicitY = value; }
+    public double Scale { get => ExplicitScale ?? 1; init => ExplicitScale = value; }
     public double? ScaleX { get; init; }
     public double? ScaleY { get; init; }
 }
@@ -52,7 +57,8 @@ public sealed class ManagedWindow : CompositionNode
     public bool Tiled { get; init; }
     public bool? AllowTearing { get; init; }
     public int? ZIndex { get; init; }
-    public float Opacity { get; init; } = 1;
+    internal float? ExplicitOpacity { get; private init; }
+    public float Opacity { get => ExplicitOpacity ?? 1; init => ExplicitOpacity = value; }
     public ManagedWindowTransform Transform { get; init; } = new();
     public OpaqueRegionPolicy? OpaqueRegion { get; init; }
 

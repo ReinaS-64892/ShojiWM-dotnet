@@ -1371,6 +1371,46 @@ fn test_layer(id: &str, output: &str) -> shojiwm_lib::ssd::WaylandLayerSnapshot 
 fn exercise_animation_frames(runtime: &mut dyn ConfigRuntime, host: &RuntimeHost) {
     use shojiwm_lib::runtime_api::EffectRequest;
     let mut window = test_window();
+    window.id = "transform".into();
+    let transform = RuntimeRequest::Decoration(DecorationRequest::Evaluate {
+        window: &window,
+        preview: false,
+    });
+    assert!(
+        matches!(runtime.request(1300.25, transform).unwrap(), RuntimeReply::Evaluation(r)
+        if !r.managed_window.managed && r.transform.opacity == 0.
+        && r.transform.scale_x == 0.5 && r.transform.translate_x == -5.)
+    );
+    for (now, progress) in [(1350.25, 0.5), (1400.25, 1.)] {
+        assert!(
+            matches!(runtime.request(now, RuntimeRequest::SchedulerTick).unwrap(),
+            RuntimeReply::SchedulerTick(tick) if tick.dirty_window_ids == ["transform"]
+            && tick.dirty_managed_window_ids == ["transform"] && tick.dirty_window_node_ids.is_empty())
+        );
+        let cached = RuntimeRequest::Decoration(DecorationRequest::EvaluateCached {
+            window_id: "transform",
+            window: None,
+            force_full: false,
+        });
+        assert!(
+            matches!(runtime.request(now, cached).unwrap(), RuntimeReply::CachedEvaluation(r)
+            if r.managed_window_only && !r.managed_window.managed && r.node_patches.is_empty()
+            && r.transform.opacity == progress as f32 && r.transform.scale_x == 0.5 + 0.5 * progress
+            && r.managed_window.transform.scale_y == r.transform.scale_x)
+        );
+    }
+    runtime
+        .request(
+            1400.25,
+            RuntimeRequest::Decoration(DecorationRequest::Closed {
+                window_id: "transform",
+            }),
+        )
+        .unwrap();
+    assert!(
+        matches!(host.pop(), Some(HostMessage::Env(env)) if env.operations[0].value.as_deref() == Some("transform"))
+    );
+
     window.id = "animated".into();
     let start = 1500.25;
     let render = RuntimeRequest::Decoration(DecorationRequest::Evaluate {

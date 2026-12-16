@@ -43,6 +43,11 @@ public sealed class WaylandWindow(WaylandWindowSnapshot snapshot, Action<Runtime
         internal init;
     }
     public WindowSignals Signals { get => field ??= new(Snapshot); internal init; }
+    public WindowTransformSettings Transform
+    {
+        get => Signals.Transform ?? WindowSignals.Identity;
+        set => Signals.Transform = value ?? throw new ArgumentNullException(nameof(value));
+    }
     public string Id => Snapshot.Id;
     public string Title => Snapshot.Title;
     public string? AppId => Snapshot.AppId;

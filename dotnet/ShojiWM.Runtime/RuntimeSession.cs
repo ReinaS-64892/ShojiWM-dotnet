@@ -269,6 +269,7 @@ public sealed partial class RuntimeSession : IDisposable
         var updates = registrations.Updates;
         var window = preview ? new WaylandWindow(snapshot, _ => { }) {
             Animation = updates.Animation(new(snapshot.Id)),
+            Signals = new(snapshot) { Transform = updates.PreviewTransform(snapshot.Id) },
         } : ObserveWindow(snapshot, commit: true);
         if (!preview) updates.BeginRender();
         windows.TryGetValue(snapshot.Id, out var previous);
@@ -303,10 +304,14 @@ public sealed partial class RuntimeSession : IDisposable
         }
         var tree = cache?.Tree.Value ?? (preview ? BuildTree() : updates.Capture(nodes, BuildTree));
         // Track placement independently of the cached composition and wire tree.
-        RuntimeUpdates.ReadSet? placement = null;
-        var managed = composition is ManagedWindow root
-            ? preview ? new WireManagedWindow(root) : updates.Capture(placement = new(), () => new WireManagedWindow(root))
-            : null;
+        WireManagedWindow? ResolvePlacement()
+        {
+            var transform = window.Signals.Transform;
+            var root = composition as ManagedWindow;
+            return root is null && transform is null ? null : new WireManagedWindow(root, transform);
+        }
+        var placement = new RuntimeUpdates.ReadSet();
+        var managed = preview ? ResolvePlacement() : updates.Capture(placement, ResolvePlacement);
         var effects = current.EvaluateWindowEffects(window);
         // Transport IDs also cover configurations that rebuild their root
         // every time. Only a reused render cache preserves the same ID.

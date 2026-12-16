@@ -78,7 +78,10 @@ internal partial class ConfigJson : JsonSerializerContext;
 復元には `state.Restore("layout", ConfigJson.Default.LayoutState)` を使います。
 設定の型を変更する場合は、保存キーにバージョンを含めると異なる形式を区別できます。
 
-## Native transport ABI v33
+## Native transport ABI v34
+
+v34 では `WireManagedWindow.Managed` を追加しました。通常の装飾でも
+配置管理を有効にせずに変形を渡せます。Rust と .NET の両方を再ビルドしてください。
 
 v33 では `WireUpdates.WindowScopes` にウィンドウごとの更新範囲を追加しました。
 Rust と .NET の両方を再ビルドしてください。
@@ -211,7 +214,7 @@ native response allocation が一回であることは回帰テストでも検�
 | cursor / pointer | 一部（テーマ、サイズ、再読込、修飾キー、移動・スワイプの同期・非同期購読、解除、変更ノード・次回実行時刻の通知） | 上流でのノード通知の利用、実機検証 |
 | window.composition | 一部（ManagedWindow、ShaderEffect、WindowBorder、Box、Label、Button、AppIcon、Image、ClientWindow、FontWeight、Fragment、キー付き子要素、ReactiveChildren、文字列・画像・スタイル・配置のシグナル） | 実画面での確認 |
 | window.decoration / event | 一部（装飾方針、評価、プレビュー、クリック、ホバー、押下状態、open、initial configure、first commit、focus、start close、close） | アニメーション描画、実セッションでの装飾切り替え |
-| window の操作と要求 | 一部（移動・リサイズ通知、最大化・最小化・全画面・activate 要求への応答、close、focus などの発行、スナップショットのシグナル） | アニメーション中の変形値の追跡 |
+| window の操作と要求 | 一部（移動・リサイズ通知、最大化・最小化・全画面・activate 要求への応答、close、focus などの発行、スナップショットのシグナル、変形と透明度のシグナル追跡） | 実画面での変形確認 |
 | signals / scheduler / runtime | 一部（ウィンドウ単位の依存追跡・状態、派生値のキャッシュ、同期 effect、ルート・子要素の依存追跡、変更ノード・配置の通知、C ABI の部分木転送、SchedulerTick、次回実行時刻） | 実画面での部分更新の確認 |
 | animation / effect | 一部（数値シグナルの補間と繰り返し、配置・変形、矩形・オフセット・透明度のアニメーション予約と取消、装飾シェーダー、背景・ウィンドウ効果） | 実画面での補間・描画確認 |
 | layer / popup | 一部（出力別の効果、ポップアップの不透明領域方針、レイヤー通知、作業領域、レイヤー効果のシグナル依存と数値アニメーション） | 実画面での確認 |
@@ -724,6 +727,36 @@ return new ManagedWindow {
 `WindowRenderInputs` でルートを再利用すると、配置だけが変わったキャッシュ評価では
 装飾ツリーの再構築と転送を省けます。`Signals.VisibleOutputs` の値が `null` のときは
 固定値にかかわらず全出力が対象です。空配列はどの出力にも表示しません。
+
+### ウィンドウごとの変形
+
+`WaylandWindow.Transform` は通常の装飾と `ManagedWindow` の両方で使えます。
+次の例では、開いたウィンドウを中心から拡大しながら徐々に表示します。
+
+```csharp
+private readonly AnimationVariable open = new("open");
+
+public void Configure(IConfigBuilder config)
+{
+    config.Events.Open += window => {
+        var t = window.Animation.Signal(open);
+        var scale = config.Signals.Computed(() => .85 + .15 * t.Value);
+        window.Transform = new() {
+            Signals = new() { ScaleX = scale, ScaleY = scale, Opacity = t },
+        };
+        window.Animation.Start(open, new() { Duration = 180, Easing = AnimationEasing.EaseOut });
+    };
+}
+```
+
+`Origin`、`TranslateX`、`TranslateY`、`ScaleX`、`ScaleY`、`Opacity` に固定値を設定でき、
+`Signals` の同名の値を優先します。原点の既定値は中央の (0.5, 0.5) です。
+イベントから `window.Transform = window.Transform with { TranslateX = 12 };` のように変更できます。
+
+`ManagedWindow` で明示した項目はウィンドウ側の値より優先されます。
+拡大率は軸ごとの指定、両軸共通の `Scale`、ウィンドウ側の値の順に解決します。
+`Visible = false` または `Idle = true` のとき透明度は 0 です。
+シグナルによる変形だけが変わる場合は配置の変更として通知します。
 
 ## 数値のアニメーション
 
