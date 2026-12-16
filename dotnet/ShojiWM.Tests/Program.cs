@@ -192,6 +192,60 @@ Test("live layer fields track only changed sources, roll back and detach across 
     }
 });
 
+Test("uniform-only refresh keeps components and callbacks, rolls back and skips unchanged values", () =>
+{
+    var config = new UniformConfig();
+    using var session = new RuntimeSession(config);
+    session.LifecycleEnable(new("initial"));
+    var first = session.Evaluate(Evaluate());
+    var cached = Cached() with { TreeId = first.TreeId };
+    var node = first.Node.Children[0];
+    var id = node.Children[0].Props.OnClick!.Handler!.Id;
+    var initial = node.Props.Shader!.Input!.Shader!.Uniforms.Single();
+    Check(initial.Values.Single() == 0 && config.ArrayReads == 1);
+    // The same source also feeds an effect outside the decoration tree.
+    Check(session.InvokeKeyBinding(new("level")).Updates is { DirtyWindowIds: ["1"], WindowScopes: [] });
+    Check(Failure(() => session.Publish<EvaluateCachedRequest, int>(snapshot.Id, cached, (s, r) => {
+        Check(s.EvaluateCached(r).Replacements!.Single().Props.Shader!.Input!.Shader!.Uniforms.Single().Values.Single() == 1);
+        throw new InvalidOperationException("rejected");
+    })) == "rejected");
+    var next = session.EvaluateCached(cached);
+    var changed = next.Replacements!.Single();
+    Check(next.BaseTreeId == first.TreeId && next.TreeId != first.TreeId && changed.NodeId == node.NodeId);
+    Check(initial.Values.Single() == 0 && changed.Props.Shader!.Input!.Shader!.Uniforms.Single().Values.Single() == 1);
+    Check(next.WindowEffects!.Behind!.Effect.Input!.Shader!.Uniforms.Single().Values.Single() == 1);
+    Check(first.WindowEffects!.Behind!.Effect.Input!.Shader!.Uniforms.Single().Values.Single() == 0);
+    Check(changed.Children[0] == node.Children[0] && config.Roots == 1 && config.Renders == 1 && config.ArrayReads == 1);
+    cached = cached with { TreeId = next.TreeId };
+    session.InvokeKeyBinding(new("same"));
+    Check(session.EvaluateCached(cached).ReuseTree && config.Renders == 1);
+    Check(session.InvokeKeyBinding(new("resize")).Updates!.WindowScopes.Single().NodeIds.Single() == node.NodeId);
+    var resized = session.EvaluateCached(cached);
+    var shader = resized.Replacements!.Single().Props.Shader!;
+    Check(shader.Pipeline[0].Shader!.Uniforms.Single().Values.Count == 4 && config.ArrayReads == 2);
+    Check(shader.Input!.Shader!.Uniforms.Single().Values.Single() == 1);
+    Check(session.InvokeHandler(Invoke(id)).Invoked && config.Clicked == 1);
+    session.WindowClosed(new(snapshot.Id));
+    Check(session.InvokeKeyBinding(new("level")).Updates is null);
+});
+
+Test("held decoration still applies shared shader inputs and defers ordinary text", () =>
+{
+    var config = new UniformConfig { Shared = true };
+    using var session = new RuntimeSession(config);
+    session.LifecycleEnable(new("initial"));
+    var first = session.Evaluate(Evaluate());
+    session.InvokeKeyBinding(new("hold"));
+    var update = session.InvokeKeyBinding(new("level"));
+    Check(update.Updates!.WindowScopes.Single().NodeIds.SequenceEqual([first.Node.Children[0].NodeId!]));
+    var result = session.EvaluateCached(Cached() with { TreeId = first.TreeId });
+    Check(result.Node.Children[1].Props.Text == "0" && config.Renders == 1);
+    Check(result.Replacements!.Single().Props.Shader!.Input!.Shader!.Uniforms.Single().Values.Single() == 1);
+    Check(session.InvokeKeyBinding(new("release")).Updates is { DirtyWindowIds: ["1"], WindowScopes: [] });
+    var released = session.EvaluateCached(Cached() with { TreeId = result.TreeId });
+    Check(released.Node.Children[1].Props.Text == "1" && config.Renders == 2);
+});
+
 Test("shader signal snapshots isolate nested stages, texture inputs and uniform arrays", () =>
 {
     var updates = new RuntimeUpdates();
@@ -2051,6 +2105,55 @@ sealed class LifecycleConfig : IWindowConfig
         Disables++;
     }
     public CompositionNode RenderWindow(WaylandWindow window, RenderContext context) => new ClientWindow();
+}
+
+sealed class UniformConfig : IWindowConfig
+{
+    private ISignal<int> level = null!;
+    private ISignal<float[]> points = null!;
+    private IDisposable? hold;
+    public bool Shared;
+    public int Renders, Roots, Clicked, ArrayReads;
+    public void Configure(IConfigBuilder config)
+    {
+        level = config.Signals.Create(0);
+        points = config.Signals.Create(new[] { 1f, 2f });
+        config.Key.Bind("level", "Super+F5", () => level.Value++);
+        config.Key.Bind("same", "Super+F6", () => level.Value += 2);
+        config.Key.Bind("resize", "Super+F7", () => points.Value = [1, 2, 3, 4]);
+        config.Key.Bind("hold", "Super+F8", () => hold = config.Runtime.SuppressSsdRebuild(
+            new() { OnViolation = SsdRebuildPolicy.FallbackLast }));
+        config.Key.Bind("release", "Super+F9", () => hold!.Dispose());
+    }
+
+    private EffectInput Input() => EffectInput.FromShader(new() {
+        Path = "input.glsl", Uniforms = [ShaderUniform.Value("level", level.Map(n => (float)(n % 2)))],
+    });
+    public object WindowRenderInputs(WaylandWindow window, RenderContext context) => true;
+    public CompositionNode RenderWindow(WaylandWindow window, RenderContext context)
+    {
+        Roots++;
+        return new Box { Children = [
+            new Component(_ => {
+                Renders++;
+                return new ShaderEffect {
+                    Shader = new() {
+                        Input = Input(),
+                        Pipeline = [EffectStage.FromShader(new() {
+                            Path = "points.glsl",
+                            Uniforms = [ShaderUniform.Array("points", 2, points.Map(p => { ArrayReads++; return p; }))],
+                        })],
+                    },
+                    Children = [new Button { OnClick = () => Clicked++ }],
+                };
+            }),
+            Shared ? new Label(level.Map(n => n.ToString())) : new ClientWindow(),
+        ] };
+    }
+
+    public WindowEffects? EvaluateWindowEffects(WaylandWindow window) => Shared ? null : new() {
+        Behind = new() { Effect = new() { Input = Input() } },
+    };
 }
 
 sealed class SuppressionConfig(bool cache, bool placementOnly = false) : IWindowConfig

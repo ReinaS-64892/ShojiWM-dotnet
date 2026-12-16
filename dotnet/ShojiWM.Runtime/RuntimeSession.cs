@@ -12,7 +12,8 @@ public sealed partial class RuntimeSession : IDisposable
         RuntimeUpdates.Tracked<WireDecorationNode> Tree, RuntimeUpdates.ReadSet Nodes);
     private sealed record WindowEntry(WaylandWindowSnapshot Snapshot, Dictionary<string, (string Id, Action Callback)> Handlers,
         bool InitialConfigured = false, bool Committed = false, bool Closing = false, ulong DurationMs = 0, RuntimeUpdates.Regions? Regions = null,
-        RenderCache? Cache = null, ulong TreeId = 0, WireDecorationNode? Tree = null, ManagedWindow? Placement = null);
+        RenderCache? Cache = null, ulong TreeId = 0, WireDecorationNode? Tree = null, ManagedWindow? Placement = null,
+        RuntimeUpdates.UniformBindings? Uniforms = null);
     private readonly Dictionary<string, WindowEntry> windows = [];
     private readonly List<RuntimeWindowAction> actions = [];
     private ulong nextHandlerId;
@@ -109,6 +110,7 @@ public sealed partial class RuntimeSession : IDisposable
 
         bool Visit(WireDecorationNode old, WireDecorationNode next)
         {
+            if (ReferenceEquals(old, next)) return true;
             if (old.NodeId is null || old.NodeId != next.NodeId) return false;
             // Shader pipelines and font name lists can contain mutable values.
             // Re-send them on rebuild even if the config reused the reference.
@@ -293,6 +295,7 @@ public sealed partial class RuntimeSession : IDisposable
         RuntimeUpdates.Regions? regions = null;
         var nodes = new RuntimeUpdates.ReadSet();
         RuntimeUpdates.ComponentPass? components = null;
+        RuntimeUpdates.UniformBindings? uniforms = null;
         WireDecorationNode BuildTree() => composition!.ToWire((key, callback) => {
             var id = previous is not null && previous.Handlers.TryGetValue(key, out var existing)
                 ? existing.Id : $"handler-{generationId}-{checked(++nextHandlerId)}";
@@ -301,7 +304,8 @@ public sealed partial class RuntimeSession : IDisposable
         }, "root", (path, binding) => preview ? binding.Render() :
             (regions ??= new(updates)).Resolve(path, binding, reuse ? previous?.Regions : null),
             preview ? null : nodes.Visit,
-            (path, component) => (components ??= new(updates, snapshot.Id, preview)).Expand(path, component));
+            (path, component) => (components ??= new(updates, snapshot.Id, preview)).Expand(path, component),
+            preview ? null : (path, shader) => (uniforms ??= new(updates)).Bind(path, shader));
 
         RenderCache? cache = null;
         if (held || (reuseRoot && prior!.Tree.TryReuse(updates, subscribe: false))) {
@@ -312,7 +316,10 @@ public sealed partial class RuntimeSession : IDisposable
         } else if (tracked is not null) {
             cache = new(inputs!, tracked, updates.Track(BuildTree, subscribe: false, capture: nodes), nodes);
         }
-        var tree = held ? previous!.Tree! : cache?.Tree.Value ?? (preview ? BuildTree() : updates.Capture(nodes, BuildTree));
+        var reusedTree = held || (cache is not null && ReferenceEquals(cache, prior));
+        var tree = reusedTree ? previous!.Tree! : cache?.Tree.Value ?? (preview ? BuildTree() : updates.Capture(nodes, BuildTree));
+        if (reusedTree && previous!.Uniforms is { } bindings)
+            uniforms = bindings.Refresh(ref tree);
         // Track placement independently of the cached composition and wire tree.
         WireManagedWindow? ResolvePlacement()
         {
@@ -326,17 +333,15 @@ public sealed partial class RuntimeSession : IDisposable
         var effectReads = new RuntimeUpdates.ReadSet();
         WindowEffects? ResolveEffects() => EffectSnapshot.Resolve(current.EvaluateWindowEffects(window));
         var effects = preview ? ResolveEffects() : updates.Capture(effectReads, ResolveEffects);
-        // Transport IDs also cover configurations that rebuild their root
-        // every time. Suppression may retain a tree even without an input key.
-        var reusedTree = held || (cache is not null && ReferenceEquals(cache, prior));
-        var treeId = preview ? 0 : reusedTree
+        // Uniform changes replace wire values without remounting components.
+        var treeId = preview ? 0 : reusedTree && ReferenceEquals(tree, previous!.Tree)
             ? previous!.TreeId : checked(++nextTreeId);
         if (!preview) {
-            updates.EndRender(snapshot.Id, nodes, placement, effectReads);
+            updates.EndRender(snapshot.Id, nodes, placement, effectReads, uniforms?.Reads);
             if (!reusedTree) updates.FinishComponents(snapshot.Id, components);
             windows[snapshot.Id] = windows[snapshot.Id] with {
                 Handlers = handlers, Regions = regions, Cache = cache, TreeId = treeId, Tree = tree,
-                Placement = composition as ManagedWindow,
+                Placement = composition as ManagedWindow, Uniforms = uniforms,
             };
         }
         if (preview) components?.Discard();

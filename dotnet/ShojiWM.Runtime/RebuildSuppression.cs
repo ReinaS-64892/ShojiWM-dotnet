@@ -179,7 +179,7 @@ internal sealed partial class RuntimeUpdates : IRuntimeController
             if (!scope.Decoration) {
                 // No violation: keep the placement fast path even for a config
                 // without WindowRenderInputs. Nothing needs flushing on release.
-                if (scope.Placement && Graph.CurrentSuppression is { } placement &&
+                if ((scope.Placement || scope.Uniforms is not null) && Graph.CurrentSuppression is { } placement &&
                     placement.Windows?.Contains(target.Id) != false && !Graph.Held.ContainsKey(target))
                     Hold(target, placement);
                 Invalidate(target, scope.Paths);
@@ -191,7 +191,8 @@ internal sealed partial class RuntimeUpdates : IRuntimeController
                 continue;
             }
             Hold(target, active);
-            if (scope.Effect || scope.Placement) Invalidate(target, scope.Effect ? null : []);
+            if (scope.Effect || scope.Placement || scope.Uniforms is not null)
+                Invalidate(target, (scope with { Decoration = false, Nodes = null }).Paths);
         }
     }
 }

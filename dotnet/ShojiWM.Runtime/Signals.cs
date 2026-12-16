@@ -8,10 +8,17 @@ internal sealed partial class RuntimeUpdates : ISignals, IWindowStateStore
     internal readonly record struct SignalTarget(string Id, bool IsLayer = false);
 
     // Keep overlapping reads separate until we decide which updates to deliver.
-    internal readonly record struct SourceScope(bool Decoration, bool Placement, bool Effect, string[]? Nodes)
+    internal readonly record struct SourceScope(bool Decoration, bool Placement, bool Effect, string[]? Nodes, string[]? Uniforms = null)
     {
         internal static readonly SourceScope Structure = new(true, false, false, null);
-        internal string[]? Paths => Effect || (Decoration && Placement) ? null : Placement ? [] : Nodes;
+        internal string[]? Paths {
+            get {
+                if (Effect || (Decoration && Nodes is null)) return null;
+                if (Placement) return Decoration || Uniforms is not null ? null : [];
+                if (Nodes is null) return Uniforms;
+                return Uniforms is null ? Nodes : Nodes.Union(Uniforms).ToArray();
+            }
+        }
     }
 
     internal readonly record struct SignalValue(ulong Version, object? Value);
@@ -407,7 +414,7 @@ internal sealed partial class RuntimeUpdates : ISignals, IWindowStateStore
         finally { reads = saved; }
     }
 
-    internal void EndRender(string id, ReadSet tree, ReadSet? placement, ReadSet? effects = null)
+    internal void EndRender(string id, ReadSet tree, ReadSet? placement, ReadSet? effects = null, ReadSet? uniforms = null)
     {
         var target = new SignalTarget(id);
         var root = reads!.Sources;
@@ -423,6 +430,9 @@ internal sealed partial class RuntimeUpdates : ISignals, IWindowStateStore
         if (effects is not null)
             foreach (var source in effects.Sources)
                 scopes[source] = Scope(source) with { Effect = true };
+        if (uniforms?.Nodes is { } bindings)
+            foreach (var (source, paths) in bindings)
+                scopes[source] = Scope(source) with { Uniforms = paths.ToArray() };
         root.UnionWith(scopes.Keys);
         EndRender(target);
         Graph = Graph with { Scopes = scopes.Count == 0 ? Graph.Scopes.Remove(target)

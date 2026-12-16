@@ -987,6 +987,11 @@ var shader = new ShaderModule {
 `StateTexture` を更新します。効果の構成は上流の変換処理で検証されます。
 GPU でのコンパイルと実画面の描画は統合テストの対象外です。
 
+`WindowRenderInputs` で装飾ツリーを再利用する場合、入力シェーダーと最上位ステージの
+シグナルに連動した uniform は個別に依存を追跡します。変更された値を読み直し、
+数値が同じならツリー ID を維持します。`SuppressSsdRebuild` で装飾を保留している間も
+これらの uniform を更新します。テクスチャ入力や入れ子の効果は通常のノード依存になります。
+
 キャッシュ評価で入力シェーダーや最上位ステージの uniform 値だけが変わると、
 Rust 側は `CompositionPatch::ShaderUniform` 相当の差分を compositor に渡します。
 型や配列長の変更、入れ子の効果の変更ではノードを置換します。

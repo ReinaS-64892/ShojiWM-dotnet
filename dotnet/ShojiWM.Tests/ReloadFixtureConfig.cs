@@ -402,12 +402,12 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
     {
         if (window.Title.StartsWith("shader-", StringComparison.Ordinal) ||
             window.Title.StartsWith("effect-only-", StringComparison.Ordinal)) {
-            var level = window.Title.EndsWith("-bright", StringComparison.Ordinal) ? .8f : .4f;
+            var level = window.Signals.Title.Map(title => title.EndsWith("-bright", StringComparison.Ordinal) ? .8f : .4f);
             return new() { Behind = new() {
                 Outsets = window.Title == "effect-only-expanded" ? 2 : 0,
                 Effect = new() { Pipeline = [EffectStage.FromShader(new() {
                     Path = "background.glsl",
-                    Uniforms = [window.Title == "shader-resized" ? ShaderUniform.Value("level", level, level)
+                    Uniforms = [window.Title == "shader-resized" ? ShaderUniform.Vector("level", 2, level.Map(x => new[] { x, x }))
                         : ShaderUniform.Value("level", level)],
                 })] },
             } };
@@ -431,6 +431,7 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
     }
 
     public object? WindowRenderInputs(WaylandWindow window, RenderContext context) =>
+        window.Title is "shader-dim" or "shader-bright" or "shader-resized" ? "shader" :
         window.Id switch { "5" => window.Title, "6" or "animated" or "transform" => true, _ => null };
 
     public CompositionNode RenderWindow(WaylandWindow window, RenderContext context)
@@ -471,7 +472,7 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
             ] };
         if (window.Title.StartsWith("shader-", StringComparison.Ordinal)) {
             var state = new StateTexture { Name = "history", Format = "rgba16f", Scale = .5f };
-            var intensity = window.Title == "shader-bright" ? .8f : .4f;
+            var intensity = window.Signals.Title.Map(title => title == "shader-bright" ? .8f : .4f);
             return new ShaderEffect {
                 Shader = new() {
                     Input = EffectInput.FromShader(new() {
@@ -486,9 +487,9 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
                         EffectStage.FromShader(new() {
                             Path = "glass.glsl",
                             Uniforms = [
-                                ShaderUniform.Value("tint", intensity, .1f, .2f, 1),
-                                window.Title == "shader-resized" ? ShaderUniform.Array("points", 2, 1, 2)
-                                    : ShaderUniform.Array("points", 2, 1, 2, 3, 4),
+                                ShaderUniform.Vector("tint", 4, intensity.Map(x => new[] { x, .1f, .2f, 1f })),
+                                ShaderUniform.Array("points", 2, window.Signals.Title.Map(title => title == "shader-resized"
+                                    ? new float[] { 1, 2 } : new float[] { 1, 2, 3, 4 })),
                             ],
                             Textures = [new() { Name = "previous", Input = EffectInput.FromState(state) }],
                         }),

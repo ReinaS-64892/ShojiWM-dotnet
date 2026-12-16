@@ -28,16 +28,16 @@ internal static class EffectSnapshot
         };
     }
 
-    internal static CompiledEffect Resolve(CompiledEffect effect, bool deferUniforms = false, int depth = 0)
+    internal static CompiledEffect Resolve(CompiledEffect effect, Func<ShaderUniform, ShaderUniform>? uniform = null, int depth = 0)
     {
         CheckDepth(depth);
-        var input = Input(effect.Input, deferUniforms, depth + 1);
+        var input = Input(effect.Input, uniform, depth + 1);
         var pipeline = ResolveList(effect.Pipeline, stage => {
-            var shader = Module(stage.Shader, deferUniforms, depth + 1);
-            var blend = Input(stage.Input, false, depth + 1);
-            var nested = stage.Effect is null ? null : Resolve(stage.Effect, false, depth + 1);
+            var shader = Module(stage.Shader, uniform, depth + 1);
+            var blend = Input(stage.Input, null, depth + 1);
+            var nested = stage.Effect is null ? null : Resolve(stage.Effect, null, depth + 1);
             var dependencies = stage.DependsOn is null ? null :
-                ResolveList(stage.DependsOn, item => Input(item, false, depth + 1)!);
+                ResolveList(stage.DependsOn, item => Input(item, null, depth + 1)!);
             if (shader == stage.Shader && blend == stage.Input && nested == stage.Effect && dependencies == stage.DependsOn)
                 return stage;
             return new EffectStage {
@@ -53,22 +53,22 @@ internal static class EffectSnapshot
         };
     }
 
-    private static EffectInput? Input(EffectInput? input, bool defer, int depth)
+    private static EffectInput? Input(EffectInput? input, Func<ShaderUniform, ShaderUniform>? uniform, int depth)
     {
         if (input?.Shader is null) return input;
-        var shader = Module(input.Shader, defer, depth);
+        var shader = Module(input.Shader, uniform, depth);
         return shader == input.Shader ? input : new() {
             Source = input.Source, Shader = shader, State = input.State, Value = input.Value,
         };
     }
 
-    private static ShaderModule? Module(ShaderModule? module, bool defer, int depth)
+    private static ShaderModule? Module(ShaderModule? module, Func<ShaderUniform, ShaderUniform>? uniform, int depth)
     {
         if (module is null) return null;
         CheckDepth(depth);
-        var uniforms = defer ? module.Uniforms : ResolveList(module.Uniforms, static u => u.Snapshot());
+        var uniforms = ResolveList(module.Uniforms, uniform ?? (static u => u.Snapshot()));
         var textures = ResolveList(module.Textures, texture => {
-            var input = Input(texture.Input, false, depth + 1)!;
+            var input = Input(texture.Input, null, depth + 1)!;
             return input == texture.Input ? texture : new ShaderTexture { Name = texture.Name, Input = input };
         });
         return uniforms == module.Uniforms && textures == module.Textures ? module :
