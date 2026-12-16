@@ -728,7 +728,10 @@ public CompositionNode RenderWindow(WaylandWindow window, RenderContext context)
 ```
 
 同じウィンドウのイベント・プレビュー・本描画で状態を共有します。close で状態を破棄し、
-同じ ID が再利用されても古いウィンドウや型付きシグナルからの書き込みは拒否します。
+同じ ID が再利用されても新しいウィンドウには以前の状態を引き継ぎません。
+文字列キーと型付きキーのどちらでも、close 後に古いシグナルへ書き込んだり、
+`Subscribe` や `Changed +=` で購読を追加したりすると、ランタイムのコールバック内で
+`ObjectDisposedException` が発生します。新しいウィンドウからシグナルを取得し直してください。
 
 ### ウィンドウ情報を購読する
 

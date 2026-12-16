@@ -25,6 +25,12 @@ void Throws(Action action)
     catch (JsonException) { return; }
     throw new InvalidOperationException("expected JsonException");
 }
+void ThrowsDisposed(Action action)
+{
+    try { action(); }
+    catch (ObjectDisposedException) { return; }
+    throw new InvalidOperationException("expected ObjectDisposedException");
+}
 string Json<T>(T value) => JsonSerializer.Serialize(value, WireJson.Options);
 T Parse<T>(string value) => JsonSerializer.Deserialize<T>(value, WireJson.Options)!;
 var fixture = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "window.json"));
@@ -2102,7 +2108,7 @@ Test("effects release window inputs on close and skip disposed listeners", () =>
     Check(runs == 2);
     first.Dispose();
     updates.ForgetWindow(window.Id);
-    local.Value = 1;
+    ThrowsDisposed(() => local.Value = 1);
     Check(runs == 2);
     call.Complete();
     Check(updates.Committed.Signals.Effects.IsEmpty && updates.Committed.Signals.Listeners.IsEmpty);
@@ -2161,7 +2167,10 @@ Test("signals track conditional reads, local state, subscriptions and rollback",
     using (var call = updates.Begin()) {
         source = updates.Create(1);
         source.Changed += Changed;
-        local = updates.WindowState(window, "counter", () => 2);
+        local = updates.WindowState(window, "counter", () => 0);
+        local.Value = 2;
+        local.Subscribe(Changed);
+        local.Changed += Changed;
         derived = updates.Computed(() => source.Value + local.Value);
         updates.BeginRender();
         Check(derived.Value == 3);
@@ -2198,10 +2207,24 @@ Test("signals track conditional reads, local state, subscriptions and rollback",
         Check(call.Complete() is null);
     }
     using (var call = updates.Begin()) {
-        updates.ForgetWindow("1");
-        Check(updates.WindowState(window, "counter", () => 9).Value == 9);
-        local.Value = 7;
+        updates.ForgetWindow(window.Id);
+        var reopened = new WaylandWindow(snapshot, _ => { });
+        var replacement = updates.WindowState(reopened, "counter", () => 9);
+        Check(!ReferenceEquals(local, replacement) && replacement.Value == 9);
+        ThrowsDisposed(() => local.Value = 7);
+        var ranUpdate = false;
+        ThrowsDisposed(() => local.Update(value => {
+            ranUpdate = true;
+            return value + 1;
+        }));
+        ThrowsDisposed(() => local.Subscribe(Changed));
+        ThrowsDisposed(() => local.Changed += Changed);
+        Check(!ranUpdate && replacement.Value == 9 && notifications == 1);
         Check(call.Complete() is null);
+        var graph = updates.Committed.Signals;
+        Check(ReferenceEquals(graph.Local[(window.Id, "counter")], replacement));
+        Check(!graph.Values.ContainsKey(local) && !graph.Readers.ContainsKey(local));
+        Check(!graph.Subscriptions.ContainsKey(local) && !graph.Listeners.ContainsKey(local));
     }
     Check(Failure(() => source.Value = 9).Contains("active configuration"));
 });

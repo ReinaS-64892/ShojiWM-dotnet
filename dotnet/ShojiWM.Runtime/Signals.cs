@@ -185,7 +185,13 @@ internal sealed partial class RuntimeUpdates : ISignals, IWindowStateStore
             if (component && !owner.Graph.HookValues.ContainsKey(this))
                 throw new ObjectDisposedException("Component");
         }
-        public void Update(Func<T, T> update) => Value = update(Peek());
+        public void Update(Func<T, T> update)
+        {
+            // Reject expired handles before running user code, including its side effects.
+            owner.CheckActive();
+            CheckMounted();
+            Value = update(Peek());
+        }
         public IDisposable Subscribe(Action listener)
         {
             CheckMounted();
@@ -383,9 +389,8 @@ internal sealed partial class RuntimeUpdates : ISignals, IWindowStateStore
             return signal as ISignal<T> ?? throw new InvalidOperationException($"Window state '{key}' has a different type");
         if (!initializing.Add(id)) throw new InvalidOperationException($"Circular window state initializer '{key}'");
         try {
-            var result = key is WindowStateKey<T> typed
-                ? new Source<T>(this, typed.Initialize(window), local: id)
-                : Create(initialize!());
+            var initial = key is WindowStateKey<T> typed ? typed.Initialize(window) : initialize!();
+            var result = new Source<T>(this, initial, local: id);
             Graph = Graph with { Local = Graph.Local.Add(id, result) };
             return result;
         } finally { initializing.Remove(id); }
