@@ -1,4 +1,3 @@
-using System.Net.Sockets;
 using System.Text.Json;
 
 namespace ShojiWM.Runtime;
@@ -113,8 +112,8 @@ internal sealed class IpcServer(string path) : SynchronizationContext, IIpcServe
     internal static void Activate(List<IpcServer> servers, List<IpcServer>? previous)
     {
         // Bind every new path before disturbing an existing generation.
-        var sockets = new Dictionary<string, Socket>();
-        var reuse = previous?.Where(s => s.transport is not null).ToDictionary(s => s.SocketPath) ?? [];
+        var sockets = new Dictionary<string, IpcListener>();
+        var reuse = previous?.Where(s => s.transport?.CanReuse == true).ToDictionary(s => s.SocketPath) ?? [];
         try {
             foreach (var server in servers)
                 if (!server.closed && !reuse.ContainsKey(server.SocketPath))

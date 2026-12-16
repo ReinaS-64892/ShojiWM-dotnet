@@ -717,6 +717,98 @@ Test("display environment at enable determines IPC path and survives reload with
     Check(reload.Complete()!.Env!.Operations.Count == 1);
 });
 
+if (OperatingSystem.IsLinux()) {
+    Test("IPC reclaims abandoned sockets without disturbing files, links or live endpoints", () =>
+    {
+        var dir = Directory.CreateTempSubdirectory("shoji-ipc-");
+        try {
+            var path = Path.Combine(dir.FullName, "端末 test.sock");
+            var address = new UnixDomainSocketEndPoint(path);
+            void Occupied()
+            {
+                try { using var unexpected = IpcTransport.Bind(path); }
+                catch (SocketException e) when (e.SocketErrorCode == SocketError.AddressAlreadyInUse) { return; }
+                throw new Exception("IPC path was replaced");
+            }
+            File.WriteAllText(path, "keep");
+            Occupied();
+            Check(File.ReadAllText(path) == "keep");
+            File.Delete(path);
+
+            using (var bound = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified)) {
+                bound.Bind(address);
+                Occupied();
+                bound.Listen(1);
+                Occupied();
+                Check(!bound.Poll(0, SelectMode.SelectRead));
+            }
+
+            // Moving a bound socket leaves its directory entry behind after close.
+            var abandoned = Path.Combine(dir.FullName, "abandoned");
+            using (var old = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified)) {
+                old.Bind(address);
+                old.Listen(1);
+                File.Move(path, abandoned);
+            }
+            File.CreateSymbolicLink(path, abandoned);
+            Occupied();
+            Check(new FileInfo(path).LinkTarget == abandoned);
+            File.Delete(path);
+            File.Move(abandoned, path);
+            using (var listener = IpcTransport.Bind(path)) {
+                Check(File.GetUnixFileMode(path) == (UnixFileMode.UserRead | UnixFileMode.UserWrite));
+                using var client = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+                client.Connect(address);
+                using var connected = listener.Socket.Accept();
+                Check(connected.Connected);
+            }
+            Check(!File.Exists(path));
+        } finally { dir.Delete(true); }
+    });
+
+    Test("IPC reload rebinds a missing socket and retiring the old generation keeps it live", () =>
+    {
+        var dir = Directory.CreateTempSubdirectory("shoji-ipc-");
+        try {
+            var path = Path.Combine(dir.FullName, "removed.sock");
+            using var old = new IpcServer(path);
+            using var next = new IpcServer(path);
+            IpcServer.Activate([old], null);
+            File.Delete(path);
+            IpcServer.Activate([next], [old]);
+            old.Close();
+            using var client = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+            client.Connect(new UnixDomainSocketEndPoint(path));
+            Check(SpinWait.SpinUntil(() => next.ClientCount == 1, 3000));
+            next.Close();
+            Check(!File.Exists(path));
+        } finally { dir.Delete(true); }
+    });
+
+    Test("IPC close preserves a replacement path even after listener handoff", () =>
+    {
+        var dir = Directory.CreateTempSubdirectory("shoji-ipc-");
+        try {
+            var path = Path.Combine(dir.FullName, "test.sock");
+            using var old = new IpcServer(path);
+            using var next = new IpcServer(path);
+            IpcServer.Activate([old], null);
+            IpcServer.Activate([next], [old]);
+            old.Close();
+            Check(File.Exists(path));
+            File.Delete(path);
+            File.WriteAllText(path, "replacement");
+            using var candidate = new IpcServer(path);
+            try {
+                IpcServer.Activate([candidate], [next]);
+                throw new Exception("reload reused a detached listener");
+            } catch (SocketException e) when (e.SocketErrorCode == SocketError.AddressAlreadyInUse) { }
+            next.Close();
+            Check(File.ReadAllText(path) == "replacement");
+        } finally { dir.Delete(true); }
+    });
+}
+
 Test("IPC default path, fragmented UTF-8, malformed lines and explicit close", () =>
 {
     var dir = Directory.CreateTempSubdirectory("shoji-ipc-");

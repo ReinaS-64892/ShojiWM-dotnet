@@ -125,6 +125,9 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
     }
     let config = config_dir.join(original.file_name().unwrap());
     let ipc = directory.0.join("runtime.sock");
+    // A previous compositor exited without unlinking its IPC socket.
+    drop(std::os::unix::net::UnixListener::bind(&ipc).unwrap());
+    assert!(ipc.exists());
     let occupied = directory.0.join("runtime.sock.occupied");
     fs::write(&occupied, "preserve").unwrap();
     let traces = directory.0.join("threads.log");

@@ -11,28 +11,18 @@ internal sealed class IpcTransport
 {
     private const int MaxFrame = 1024 * 1024;
     private const int MaxClients = 64;
-    private readonly Socket listener;
+    private readonly IpcListener listener;
     private readonly CancellationTokenSource stop = new();
     private readonly ConcurrentDictionary<Client, Task> clients = new();
     private readonly Channel<(Client Client, byte[] Line)> incoming =
         Channel.CreateBounded<(Client, byte[])>(128);
     private readonly Task accepting;
     internal int Count => clients.Count;
+    internal bool CanReuse => listener.CanReuse;
 
-    internal static Socket Bind(string path)
-    {
-        var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-        try {
-            // Never unlink an existing file or another runtime's listener.
-            socket.Bind(new UnixDomainSocketEndPoint(path));
-            if (!OperatingSystem.IsWindows())
-                File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-            socket.Listen(MaxClients);
-            return socket;
-        } catch { socket.Dispose(); throw; }
-    }
+    internal static IpcListener Bind(string path) => new(path, MaxClients);
 
-    internal IpcTransport(Socket socket)
+    internal IpcTransport(IpcListener socket)
     {
         listener = socket;
         using (ExecutionContext.SuppressFlow()) accepting = Task.Run(Accept);
@@ -119,7 +109,7 @@ internal sealed class IpcTransport
     {
         try {
             while (!stop.IsCancellationRequested) {
-                var socket = await listener.AcceptAsync(stop.Token);
+                var socket = await listener.Socket.AcceptAsync(stop.Token);
                 if (clients.Count >= MaxClients) { socket.Dispose(); continue; }
                 var client = new Client(socket);
                 var task = client.Serve(this);
@@ -133,7 +123,7 @@ internal sealed class IpcTransport
         catch (SocketException e) { Console.Error.WriteLine($"IPC accept failed {e}"); }
     }
 
-    internal Socket Stop()
+    internal IpcListener Stop()
     {
         stop.Cancel();
         accepting.GetAwaiter().GetResult();
