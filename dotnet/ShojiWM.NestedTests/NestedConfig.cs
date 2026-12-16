@@ -21,6 +21,7 @@ public sealed class NestedConfig : IWindowConfig
 
     public void Configure(IConfigBuilder config)
     {
+        RegisterProcesses(config);
         stack = config.CreateWindowStack();
         highlight = config.Signals.Create(false);
         moved = config.Signals.Create(false);
@@ -61,6 +62,28 @@ public sealed class NestedConfig : IWindowConfig
                 throw new InvalidOperationException("Missing managed placement on retained client");
             client.Animation.Start(slide, new() { Duration = 750, From = 0, To = 64 });
             return JsonSerializer.SerializeToElement(true);
+        });
+    }
+
+    private static void RegisterProcesses(IConfigBuilder config)
+    {
+        config.Env.Set("NESTED_SHARED", "shared");
+        static ProcessSpec Probe(string name) => ProcessSpec.Exec("sh", "probe.sh", name) with {
+            WorkingDirectory = "../probes",
+            Environment = new Dictionary<string, string> { ["NESTED_LOCAL"] = "local" },
+        };
+        var processes = config.Process;
+        processes.Once("session", Probe("session"));
+        processes.Once("version", Probe("version"), RunPolicy.OncePerConfigVersion);
+        processes.Service("failure", Probe("failure"), RestartPolicy.OnFailure);
+        processes.Service("never", Probe("never"), RestartPolicy.Never);
+        processes.Service("keep", Probe("keep"));
+        processes.Service("restart", Probe("restart"), reload: ReloadPolicy.AlwaysRestart);
+        processes.Service("replace", Probe("original"));
+        config.Key.Bind("replace-process", "Super+F11", () => {
+            processes.Service("replace", Probe("replacement"));
+            processes.Once("live", Probe("live"));
+            processes.Spawn(Probe("spawn"));
         });
     }
 

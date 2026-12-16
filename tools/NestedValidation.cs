@@ -28,6 +28,38 @@ internal static class NestedValidation
     {
         // Keep the asset root distinct from both cwd and the staged DLL.
         var config = Directory.CreateDirectory(Path.Combine(dir, "config")).FullName;
+        var probes = Directory.CreateDirectory(Path.Combine(dir, "probes")).FullName;
+        File.WriteAllText(Path.Combine(probes, "probe.sh"), """
+            set -eu
+            name=$1
+            log="$name.log"
+            first=0
+            if [ ! -s "$log" ]; then first=1; fi
+            printf '%s %s %s\n' "$$" "$NESTED_SHARED" "$NESTED_LOCAL" >> "$log"
+            case "$name" in
+                never) exit 1 ;;
+                failure) exit "$first" ;;
+                keep) [ "$first" = 0 ] || exit 0 ;;
+                restart|original|replacement) ;;
+                *) exit 0 ;;
+            esac
+            # Stop even if the test aborts or the compositor exits without reaping services.
+            parent=$PPID
+            while [ -d "/proc/$parent" ] && [ -f probe.sh ]; do sleep 0.1; done
+            """);
+        int[] Starts(string name)
+        {
+            var path = Path.Combine(probes, name + ".log");
+            if (!File.Exists(path)) return [];
+            return File.ReadAllLines(path).Select(line => line.Split(' '))
+                .Where(fields => fields is [_, "shared", "local"]).Select(fields => int.Parse(fields[0])).ToArray();
+        }
+        bool Reaped(string name, int count)
+        {
+            var pids = Starts(name);
+            return pids.Length == count && pids.All(pid => !Directory.Exists($"/proc/{pid}"));
+        }
+
         var assembly = Dll("ShojiWM.NestedTests");
         foreach (var path in Directory.GetFiles(Path.GetDirectoryName(assembly)!))
             File.Copy(path, Path.Combine(config, Path.GetFileName(path)));
@@ -120,6 +152,20 @@ internal static class NestedValidation
             // Separate focus from key injection: key releases after quit
             // must not be addressed to an already destroyed X11 window.
             Input("search", "--onlyvisible", "--name", "^Smithay$", "windowfocus", "--sync");
+            Until("service restart policies and process environment", () =>
+                Reaped("failure", 2) && Reaped("never", 1) && Starts("keep").Length == 2 &&
+                Starts("restart").Length == 1 && Starts("original").Length == 1 &&
+                Starts("session").Length == 1 && Starts("version").Length == 1);
+            var original = Starts("original")[0];
+            var restart = Starts("restart")[0];
+            var keep = Starts("keep")[1];
+            Key("Super_L+F11");
+            Until("live service replacement, once and spawn", () =>
+                Reaped("failure", 3) && Reaped("never", 2) &&
+                Starts("live").Length == 1 && Starts("spawn").Length == 1 && Starts("replacement").Length == 1 &&
+                !Directory.Exists($"/proc/{original}") && Starts("version").Length == 2 &&
+                Starts("restart").Length == 2 && !Directory.Exists($"/proc/{restart}"));
+            var replacement = Starts("replacement")[0];
             Key("Super_L+F8");
             Until("key updates decoration color", () => frame.Marker(0xde3174) == start);
             Until("shader input paints the marker strip", () => frame.Marker(0x00ff00) == start);
@@ -147,6 +193,12 @@ internal static class NestedValidation
             Until("removing the label clears previous glyphs", () => frame.Assets(start + 64, assetsRow, true, hidden: true));
             Key("Super_L+Shift_L+r");
             Until("reload repaints the same client", () => frame.Marker(0x27b653) == start);
+            Until("reload restores initial services and retains unchanged child", () =>
+                Reaped("failure", 4) && Reaped("never", 3) &&
+                Starts("session").Length == 1 && Starts("version").Length == 3 &&
+                Starts("original").Length == 2 && !Directory.Exists($"/proc/{replacement}") &&
+                Starts("keep").Length == 2 && Directory.Exists($"/proc/{keep}") &&
+                Starts("restart").Length == 3 && Starts("live").Length == 1 && Starts("spawn").Length == 1);
             Until("reload restores SVG and initial label", () => frame.Assets(start, assetsRow, false));
             Until("reload restores initial shader uniform", () =>
                 frame.Marker(0x00ff00) == start && frame.Marker(0xff00ff) < 0);
