@@ -56,7 +56,7 @@ internal sealed partial class RuntimeUpdates
             return track;
         }
 
-        private void Invalidate() => (owner.invalidated ??= []).Add(target);
+        private void Invalidate() => owner.Invalidate(target);
 
         public IReadOnlySignal<double> Signal(AnimationVariable variable) => Ensure(variable);
         public bool Running(AnimationVariable variable) =>

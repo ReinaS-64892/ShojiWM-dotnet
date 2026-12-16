@@ -3,12 +3,19 @@ using ShojiWM.Wire;
 
 namespace ShojiWM.Runtime;
 
+internal sealed class WireWindowScope
+{
+    public required string WindowId { get; init; }
+    public required List<string> NodeIds { get; init; }
+}
+
 internal sealed class WireUpdates
 {
     public bool Animating { get; set; }
     public RuntimeDebugConfigUpdate? Debug { get; set; }
     public RuntimeKeyBindingConfigUpdate? KeyBindings { get; set; }
     public List<string> DirtyLayerIds { get; set; } = [];
+    public List<WireWindowScope> WindowScopes { get; init; } = [];
     public List<string> DirtyWindowIds { get; set; } = [];
     public List<WirePoll> Polls { get; init; } = [];
     public List<WireProcessLaunch> Processes { get; init; } = [];
@@ -189,8 +196,11 @@ internal sealed partial class RuntimeUpdates : IRuntimeEnvironment, ICursor, IPo
                 (owner.pending ??= new()).KeyBindings = owner.KeySnapshot();
             if (owner.invalidated is { Count: > 0 } targets) {
                 var pending = owner.pending ??= new();
-                foreach (var target in targets.OrderBy(t => t.Id, StringComparer.Ordinal))
+                foreach (var (target, paths) in targets.OrderBy(t => t.Key.Id, StringComparer.Ordinal)) {
                     (target.IsLayer ? pending.DirtyLayerIds : pending.DirtyWindowIds).Add(target.Id);
+                    if (paths is not null)
+                        pending.WindowScopes.Add(new() { WindowId = target.Id, NodeIds = paths.Order(StringComparer.Ordinal).ToList() });
+                }
             }
             var debug = owner.ResolveDebug(owner.Committed.Debug);
             if (debug != owner.Committed.Debug)

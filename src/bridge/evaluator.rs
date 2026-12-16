@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashMap},
     path::PathBuf,
     sync::{
         Arc, Mutex,
@@ -125,13 +125,30 @@ impl CachedWindow {
     }
 }
 
+#[derive(Debug)]
+enum DirtyScope {
+    Full,
+    Managed,
+    Nodes(BTreeSet<String>),
+}
+
+impl DirtyScope {
+    fn merge(&mut self, next: Self) {
+        match (&mut *self, next) {
+            (Self::Nodes(paths), Self::Nodes(more)) => paths.extend(more),
+            (Self::Managed, Self::Managed) => {}
+            _ => *self = Self::Full,
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 struct RuntimeState {
     // Notification and cache invalidation have different lifetimes. Sending a
     // dirty ID does not mean the compositor has re-evaluated that window yet.
     notify: BTreeSet<String>,
     dirty_layers: BTreeSet<String>,
-    stale: BTreeSet<String>,
+    stale: BTreeMap<String, DirtyScope>,
     scheduler: super::scheduler::Scheduler,
     background: Option<shojiwm_lib::ssd::BackgroundEffectConfig>,
     has_workspace_config: bool,
@@ -145,6 +162,42 @@ struct RuntimeState {
 }
 
 impl RuntimeState {
+    fn invalidate(&mut self, id: String, scope: DirtyScope) {
+        self.notify.insert(id.clone());
+        match self.stale.entry(id) {
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                entry.insert(scope);
+            }
+            std::collections::btree_map::Entry::Occupied(mut entry) => entry.get_mut().merge(scope),
+        }
+    }
+
+    fn drain_windows(
+        &mut self,
+        ids: &mut Vec<String>,
+        managed: &mut Vec<String>,
+        nodes: &mut HashMap<String, Vec<String>>,
+    ) {
+        // Existing IDs (e.g. a close deadline) always require full evaluation.
+        let existing = ids.len();
+        for id in std::mem::take(&mut self.notify) {
+            if ids[..existing].contains(&id) {
+                self.stale.insert(id, DirtyScope::Full);
+                continue;
+            }
+            match self.stale.get(&id) {
+                Some(DirtyScope::Managed) => managed.push(id.clone()),
+                Some(DirtyScope::Nodes(paths)) => {
+                    nodes.insert(id.clone(), paths.iter().cloned().collect());
+                }
+                _ => {}
+            }
+            ids.push(id);
+        }
+        ids.sort();
+        ids.dedup();
+    }
+
     fn refreshed(&mut self, id: &str) {
         self.notify.remove(id);
         self.stale.remove(id);
@@ -348,56 +401,37 @@ impl DotNetDecorationEvaluator {
                     .extend(std::mem::take(&mut state.dirty_layers));
             }
         }
-        let (ids, dirty, delay) = match reply {
-            RuntimeReply::LayerEffects(r) => (None, None, &mut r.next_poll_in_ms),
-            RuntimeReply::PopupEffects(r) => (None, None, &mut r.next_poll_in_ms),
-            RuntimeReply::Evaluation(r) => (None, None, &mut r.next_poll_in_ms),
-            RuntimeReply::CachedEvaluation(r) => (None, None, &mut r.next_poll_in_ms),
-            RuntimeReply::Handler(r) => {
-                (Some(&mut r.dirty_window_ids), None, &mut r.next_poll_in_ms)
-            }
-            RuntimeReply::WindowMove(r) => (
-                Some(&mut r.dirty_window_ids),
-                Some(&mut r.dirty),
-                &mut r.next_poll_in_ms,
-            ),
-            RuntimeReply::WindowResize(r) => (
-                Some(&mut r.dirty_window_ids),
-                Some(&mut r.dirty),
-                &mut r.next_poll_in_ms,
-            ),
-            RuntimeReply::WindowStateRequest(r) => (
-                Some(&mut r.dirty_window_ids),
-                Some(&mut r.dirty),
-                &mut r.next_poll_in_ms,
-            ),
-            RuntimeReply::PointerHook(r) => (
-                Some(&mut r.dirty_window_ids),
-                Some(&mut r.dirty),
-                &mut r.next_poll_in_ms,
-            ),
-            RuntimeReply::KeyBinding(r) => (
-                Some(&mut r.dirty_window_ids),
-                Some(&mut r.dirty),
-                &mut r.next_poll_in_ms,
-            ),
-            RuntimeReply::SchedulerTick(r) => (
-                Some(&mut r.dirty_window_ids),
-                Some(&mut r.dirty),
-                &mut r.next_poll_in_ms,
-            ),
+        // These public reply types have the same invalidation fields but
+        // no common trait. Keep synchronous and asynchronous delivery aligned.
+        macro_rules! deliver {
+            ($reply:ident, $dirty:expr) => {{
+                if !state.notify.is_empty() {
+                    state.drain_windows(
+                        &mut $reply.dirty_window_ids,
+                        &mut $reply.dirty_managed_window_ids,
+                        &mut $reply.dirty_window_node_ids,
+                    );
+                    if let Some(dirty) = $dirty {
+                        *dirty = true;
+                    }
+                }
+                &mut $reply.next_poll_in_ms
+            }};
+        }
+        let delay = match reply {
+            RuntimeReply::LayerEffects(r) => &mut r.next_poll_in_ms,
+            RuntimeReply::PopupEffects(r) => &mut r.next_poll_in_ms,
+            RuntimeReply::Evaluation(r) => &mut r.next_poll_in_ms,
+            RuntimeReply::CachedEvaluation(r) => &mut r.next_poll_in_ms,
+            RuntimeReply::Handler(r) => deliver!(r, None::<&mut bool>),
+            RuntimeReply::WindowMove(r) => deliver!(r, Some(&mut r.dirty)),
+            RuntimeReply::WindowResize(r) => deliver!(r, Some(&mut r.dirty)),
+            RuntimeReply::WindowStateRequest(r) => deliver!(r, Some(&mut r.dirty)),
+            RuntimeReply::PointerHook(r) => deliver!(r, Some(&mut r.dirty)),
+            RuntimeReply::KeyBinding(r) => deliver!(r, Some(&mut r.dirty)),
+            RuntimeReply::SchedulerTick(r) => deliver!(r, Some(&mut r.dirty)),
             _ => return Ok(()),
         };
-        if !state.notify.is_empty() {
-            if let Some(ids) = ids {
-                ids.extend(std::mem::take(&mut state.notify));
-                ids.sort();
-                ids.dedup();
-                if let Some(dirty) = dirty {
-                    *dirty = true;
-                }
-            }
-        }
         *delay = if state.notify.is_empty() && state.dirty_layers.is_empty() {
             state.scheduler.delay().into_iter().chain(next_close).min()
         } else {
@@ -580,10 +614,22 @@ impl DotNetDecorationEvaluator {
     }
 
     fn publish(&self, state: &mut RuntimeState, updates: ConfigUpdates) {
+        let mut scopes: HashMap<_, _> = updates
+            .window_scopes
+            .into_iter()
+            .map(|scope| {
+                let change = if scope.node_ids.is_empty() {
+                    DirtyScope::Managed
+                } else {
+                    DirtyScope::Nodes(scope.node_ids.into_iter().collect())
+                };
+                (scope.window_id, change)
+            })
+            .collect();
         for id in updates.dirty_window_ids {
             if state.windows.contains_key(&id) {
-                state.stale.insert(id.clone());
-                state.notify.insert(id);
+                let scope = scopes.remove(&id).unwrap_or(DirtyScope::Full);
+                state.invalidate(id, scope);
             }
         }
         state.dirty_layers.extend(updates.dirty_layer_ids);
@@ -700,7 +746,11 @@ impl DotNetDecorationEvaluator {
         let actions = self.advance_frame(&mut state)?;
         let mut result = self.dispatch_hook(&mut state, event, true)?;
         result.actions.splice(..0, actions);
-        result.dirty_window_ids = std::mem::take(&mut state.notify).into_iter().collect();
+        state.drain_windows(
+            &mut result.dirty_window_ids,
+            &mut result.dirty_managed_window_ids,
+            &mut result.dirty_window_node_ids,
+        );
         result.dirty = !result.dirty_window_ids.is_empty();
         if !state.dirty_layers.is_empty() {
             result.next_poll_in_ms = Some(0);
@@ -1085,7 +1135,7 @@ impl DecorationEvaluator for DotNetDecorationEvaluator {
                 "unknown cached window: {window_id}"
             ))
         })?;
-        if force_full || state.stale.contains(window_id) {
+        if force_full || state.stale.contains_key(window_id) {
             let snapshot = entry.snapshot.clone();
             drop(state);
             return self.render_cached(&snapshot, now_ms, force_full);
@@ -1173,6 +1223,37 @@ mod tests {
     use shojiwm_lib::ssd::{
         DecorationNodeKind, WindowAction, window_model::WindowPositionSnapshot,
     };
+
+    #[test]
+    fn notifications_accumulate_until_refresh_and_never_narrow_full_changes() {
+        let mut state = RuntimeState::default();
+        let nodes = |path: &str| DirtyScope::Nodes(BTreeSet::from([path.to_owned()]));
+        let drain = |state: &mut RuntimeState| {
+            let mut reply = DecorationPointerMoveAsyncInvocation::default();
+            state.drain_windows(
+                &mut reply.dirty_window_ids,
+                &mut reply.dirty_managed_window_ids,
+                &mut reply.dirty_window_node_ids,
+            );
+            reply
+        };
+        state.invalidate("1".into(), nodes("b"));
+        assert_eq!(drain(&mut state).dirty_window_node_ids["1"], ["b"]);
+        assert!(drain(&mut state).dirty_window_ids.is_empty());
+        state.invalidate("1".into(), nodes("a"));
+        assert_eq!(drain(&mut state).dirty_window_node_ids["1"], ["a", "b"]);
+        state.invalidate("1".into(), DirtyScope::Managed);
+        state.invalidate("1".into(), nodes("c"));
+        let full = drain(&mut state);
+        assert_eq!(full.dirty_window_ids, ["1"]);
+        assert!(full.dirty_managed_window_ids.is_empty() && full.dirty_window_node_ids.is_empty());
+        state.refreshed("1");
+        state.invalidate("1".into(), DirtyScope::Managed);
+        assert_eq!(drain(&mut state).dirty_managed_window_ids, ["1"]);
+        state.invalidate("1".into(), DirtyScope::Managed);
+        state.refreshed("1");
+        assert!(drain(&mut state).dirty_window_ids.is_empty());
+    }
 
     fn snapshot() -> WaylandWindowSnapshot {
         let rect = WindowPositionSnapshot {

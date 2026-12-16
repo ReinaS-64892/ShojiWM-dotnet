@@ -78,7 +78,10 @@ internal partial class ConfigJson : JsonSerializerContext;
 復元には `state.Restore("layout", ConfigJson.Default.LayoutState)` を使います。
 設定の型を変更する場合は、保存キーにバージョンを含めると異なる形式を区別できます。
 
-## Native transport ABI v32
+## Native transport ABI v33
+
+v33 では `WireUpdates.WindowScopes` にウィンドウごとの更新範囲を追加しました。
+Rust と .NET の両方を再ビルドしてください。
 
 v32 では `SWMInitialize` に compositor の時刻を取得する関数を追加しました。
 `WireUpdates.Animating` で次のフレームを要求し、`SchedulerTickSnapshot.FrameOnly` で
@@ -205,11 +208,11 @@ native response allocation が一回であることは回帰テストでも検�
 | workspace | 対応（グループ設定、Activate 通知、再設定、ウィンドウ操作） | 実セッションでの切り替え確認 |
 | input | 対応（共通・機器別設定、追加・変更・削除通知、配列変更） | 実機での入力確認 |
 | output | 対応（拡張・ミラー・無効化、設定と変更通知） | 実機でのモード変更確認 |
-| cursor / pointer | 一部（テーマ、サイズ、再読込、修飾キー、移動・スワイプの同期・非同期購読、解除） | 変更ノード・次回実行時刻の通知、実機検証 |
+| cursor / pointer | 一部（テーマ、サイズ、再読込、修飾キー、移動・スワイプの同期・非同期購読、解除、変更ノード・次回実行時刻の通知） | 上流でのノード通知の利用、実機検証 |
 | window.composition | 一部（ManagedWindow、ShaderEffect、WindowBorder、Box、Label、Button、AppIcon、Image、ClientWindow、FontWeight、Fragment、キー付き子要素、ReactiveChildren、文字列・画像・スタイル・配置のシグナル） | 実画面での確認 |
 | window.decoration / event | 一部（装飾方針、評価、プレビュー、クリック、ホバー、押下状態、open、initial configure、first commit、focus、start close、close） | アニメーション描画、実セッションでの装飾切り替え |
 | window の操作と要求 | 一部（移動・リサイズ通知、最大化・最小化・全画面・activate 要求への応答、close、focus などの発行、スナップショットのシグナル） | アニメーション中の変形値の追跡 |
-| signals / scheduler / runtime | 一部（ウィンドウ単位の依存追跡・状態、派生値のキャッシュ、同期 effect、ルート・子要素の依存追跡、C ABI の部分木転送、SchedulerTick、次回実行時刻） | 実画面での部分更新の確認 |
+| signals / scheduler / runtime | 一部（ウィンドウ単位の依存追跡・状態、派生値のキャッシュ、同期 effect、ルート・子要素の依存追跡、変更ノード・配置の通知、C ABI の部分木転送、SchedulerTick、次回実行時刻） | 実画面での部分更新の確認 |
 | animation / effect | 一部（数値シグナルの補間と繰り返し、配置・変形、矩形・オフセット・透明度のアニメーション予約と取消、装飾シェーダー、背景・ウィンドウ効果） | 実画面での補間・描画確認 |
 | layer / popup | 一部（出力別の効果、ポップアップの不透明領域方針、レイヤー通知、作業領域、レイヤー効果のシグナル依存と数値アニメーション） | 実画面での確認 |
 | debug | 対応（FPS 表示・プロファイルの変更、reload 時の解除） | 実画面での表示確認 |
@@ -639,6 +642,21 @@ return new WindowBorder {
 同じノードに空でない `Children` と `ReactiveChildren` を同時に指定することはできません。
 
 通常の全評価と強制再評価では再構築し、プレビューは本描画のキャッシュを更新しません。
+
+### 更新範囲の通知
+
+`Label` のテキストや `Style.Signals` に渡したシグナルが変わると、そのノードのパスを
+`dirty_window_node_ids` に含めます。`ReactiveChildren` は子要素を生成する親が対象です。
+`ManagedWindow.Signals` だけの変更は `dirty_managed_window_ids` に含めます。
+どちらも `dirty_window_ids` に対象ウィンドウを含めます。
+
+ルートの構築や効果の評価で読んだシグナルが変わった場合、または配置と装飾が両方変わった場合は
+ウィンドウ全体を更新します。前回の通知後も再評価が終わるまでは変更範囲を累積します。
+この通知は再評価の範囲を決めるヒントです。実際に置換する部分木は評価後に差分から決まります。
+
+上流の制約として、現在の [ポインター応答処理](ShojiWM/src/shojiwm_lib/src/state.rs) は
+同期・非同期ともウィンドウ ID と配置の通知を使用し、ノード情報を使用しません。
+同ファイルの scheduler tick 処理ではノード情報も使用します。
 
 ### ルートの再構築を省く
 

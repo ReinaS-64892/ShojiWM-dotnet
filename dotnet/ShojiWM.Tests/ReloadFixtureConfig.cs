@@ -51,6 +51,8 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
     private IReadOnlySignal<string>? counterLabel;
     private IReadOnlySignal<float>? counterOpacity;
     private ISignal<int>? blurRadius;
+    private ISignal<float>? pointerOpacity;
+    private ISignals? signals;
     private readonly AnimationVariable fade = new("fade");
     private ILayers? layers;
     private WaylandWindow? lastWindow;
@@ -197,11 +199,14 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
                 Trace("closed-" + window.Id);
                 config.Env.Set("CLOSED", window.Id);
             };
+            signals = config.Signals;
+            pointerOpacity = config.Signals.Create(1f);
             void OnMove(ShojiWM.Wire.PointerMoveEventSnapshot motion)
             {
                 if (motion.Target.WindowId == "1" && motion.Modifiers.Logo && motion.Delta.Y == -0.5
                     && motion.Position.X == 4 && motion.OutputName == "画面" && motion.Timestamp == 123)
                     lastWindow?.Focus();
+                pointerOpacity.Value = .8f;
                 config.Events.PointerMove -= OnMove;
                 if (motion.Timestamp == 0) throw new Exception("abort pointer change");
             }
@@ -214,6 +219,7 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
                 for (var i = 0; i < 500 && !File.Exists(threadMarker + ".release"); i++)
                     await Task.Delay(10);
                 Trace("move-end");
+                pointerOpacity.Value = .6f;
                 config.Env.Set("TARGET", motion.Target.LayerId ?? "none");
             };
             config.Events.PointerMoveAsync += motion => {
@@ -411,14 +417,14 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
     }
 
     public object? WindowRenderInputs(WaylandWindow window, RenderContext context) =>
-        window.Id switch { "5" => window.Title, "6" => true, _ => null };
+        window.Id switch { "5" => window.Title, "6" or "animated" => true, _ => null };
 
     public CompositionNode RenderWindow(WaylandWindow window, RenderContext context)
     {
         Trace("render");
         if (window.Id == "animated")
             return new WindowBorder { Children = [
-                new Label { Text = window.Animation.Signal(fade).Value.ToString(System.Globalization.CultureInfo.InvariantCulture) },
+                new Label(signals!.Computed(() => window.Animation.Signal(fade).Value.ToString(System.Globalization.CultureInfo.InvariantCulture))),
                 new ClientWindow(),
             ] };
         if (window.Title == "reload-state")
@@ -508,7 +514,9 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
             _ = counterLabel.Peek();
         }
         if (window.Title == "patch-label") label = "差分";
-        var decoration = new WindowBorder { Children = [new Label { Text = label }, new ClientWindow(), new Button { OnClick = () => {
+        var decoration = new WindowBorder { Children = [new Label { Text = label,
+            Style = window.Id == "1" && pointerOpacity is not null ? new() { Signals = new() { Opacity = pointerOpacity } } : null },
+            new ClientWindow(), new Button { OnClick = () => {
             Trace("handler");
             if (text == "after") processes?.Spawn(ProcessSpec.Shell("button"));
             if (AppDomain.CurrentDomain.GetData("ShojiWM.TestCleanup") is Action cleanup) {

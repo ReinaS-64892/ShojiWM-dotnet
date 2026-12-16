@@ -1040,6 +1040,22 @@
       ]
     },
     {
+      "name": "WireWindowScope",
+      "semantic": "super::native::WireWindowScope",
+      "fields": [
+        {
+          "name": "WindowId",
+          "rust": "window_id",
+          "type": "string"
+        },
+        {
+          "name": "NodeIds",
+          "rust": "node_ids",
+          "type": "List<string>"
+        }
+      ]
+    },
+    {
       "name": "WireUpdates",
       "semantic": "super::native::WireUpdates",
       "fields": [
@@ -1087,6 +1103,11 @@
           "name": "Polls",
           "rust": "polls",
           "type": "List<WirePoll>"
+        },
+        {
+          "name": "WindowScopes",
+          "rust": "window_scopes",
+          "type": "List<WireWindowScope>"
         },
         {
           "name": "DirtyWindowIds",

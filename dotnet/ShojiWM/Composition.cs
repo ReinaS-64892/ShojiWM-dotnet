@@ -29,8 +29,12 @@ public abstract class CompositionNode
         ToWire(register, path, static (_, region) => region.Render());
 
     internal WireDecorationNode ToWire(Func<string, Action, string> register, string path,
-        Func<string, Reactive, IReadOnlyList<CompositionNode>> resolve) =>
-        (this is ManagedWindow root ? root.Content(resolve) : this).ToWireCore(register, path, 0, new(StringComparer.Ordinal), resolve);
+        Func<string, Reactive, IReadOnlyList<CompositionNode>> resolve, Action<string>? visit = null)
+    {
+        visit?.Invoke(path);
+        var content = this is ManagedWindow root ? root.Content(resolve) : this;
+        return content.ToWireCore(register, path, 0, new(StringComparer.Ordinal), resolve, visit);
+    }
 
     internal IReadOnlyList<CompositionNode> ResolveChildren(string path,
         Func<string, Reactive, IReadOnlyList<CompositionNode>> resolve)
@@ -56,10 +60,11 @@ public abstract class CompositionNode
     }
 
     private WireDecorationNode ToWireCore(Func<string, Action, string> register, string path, int depth, HashSet<string> paths,
-        Func<string, Reactive, IReadOnlyList<CompositionNode>> resolve)
+        Func<string, Reactive, IReadOnlyList<CompositionNode>> resolve, Action<string>? visit)
     {
         if (depth > 30) throw new InvalidOperationException("decoration tree maximum depth exceeded");
         if (!paths.Add(path)) throw new InvalidOperationException($"duplicate decoration node path: {path}");
+        if (depth > 0) visit?.Invoke(path);
         var props = Props(register, path);
         if (props.Style is Style { Signals: { } signals })
             props = props with { Style = signals.Resolve(props.Style) };
@@ -71,7 +76,7 @@ public abstract class CompositionNode
         return new() {
             Kind = Kind, NodeId = path, Props = props,
             Children = ResolveChildren(path, resolve).Select((child, index) =>
-                child.ToWireCore(register, child.ChildPath(path, index), depth + 1, paths, resolve)).ToList(),
+                child.ToWireCore(register, child.ChildPath(path, index), depth + 1, paths, resolve, visit)).ToList(),
         };
     }
 }

@@ -451,7 +451,11 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
         force_full: false,
     });
     assert!(matches!(runtime.request(2000.25, key("tap")).unwrap(),
-        RuntimeReply::KeyBinding(reply) if reply.invoked && reply.dirty && reply.dirty_window_ids == ["5", "6"] && reply.next_poll_in_ms == Some(10)));
+        RuntimeReply::KeyBinding(reply) if reply.invoked && reply.dirty && reply.dirty_window_ids == ["5", "6"]
+        && reply.dirty_managed_window_ids == ["6"]
+        && reply.dirty_window_node_ids.len() == 1
+        && reply.dirty_window_node_ids["5"] == ["root.Box[0]", "root.Label[2]"]
+        && reply.next_poll_in_ms == Some(10)));
     assert!(matches!(runtime.request(2001., cached_opacity).unwrap(),
         RuntimeReply::CachedEvaluation(reply) if reply.managed_window_only && reply.node.is_none()
             && reply.node_patches.is_empty() && reply.managed_window.transform.opacity == 0.5));
@@ -470,7 +474,10 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
         RuntimeReply::KeyBinding(reply) if reply.next_poll_in_ms == Some(3)));
     assert!(
         matches!(runtime.request(2010.25, RuntimeRequest::SchedulerTick).unwrap(),
-        RuntimeReply::SchedulerTick(tick) if tick.dirty && tick.runtime_dirty && tick.dirty_window_ids == ["5", "6"] && tick.next_poll_in_ms == Some(50)
+        RuntimeReply::SchedulerTick(tick) if tick.dirty && tick.runtime_dirty && tick.dirty_window_ids == ["5", "6"]
+        && tick.dirty_managed_window_ids == ["6"]
+        && tick.dirty_window_node_ids["5"] == ["root.Box[0]", "root.Label[2]"]
+        && tick.next_poll_in_ms == Some(50)
         && tick.actions.len() == 1 && tick.actions[0].action == WaylandWindowAction::Focus)
     );
     assert!(
@@ -1273,7 +1280,9 @@ fn exercise_pointer_hooks(runtime: &mut dyn ConfigRuntime, host: &RuntimeHost, t
     motion.timestamp = 123;
     assert!(
         matches!(runtime.request(0., RuntimeRequest::Input(InputRequest::PointerMove(&motion))).unwrap(),
-        RuntimeReply::PointerHook(result) if result.invoked && result.actions[0].action == WaylandWindowAction::Focus)
+        RuntimeReply::PointerHook(result) if result.invoked && result.actions[0].action == WaylandWindowAction::Focus
+        && result.dirty && result.dirty_window_ids == ["1"]
+        && result.dirty_window_node_ids["1"] == ["root.Label[0]"])
     );
     assert!(
         matches!(host.pop(), Some(HostMessage::EventFilter(filter)) if !filter.pointer_move && filter.pointer_move_async && filter.gesture_swipe && filter.gesture_swipe_async)
@@ -1317,7 +1326,9 @@ fn exercise_pointer_hooks(runtime: &mut dyn ConfigRuntime, host: &RuntimeHost, t
         matches!(next(), HostMessage::Env(env) if env.operations[0].value.as_deref() == Some("layer-1"))
     );
     assert!(
-        matches!(next(), HostMessage::PointerHookResult(result) if result.invoked && result.actions[0].action == WaylandWindowAction::Focus)
+        matches!(next(), HostMessage::PointerHookResult(result) if result.invoked && result.actions[0].action == WaylandWindowAction::Focus
+        && result.dirty && result.dirty_window_ids == ["1"]
+        && result.dirty_window_node_ids["1"] == ["root.Label[0]"])
     );
     assert!(
         matches!(next(), HostMessage::PointerHookResult(result) if result.invoked && result.actions[0].action == WaylandWindowAction::Close)
@@ -1381,6 +1392,7 @@ fn exercise_animation_frames(runtime: &mut dyn ConfigRuntime, host: &RuntimeHost
     assert!(
         matches!(runtime.request(start + 25., RuntimeRequest::SchedulerTick).unwrap(),
         RuntimeReply::SchedulerTick(tick) if tick.dirty && !tick.runtime_dirty
+        && tick.dirty_window_node_ids["animated"] == ["root.Label[0]"]
         && tick.dirty_window_ids == ["animated"] && tick.dirty_layer_ids == ["animated"]
         && tick.next_poll_in_ms == Some(0))
     );
@@ -1415,6 +1427,7 @@ fn exercise_animation_frames(runtime: &mut dyn ConfigRuntime, host: &RuntimeHost
     assert!(
         matches!(runtime.request(start + 100., RuntimeRequest::SchedulerTick).unwrap(),
         RuntimeReply::SchedulerTick(tick) if tick.dirty_window_ids == ["animated"]
+        && tick.dirty_window_node_ids["animated"] == ["root.Label[0]"]
         && tick.dirty_layer_ids.is_empty() && tick.next_poll_in_ms.is_none())
     );
     assert!(matches!(runtime.request(start + 100., cached).unwrap(),

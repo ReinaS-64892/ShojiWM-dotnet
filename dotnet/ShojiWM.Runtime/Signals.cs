@@ -23,6 +23,10 @@ internal sealed partial class RuntimeUpdates : ISignals
         internal ImmutableDictionary<string, WindowSignals> Windows { get; init; } = ImmutableDictionary<string, WindowSignals>.Empty;
         internal ImmutableDictionary<(string Window, string Key), object> Local { get; init; } = ImmutableDictionary<(string, string), object>.Empty;
 
+        // Missing scope means full refresh. Empty paths mean placement only.
+        internal ImmutableDictionary<SignalTarget, ImmutableDictionary<object, string[]>> Scopes { get; init; } =
+            ImmutableDictionary<SignalTarget, ImmutableDictionary<object, string[]>>.Empty;
+
         internal SignalGraph WithReads(SignalTarget id, ImmutableHashSet<object> next)
         {
             var previous = Reads.GetValueOrDefault(id, ImmutableHashSet<object>.Empty);
@@ -38,6 +42,7 @@ internal sealed partial class RuntimeUpdates : ISignals
             }
             return this with {
                 Reads = next.IsEmpty ? Reads.Remove(id) : Reads.SetItem(id, next),
+                Scopes = next.IsEmpty ? Scopes.Remove(id) : Scopes,
                 Readers = readers
             };
         }
@@ -56,8 +61,11 @@ internal sealed partial class RuntimeUpdates : ISignals
                 var targets = new HashSet<SignalTarget>();
                 foreach (var source in sources)
                     if (graph.Readers.TryGetValue(source, out var readers)) targets.UnionWith(readers);
-                foreach (var target in targets)
+                foreach (var target in targets) {
                     graph = graph.WithReads(target, graph.Reads[target].Except(sources));
+                    if (graph.Scopes.TryGetValue(target, out var scopes))
+                        graph = graph with { Scopes = graph.Scopes.SetItem(target, scopes.RemoveRange(sources)) };
+                }
                 foreach (var (run, inputs) in Effects) {
                     var remaining = inputs.Except(sources);
                     effects = remaining.IsEmpty ? effects.Remove(run) : effects.SetItem(run, remaining);
@@ -78,8 +86,38 @@ internal sealed partial class RuntimeUpdates : ISignals
 
     private SignalGraph? graph;
     private SignalGraph Graph { get => graph ?? Committed.Signals; set => graph = value; }
-    private HashSet<object>? reads;
-    private HashSet<SignalTarget>? invalidated;
+    internal sealed class ReadSet
+    {
+        internal HashSet<object> Sources { get; } = [];
+        internal Dictionary<object, HashSet<string>>? Nodes { get; private set; }
+        private string? path;
+
+        internal void Visit(string node) => path = node;
+        internal void Add(object source)
+        {
+            Sources.Add(source);
+            if (path is null) return;
+            Nodes ??= [];
+            if (!Nodes.TryGetValue(source, out var paths)) Nodes[source] = paths = [];
+            paths.Add(path);
+        }
+    }
+
+    private ReadSet? reads;
+    private Dictionary<SignalTarget, HashSet<string>?>? invalidated;
+
+    private void Invalidate(SignalTarget target, string[]? paths = null)
+    {
+        invalidated ??= [];
+        if (!invalidated.TryGetValue(target, out var previous)) {
+            invalidated[target] = paths is null ? null : [.. paths];
+        } else if (previous is not null) {
+            // Mixed placement and decoration writes require a full refresh.
+            if (paths is null || (paths.Length == 0) != (previous.Count == 0))
+                invalidated[target] = null;
+            else previous.UnionWith(paths);
+        }
+    }
 
     private sealed class Source<T>(RuntimeUpdates owner, T initial) : ISignal<T>
     {
@@ -95,7 +133,8 @@ internal sealed partial class RuntimeUpdates : ISignals
                 var graph = owner.Graph;
                 owner.Graph = graph with { Values = graph.Values.SetItem(this, new(++owner.nextVersion, value)) };
                 if (graph.Readers.TryGetValue(this, out var targets))
-                    (owner.invalidated ??= []).UnionWith(targets);
+                    foreach (var target in targets)
+                        owner.Invalidate(target, graph.Scopes.GetValueOrDefault(target)?.GetValueOrDefault(this));
                 if (graph.Listeners.TryGetValue(this, out var listener)) listener();
             }
         }
@@ -136,14 +175,15 @@ internal sealed partial class RuntimeUpdates : ISignals
         }
     }
 
-    internal Tracked<T> Track<T>(Func<T> compute, bool subscribe = true)
+    internal Tracked<T> Track<T>(Func<T> compute, bool subscribe = true, ReadSet? capture = null)
     {
         var values = Graph.Values;
         var saved = reads;
-        var inputs = reads = [];
+        var inputs = (reads = capture ?? new()).Sources;
         try {
             var result = compute();
-            if (subscribe) saved?.UnionWith(inputs);
+            if (subscribe && saved is not null)
+                foreach (var source in inputs) saved.Add(source);
             // A write during computation can invalidate an earlier read.
             return new(result, ReferenceEquals(values, Graph.Values)
                 ? inputs.Select(source => (source, values.GetValueOrDefault(source).Version)).ToArray()
@@ -214,7 +254,7 @@ internal sealed partial class RuntimeUpdates : ISignals
             // A listener snapshot may still contain an already disposed effect.
             if (running || !owner.Graph.Effects.ContainsKey(Run)) return;
             var saved = owner.reads;
-            var inputs = owner.reads = [];
+            var inputs = (owner.reads = new()).Sources;
             running = true;
             try { run(); }
             finally {
@@ -285,7 +325,36 @@ internal sealed partial class RuntimeUpdates : ISignals
 
     internal void ClearSignals() => Committed = Committed with { Signals = new() };
 
-    internal void BeginRender() => reads = [];
+    internal void BeginRender() => reads = new();
+
+    internal T Capture<T>(ReadSet capture, Func<T> compute)
+    {
+        var saved = reads;
+        reads = capture;
+        try { return compute(); }
+        finally { reads = saved; }
+    }
+
+    internal void EndRender(string id, ReadSet tree, ReadSet? placement)
+    {
+        var target = new SignalTarget(id);
+        var full = reads!.Sources;
+        var scopes = ImmutableDictionary.CreateBuilder<object, string[]>();
+        if (tree.Nodes is { } nodes)
+            foreach (var (source, paths) in nodes)
+                if (!full.Contains(source) && placement?.Sources.Contains(source) != true)
+                    scopes.Add(source, paths.ToArray());
+        if (placement is not null) {
+            foreach (var source in placement.Sources)
+                if (!full.Contains(source) && !tree.Sources.Contains(source))
+                    scopes.Add(source, []);
+            full.UnionWith(placement.Sources);
+        }
+        full.UnionWith(tree.Sources);
+        EndRender(target);
+        Graph = Graph with { Scopes = scopes.Count == 0 ? Graph.Scopes.Remove(target)
+            : Graph.Scopes.SetItem(target, scopes.ToImmutable()) };
+    }
 
     internal void EndRender(string id) => EndRender(new SignalTarget(id));
     internal void EndLayerRender(string id) => EndRender(new SignalTarget(id, IsLayer: true));
@@ -294,7 +363,7 @@ internal sealed partial class RuntimeUpdates : ISignals
     {
         // Recompute the read set on every successful render, including branches
         // which no longer read any signals.
-        Graph = Graph.WithReads(id, reads!.ToImmutableHashSet());
+        Graph = Graph.WithReads(id, reads!.Sources.ToImmutableHashSet());
         invalidated?.Remove(id);
         reads = null;
     }

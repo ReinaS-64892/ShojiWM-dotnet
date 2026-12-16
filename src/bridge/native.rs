@@ -291,11 +291,18 @@ impl SchedulerTickSnapshot {
     }
 }
 
+#[derive(Debug)]
+pub struct WireWindowScope {
+    pub window_id: String,
+    pub node_ids: Vec<String>,
+}
+
 pub struct WireUpdates {
     pub animating: bool,
     pub debug: Option<RuntimeDebugConfigUpdate>,
     pub key_bindings: Option<shojiwm_lib::runtime_key_binding::RuntimeKeyBindingConfigUpdate>,
     pub dirty_window_ids: Vec<String>,
+    pub window_scopes: Vec<WireWindowScope>,
     pub dirty_layer_ids: Vec<String>,
     pub polls: Vec<WirePoll>,
     pub events: Option<shojiwm_lib::ssd::RuntimeEventConfigUpdate>,
@@ -312,6 +319,7 @@ pub struct WireUpdates {
 pub struct ConfigUpdates {
     pub animating: bool,
     pub dirty_window_ids: Vec<String>,
+    pub window_scopes: Vec<WireWindowScope>,
     pub dirty_layer_ids: Vec<String>,
     pub polls: Vec<WirePoll>,
     pub cursor: Option<shojiwm_lib::cursor::RuntimeCursorConfigUpdate>,
@@ -327,6 +335,7 @@ impl ConfigUpdates {
         Ok(Some(Box::new(Self {
             animating: updates.animating,
             dirty_window_ids: updates.dirty_window_ids,
+            window_scopes: updates.window_scopes,
             dirty_layer_ids: updates.dirty_layer_ids,
             polls: updates.polls,
             env: updates.env,

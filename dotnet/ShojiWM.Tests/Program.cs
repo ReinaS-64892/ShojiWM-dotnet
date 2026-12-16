@@ -523,6 +523,52 @@ Test("reactive key bindings publish sorted snapshots and roll back discarded edi
     }
 });
 
+Test("node notifications preserve full reads, merge placement and roll back changed paths", () =>
+{
+    var updates = new RuntimeUpdates();
+    ISignal<int> text, opacity;
+    using (var call = updates.Begin()) {
+        text = updates.Create(0);
+        opacity = updates.Create(0);
+        call.Complete();
+    }
+    void Render(string path, bool root = false, bool shared = false) {
+        updates.BeginRender();
+        if (root) _ = text.Value;
+        var nodes = new RuntimeUpdates.ReadSet();
+        nodes.Visit(path);
+        updates.Capture(nodes, () => text.Value);
+        var managed = new RuntimeUpdates.ReadSet();
+        updates.Capture(managed, () => opacity.Value + (shared ? text.Value : 0));
+        updates.EndRender("1", nodes, managed);
+    }
+    WireUpdates Change(bool both = false) {
+        using var call = updates.Begin();
+        text.Value++;
+        if (both) opacity.Value++;
+        return call.Complete()!;
+    }
+    using (var call = updates.Begin()) {
+        Render("root.Label#title");
+        call.Complete();
+    }
+    using (updates.Begin()) Render("root.Label#discarded");
+    Check(Change().WindowScopes is [{ WindowId: "1", NodeIds: ["root.Label#title"] }]);
+    Check(Change(both: true) is { DirtyWindowIds: ["1"], WindowScopes: [] });
+    foreach (var root in new[] { false, true }) {
+        using (var call = updates.Begin()) {
+            Render("root", root, shared: !root);
+            call.Complete();
+        }
+        Check(Change() is { DirtyWindowIds: ["1"], WindowScopes: [] });
+    }
+    using (var call = updates.Begin()) {
+        updates.ForgetWindow("1");
+        call.Complete();
+    }
+    Check(updates.Committed.Signals.Scopes.IsEmpty);
+});
+
 Test("layer and window signals use independent IDs and roll back failed renders", () =>
 {
     var updates = new RuntimeUpdates();
