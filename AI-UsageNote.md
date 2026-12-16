@@ -1098,6 +1098,10 @@ ABI v25 から `EvaluateLayerEffects` で読み取ったシグナルをレイヤ
 
 上流 API の制約として、`DecorationNodeKind::AppIcon` は画像データを保持せず、
 compositor はウィンドウのアイコンとアプリ ID を使います。個別ノードでのアイコン差し替えには対応していません。
+`Image.Src`、`ShaderModule.Path`、`EffectInput.Image` の相対パスは、元の設定プロジェクト
+（.csproj）または直接指定した DLL のディレクトリを基準に解決します。絶対パスはそのまま使えます。
+従来、起動ディレクトリを前提にしていた相対パスは設定側に合わせて変更してください。
+
 画像ファイルを指定する場合は `new Image { Src = "logo.png", Fit = ImageFit.Cover }` を使います。
 `Fit` は `Contain`（既定）、`Cover`、`Fill` のいずれかです。
 

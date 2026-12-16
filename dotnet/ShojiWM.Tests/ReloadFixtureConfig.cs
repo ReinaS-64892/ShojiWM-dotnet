@@ -476,7 +476,9 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
             return new ShaderEffect {
                 Shader = new() {
                     Input = EffectInput.FromShader(new() {
-                        Path = "source.glsl", Uniforms = [ShaderUniform.Value("level", intensity)],
+                        Path = "./fx/../source.glsl",
+                        Textures = [new() { Name = "mask", Input = EffectInput.Image("textures/mask.png") }],
+                        Uniforms = [ShaderUniform.Value("level", intensity)],
                     }),
                     CapturePadding = 8, PreserveAlpha = true,
                     Refresh = EffectRefresh.Manual, ManualBase = EffectRefresh.Damage, DamagePadding = 3,

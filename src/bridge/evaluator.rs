@@ -8,6 +8,7 @@ use std::{
 };
 
 use super::{
+    assets::Assets,
     host::InProcessDotNetHost,
     native::{
         BridgeError, ConfigUpdates, DeviceStateRequest, EvaluateCachedRequest,
@@ -551,7 +552,10 @@ impl DotNetDecorationEvaluator {
             context: Self::context(state, 0),
             layout: state.layout.clone(),
         };
-        let config = self.use_host(state, |host| host.read_configuration(request))?;
+        let mut config = self.use_host(state, |host| host.read_configuration(request))?;
+        if let Some(background) = &mut config.background {
+            Assets(&self.config_dir).effect(background)?;
+        }
         let background = config.background.map(TryInto::try_into).transpose()?;
         let mut updates = config.updates;
         let delta = &mut updates.delta;
@@ -834,9 +838,14 @@ impl DotNetDecorationEvaluator {
         &self,
         state: &mut RuntimeState,
         live: bool,
-        response: EvaluationResponse,
+        mut response: EvaluationResponse,
         cached_window: Option<&str>,
     ) -> Result<DecorationEvaluationResult, DecorationEvaluationError> {
+        let assets = Assets(&self.config_dir);
+        for node in response.node.iter_mut().chain(&mut response.replacements) {
+            assets.node(node)?;
+        }
+        assets.slots(&mut response.window_effects)?;
         let node = if response.base_tree_id != 0 {
             let entry = cached_window
                 .and_then(|id| state.windows.get(id))
@@ -938,7 +947,7 @@ impl DotNetDecorationEvaluator {
             window_id: snapshot.id.clone(),
             context: Self::context(&state, now_ms),
         };
-        let response = self.use_host(&mut state, |host| host.evaluate_cached(request))?;
+        let mut response = self.use_host(&mut state, |host| host.evaluate_cached(request))?;
         let tree_id = response.tree_id;
         if response.node.is_none() && response.replacements.is_empty() {
             let base = if response.base_tree_id == 0 {
@@ -951,6 +960,7 @@ impl DotNetDecorationEvaluator {
                     "cached evaluation omitted an unknown tree".into(),
                 ));
             }
+            Assets(&self.config_dir).slots(&mut response.window_effects)?;
             let effects = response.window_effects.map(TryInto::try_into).transpose()?;
             self.publish_callback(&mut state, response.updates)?;
             state.refreshed(&snapshot.id);
@@ -1029,7 +1039,8 @@ impl DecorationEvaluator for DotNetDecorationEvaluator {
             host.layer_effects(output_name.to_owned(), layers.to_vec())
         })?;
         let mut effects = Vec::with_capacity(response.assignments.len());
-        for entry in response.assignments {
+        for mut entry in response.assignments {
+            Assets(&self.config_dir).slots(&mut entry.effects)?;
             let effect = entry
                 .effects
                 .map(WindowEffectConfig::try_from)
@@ -1071,7 +1082,8 @@ impl DecorationEvaluator for DotNetDecorationEvaluator {
             host.popup_effects(output_name.to_owned(), popups.to_vec())
         })?;
         let mut effects = Vec::with_capacity(response.assignments.len());
-        for entry in response.assignments {
+        for mut entry in response.assignments {
+            Assets(&self.config_dir).slots(&mut entry.effects)?;
             let effect = entry
                 .effects
                 .map(WindowEffectConfig::try_from)
@@ -1155,7 +1167,12 @@ impl DecorationEvaluator for DotNetDecorationEvaluator {
             handler_id: handler_id.to_owned(),
             context: Self::context(&state, now_ms),
         };
-        let response = self.use_host(&mut state, |host| host.invoke_handler(request))?;
+        let mut response = self.use_host(&mut state, |host| host.invoke_handler(request))?;
+        let assets = Assets(&self.config_dir);
+        if let Some(node) = &mut response.node {
+            assets.node(node)?;
+        }
+        assets.slots(&mut response.window_effects)?;
         let node = Self::decode_response_tree(response.node, false)?;
         let window_effects: Option<shojiwm_lib::ssd::WindowEffectConfig> =
             response.window_effects.map(TryInto::try_into).transpose()?;

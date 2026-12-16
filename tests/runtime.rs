@@ -271,7 +271,7 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
     exercise_policy(runtime.as_mut(), &window, true);
     assert!(!fs::read_to_string(&traces).unwrap().contains("open-1:"));
     exercise_window_requests(runtime.as_mut(), &host, &window, &traces);
-    exercise_window_lifecycle(runtime.as_mut(), &host, &window, &traces);
+    exercise_window_lifecycle(runtime.as_mut(), &host, &window, &traces, &config_dir);
     let background = |runtime: &mut dyn ConfigRuntime| {
         let RuntimeReply::BackgroundEffect(effect) = runtime
             .request(
@@ -1084,7 +1084,7 @@ fn project_build_reload_keeps_active_config_on_build_failure() {
             r#"using ShojiWM;
 public sealed class Config : IWindowConfig {{
     public CompositionNode RenderWindow(WaylandWindow w, RenderContext c) =>
-        new WindowBorder {{ Children = [new Label {{ Text = "{text}" }}, new ClientWindow()] }};
+        new WindowBorder {{ Children = [new Label {{ Text = "{text}" }}, new Image {{ Src = "icons/{text}.svg" }}, new ClientWindow()] }};
 }}"#
         )
     };
@@ -1104,7 +1104,14 @@ public sealed class Config : IWindowConfig {{
     runtime.preload().unwrap();
     runtime.enable().unwrap();
     let window = test_window();
-    assert_eq!(label(&evaluate(runtime.as_mut(), &window)), Some("before"));
+    let check_assets = |tree: &shojiwm_lib::ssd::DecorationNode, text: &str| {
+        assert_eq!(label(tree), Some(text));
+        assert!(
+            matches!(&tree.children[1].kind, DecorationNodeKind::Image(image)
+            if Path::new(&image.src) == directory.0.join(format!("icons/{text}.svg")))
+        );
+    };
+    check_assets(&evaluate(runtime.as_mut(), &window), "before");
     exercise_policy(runtime.as_mut(), &window, false);
     fs::write(&source, "not valid C#").unwrap();
     assert!(matches!(
@@ -1155,7 +1162,7 @@ public sealed class Config : IWindowConfig {{
     );
     assert!(matches!(host.pop(), Some(HostMessage::Process(update)) if update.entries.is_empty()));
     assert!(host.pop().is_none(), "duplicate reload notification");
-    assert_eq!(label(&evaluate(runtime.as_mut(), &window)), Some("after"));
+    check_assets(&evaluate(runtime.as_mut(), &window), "after");
     // Saving a broken source must report the error without a reload key.
     fs::write(&source, "invalid automatic edit").unwrap();
     assert!(
@@ -1711,7 +1718,11 @@ fn exercise_interactions(runtime: &mut dyn ConfigRuntime, window: &WaylandWindow
     );
 }
 
-fn exercise_images(runtime: &mut dyn ConfigRuntime, window: &WaylandWindowSnapshot) {
+fn exercise_images(
+    runtime: &mut dyn ConfigRuntime,
+    window: &WaylandWindowSnapshot,
+    config_dir: &Path,
+) {
     use shojiwm_lib::ssd::{ImageFit, WindowIconSnapshot};
     let mut changed = window.clone();
     changed.title = "image-fixture".into();
@@ -1729,7 +1740,8 @@ fn exercise_images(runtime: &mut dyn ConfigRuntime, window: &WaylandWindowSnapsh
         let DecorationNodeKind::Image(image) = &child.kind else {
             panic!("expected image")
         };
-        assert_eq!((image.src.as_str(), image.fit), (path, fit));
+        assert_eq!(Path::new(&image.src), config_dir.join(path));
+        assert_eq!(image.fit, fit);
     }
     assert_eq!(label(&tree.children[4]), Some("端末"));
     assert_eq!(
@@ -1740,7 +1752,11 @@ fn exercise_images(runtime: &mut dyn ConfigRuntime, window: &WaylandWindowSnapsh
     assert!(tree.children[0].style.font_weight.is_none());
 }
 
-fn exercise_shaders(runtime: &mut dyn ConfigRuntime, window: &WaylandWindowSnapshot) {
+fn exercise_shaders(
+    runtime: &mut dyn ConfigRuntime,
+    window: &WaylandWindowSnapshot,
+    config_dir: &Path,
+) {
     let mut changed = window.clone();
     changed.title = "shader-dim".into();
     let shader = evaluate(runtime, &changed);
@@ -1763,6 +1779,12 @@ fn exercise_shaders(runtime: &mut dyn ConfigRuntime, window: &WaylandWindowSnaps
     let EffectInput::Shader(input) = node.shader.input else {
         panic!("expected shader input")
     };
+    assert_eq!(
+        Path::new(&input.shader.path),
+        config_dir.join("source.glsl")
+    );
+    assert!(matches!(&input.textures["mask"], EffectInput::Image(path)
+        if Path::new(path) == config_dir.join("textures/mask.png")));
     assert_eq!(input.uniforms["level"], Uniform::Float(0.4));
     let [
         EffectStage::DualKawaseBlur(blur),
@@ -1783,7 +1805,7 @@ fn exercise_shaders(runtime: &mut dyn ConfigRuntime, window: &WaylandWindowSnaps
     assert_eq!(deps.len(), 1);
     assert_eq!(name, "blurred");
     assert_eq!(*alpha, 0.5);
-    assert_eq!(stage.shader.path, "glass.glsl");
+    assert_eq!(Path::new(&stage.shader.path), config_dir.join("glass.glsl"));
     assert_eq!(
         stage.textures["previous"],
         EffectInput::State(target.clone())
@@ -1839,7 +1861,8 @@ fn exercise_shaders(runtime: &mut dyn ConfigRuntime, window: &WaylandWindowSnaps
     let slot = effect.window_effects.unwrap().behind.unwrap();
     assert!(
         matches!(&slot.effect.pipeline[0], EffectStage::Shader(stage)
-        if stage.uniforms["level"] == Uniform::Float(0.8))
+        if Path::new(&stage.shader.path) == config_dir.join("background.glsl")
+            && stage.uniforms["level"] == Uniform::Float(0.8))
     );
     assert!(!cached("effect-only-expanded").window_effect_uniform_only);
 }
@@ -1849,6 +1872,7 @@ fn exercise_window_lifecycle(
     host: &RuntimeHost,
     original: &WaylandWindowSnapshot,
     traces: &Path,
+    config_dir: &Path,
 ) {
     let mut window = original.clone();
     window.id = "2".into();
@@ -1907,8 +1931,8 @@ fn exercise_window_lifecycle(
     assert!(result.managed_window.visible_outputs.unwrap().is_empty());
     assert_eq!(result.managed_window.transform.opacity, 0.75);
     exercise_interactions(runtime, &window);
-    exercise_images(runtime, &window);
-    exercise_shaders(runtime, &window);
+    exercise_images(runtime, &window, config_dir);
+    exercise_shaders(runtime, &window, config_dir);
     let start = |window_id| RuntimeRequest::Decoration(DecorationRequest::StartClose { window_id });
     use shojiwm_lib::ssd::{
         ManagedWindowAnimationEasingSnapshot as Easing, ManagedWindowAnimationMode as Mode,
