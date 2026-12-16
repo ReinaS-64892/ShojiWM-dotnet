@@ -18,6 +18,7 @@ internal sealed class WireUpdates
     public List<WireWindowScope> WindowScopes { get; init; } = [];
     public List<string> DirtyWindowIds { get; set; } = [];
     public List<WirePoll> Polls { get; init; } = [];
+    public List<WireProcessEntry>? ProcessEntries { get; set; }
     public List<WireProcessLaunch> Processes { get; init; } = [];
     public RuntimeWorkspaceConfigUpdate? Workspace { get; set; }
     public List<WireOutputSetting>? Displays { get; set; }
@@ -41,6 +42,8 @@ internal sealed partial class RuntimeUpdates : IRuntimeEnvironment, ICursor, IPo
         ImmutableDictionary<ulong, Registration> Polls, SignalGraph Signals)
     {
         internal RuntimeDebugConfigUpdate? Debug { get; init; }
+        internal ImmutableSortedDictionary<string, WireProcessEntry> ProcessEntries { get; init; } =
+            ImmutableSortedDictionary.Create<string, WireProcessEntry>(StringComparer.Ordinal);
         internal ImmutableSortedDictionary<string, KeyRegistration> Bindings { get; init; } =
             ImmutableSortedDictionary.Create<string, KeyRegistration>(StringComparer.Ordinal);
         internal IReadOnlyDictionary<string, WaylandLayerSnapshot> Layers { get; init; } =
@@ -181,7 +184,7 @@ internal sealed partial class RuntimeUpdates : IRuntimeEnvironment, ICursor, IPo
         (pending ??= new()).Workspace = workspace;
     }
 
-    internal void Spawn(ProcessSpec spec)
+    public void Spawn(ProcessSpec spec)
     {
         CheckActive();
         (pending ??= new()).Processes.Add(WireProcessLaunch.From(spec));
@@ -197,9 +200,12 @@ internal sealed partial class RuntimeUpdates : IRuntimeEnvironment, ICursor, IPo
             owner.pending = initial;
             owner.active = true;
         }
-        internal WireUpdates? Complete(bool includeKeyBindings = true)
+        internal WireUpdates? Complete(bool includeRegistrations = true)
         {
-            if (includeKeyBindings && owner.bindings is not null)
+            // Initial configuration sends both full snapshots separately, including empty lists.
+            if (includeRegistrations && owner.processEntries is not null)
+                (owner.pending ??= new()).ProcessEntries = owner.ProcessSnapshot();
+            if (includeRegistrations && owner.bindings is not null)
                 (owner.pending ??= new()).KeyBindings = owner.KeySnapshot();
             if (owner.invalidated is { Count: > 0 } targets) {
                 var pending = owner.pending ??= new();
@@ -217,7 +223,7 @@ internal sealed partial class RuntimeUpdates : IRuntimeEnvironment, ICursor, IPo
             owner.Committed = new(owner.edits ?? owner.Values,
                 owner.pending?.Cursor ?? owner.Committed.Cursor,
                 owner.pending?.Pointer ?? owner.Committed.Pointer, owner.Events, owner.Polls, owner.Graph) {
-                    Layers = owner.Layers, Bindings = owner.Bindings, Debug = debug
+                    Layers = owner.Layers, Bindings = owner.Bindings, ProcessEntries = owner.ProcessEntries, Debug = debug
                 };
             if (owner.PublishingComponents)
                 owner.awaitingEncoding = owner.started is not null || owner.retired is not null;
@@ -231,6 +237,7 @@ internal sealed partial class RuntimeUpdates : IRuntimeEnvironment, ICursor, IPo
             owner.layers = null;
             owner.fpsCounter = owner.profile = null;
             owner.bindings = null;
+            owner.processEntries = null;
             owner.graph = null;
             owner.reads = null;
             owner.invalidated = null;

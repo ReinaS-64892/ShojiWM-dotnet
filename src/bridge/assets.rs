@@ -7,7 +7,7 @@ pub(super) struct Assets<'a>(pub &'a Path);
 type Result = std::result::Result<(), DecorationEvaluationError>;
 
 impl Assets<'_> {
-    fn resolve(&self, value: &mut String) -> Result {
+    pub(super) fn resolve(&self, value: &mut String) -> Result {
         // Leave missing paths for upstream validation.
         if value.is_empty() || Path::new(value).is_absolute() {
             return Ok(());
@@ -24,7 +24,7 @@ impl Assets<'_> {
             }
         }
         *value = path.into_os_string().into_string().map_err(|_| {
-            DecorationEvaluationError::RuntimeProtocol("asset path must be UTF-8".into())
+            DecorationEvaluationError::RuntimeProtocol("config-relative path must be UTF-8".into())
         })?;
         Ok(())
     }

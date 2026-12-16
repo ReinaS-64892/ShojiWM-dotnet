@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+
 namespace ShojiWM.Runtime;
 
 internal sealed class WireProcessEnv
@@ -47,13 +49,11 @@ internal sealed class WireProcessEntry
     public ReloadPolicy Reload { get; init; }
 }
 
-internal sealed class ProcessRegistry(RuntimeUpdates updates) : IProcesses
+internal sealed partial class RuntimeUpdates : IProcesses
 {
-    private readonly SortedDictionary<string, WireProcessEntry> entries = new(StringComparer.Ordinal);
-    private readonly int thread = Environment.CurrentManagedThreadId;
-    private bool registering = true;
-    internal IReadOnlyList<WireProcessEntry> Entries => entries.Values.ToArray();
-    internal void Finish() => registering = false;
+    private ImmutableSortedDictionary<string, WireProcessEntry>? processEntries;
+    private ImmutableSortedDictionary<string, WireProcessEntry> ProcessEntries => processEntries ?? Committed.ProcessEntries;
+    internal List<WireProcessEntry> ProcessSnapshot() => [.. ProcessEntries.Values];
 
     public void Once(string id, ProcessSpec spec, RunPolicy run = RunPolicy.OncePerSession) =>
         Register(new() { Id = id, Launch = WireProcessLaunch.From(spec), Run = run });
@@ -64,11 +64,10 @@ internal sealed class ProcessRegistry(RuntimeUpdates updates) : IProcesses
 
     private void Register(WireProcessEntry entry)
     {
-        if (!registering || Environment.CurrentManagedThreadId != thread)
-            throw new InvalidOperationException("Register processes during Configure");
+        CheckActive();
         ArgumentException.ThrowIfNullOrWhiteSpace(entry.Id);
-        entries[entry.Id] = entry;
+        if (!Enum.IsDefined(entry.Run) || !Enum.IsDefined(entry.Restart) || !Enum.IsDefined(entry.Reload))
+            throw new ArgumentException("Invalid process policy");
+        processEntries = ProcessEntries.SetItem(entry.Id, entry);
     }
-
-    public void Spawn(ProcessSpec spec) => updates.Spawn(spec);
 }

@@ -149,7 +149,7 @@ public sealed partial class RuntimeSession : IDisposable
         registrations.Inputs.Sync(request);
         registrations.Outputs.Sync(request);
         var background = RequireConfig().BackgroundEffect is { } effect ? EffectSnapshot.Resolve(effect) : null;
-        return new(registrations.Updates.KeySnapshot(), registrations.Registry.Entries, changes.Complete(includeKeyBindings: false), background);
+        return new(registrations.Updates.KeySnapshot(), registrations.Updates.ProcessSnapshot(), changes.Complete(includeRegistrations: false), background);
     }
 
     internal HandlerInvocationResult DeviceState(DeviceStateRequest request)
@@ -252,7 +252,7 @@ public sealed partial class RuntimeSession : IDisposable
                 current.OnEnable(new RuntimeEnableEvent(request.Reason, state));
                 builder.Workspaces.Reconfigure();
                 builder.Updates.FinishDebugSetup(current.DebugConfig);
-                startup = changes.Complete(includeKeyBindings: false);
+                startup = changes.Complete(includeRegistrations: false);
             }
             return new([.. actions], DebugConfig);
         } finally { actions.Clear(); }

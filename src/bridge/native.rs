@@ -311,6 +311,7 @@ pub struct WireUpdates {
     pub displays: Option<Vec<outputs::WireOutputSetting>>,
     pub input: Option<WireInputSettings>,
     pub workspace: Option<shojiwm_lib::runtime_workspace::RuntimeWorkspaceConfigUpdate>,
+    pub process_entries: Option<Vec<processes::WireProcessEntry>>,
     pub processes: Vec<processes::WireProcessLaunch>,
     pub env: Option<RuntimeEnvUpdates>,
 }
@@ -359,6 +360,16 @@ impl ConfigUpdates {
                         },
                     }
                 }),
+                process_config: updates
+                    .process_entries
+                    .map(|entries| {
+                        entries
+                            .into_iter()
+                            .map(processes::WireProcessEntry::entry)
+                            .collect::<Result<Vec<_>, _>>()
+                            .map(|entries| RuntimeProcessConfigUpdate { entries })
+                    })
+                    .transpose()?,
                 process_actions: updates
                     .processes
                     .into_iter()

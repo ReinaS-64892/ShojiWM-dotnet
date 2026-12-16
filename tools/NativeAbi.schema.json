@@ -1060,6 +1060,11 @@
       "semantic": "super::native::WireUpdates",
       "fields": [
         {
+          "name": "ProcessEntries",
+          "rust": "process_entries",
+          "type": "List<WireProcessEntry>?"
+        },
+        {
           "name": "Processes",
           "rust": "processes",
           "type": "List<WireProcessLaunch>"

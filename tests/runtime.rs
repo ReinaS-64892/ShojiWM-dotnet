@@ -391,6 +391,16 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
     assert!(
         matches!(host.pop(), Some(HostMessage::Pointer(pointer)) if pointer.window_move_modifier.as_deref() == Some("Super+Shift") && pointer.window_resize_modifier.as_deref() == Some("Ctrl"))
     );
+    let Some(HostMessage::Process(live)) = host.pop() else {
+        panic!("missing process registration from key callback")
+    };
+    assert!(matches!(live.entries.as_slice(), [
+        RuntimeProcessEntry::Service { id, launch: RuntimeProcessLaunch::Command { command },
+            cwd: Some(cwd), restart: RuntimeProcessRestartPolicy::Never, .. },
+        RuntimeProcessEntry::Once { id: extra, run_policy: RuntimeProcessRunPolicy::OncePerSession, .. },
+        retained,
+    ] if id == "daemon" && command == &["updated"] && Path::new(cwd) == config_dir.join("work")
+        && extra == "extra" && retained == &processes.entries[1]));
     let Some(HostMessage::ProcessActions(actions)) = host.pop() else {
         panic!("missing spawn")
     };

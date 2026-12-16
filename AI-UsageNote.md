@@ -78,7 +78,11 @@ internal partial class ConfigJson : JsonSerializerContext;
 復元には `state.Restore("layout", ConfigJson.Default.LayoutState)` を使います。
 設定の型を変更する場合は、保存キーにバージョンを含めると異なる形式を区別できます。
 
-## Native transport ABI v35
+## Native transport ABI v36
+
+v36 では `WireUpdates.ProcessEntries` に実行中のプロセス登録の更新を追加しました。
+未指定の場合は登録を維持し、指定した場合は一覧全体を置き換えます。
+Rust と .NET の両方を再ビルドしてください。
 
 v35 では `SWMLifecycleEnable` に enable 時点の `WAYLAND_DISPLAY` と `DISPLAY` を渡します。
 preload 後に compositor が割り当てた表示先を `Configure` の `config.Env.Get` と
@@ -349,6 +353,22 @@ config.Key.Bind("profile", "Super+F11", () => config.Debug.Profile = !config.Deb
 同じ ID の最後の登録が有効です。既定では Once はセッションごとに一度、
 Service は終了時に再起動し、設定が変わらない reload では維持されます。
 実際の起動と監視は upstream が担当します。
+
+キー操作など実行中のコールバックからも `Once` と `Service` を登録できます。
+例えば次の設定ではキーを押すと同じ ID のサービスを別のコマンドに切り替えます。
+
+```csharp
+config.Process.Service("bar", ProcessSpec.Exec("waybar"));
+config.Key.Bind("compact-bar", "Super+F11", () =>
+    config.Process.Service("bar", ProcessSpec.Exec("waybar", "-c", "compact.json") with { WorkingDirectory = "." }));
+```
+
+1 回のコールバック内の登録をまとめ、成功時に全件を通知します。例外で中断した変更は破棄します。
+上流は登録一覧を受け取るたびに設定世代を進めるため、実行中の登録でも
+`RunPolicy.OncePerConfigVersion` と `ReloadPolicy.AlwaysRestart` の対象が再起動します。
+`Spawn` だけの呼び出しでは世代は進みません。
+`RestartPolicy.OnFailure` は異常終了時、`OnExit` は終了時に再起動し、
+`Never` は同じ設定世代の間は再起動しません。
 
 `ProcessSpec.Exec` は引数をそのまま渡し、`ProcessSpec.Shell` はシェルを使います。
 `with { WorkingDirectory = "work", Environment = new Dictionary<string, string> { ["LANG"] = "ja_JP.UTF-8" } }`

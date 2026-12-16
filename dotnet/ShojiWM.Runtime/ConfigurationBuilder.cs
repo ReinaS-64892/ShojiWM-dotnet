@@ -24,7 +24,6 @@ internal sealed class ConfigurationBuilder : IConfigBuilder
     public IScheduler Scheduler => Updates;
     public IKeyBindings Key => Updates;
     internal RuntimeUpdates Updates { get; } = new();
-    internal ProcessRegistry Registry { get; }
     public ILayers Layer { get; }
     public IOutputs Output => Outputs;
     internal OutputRegistry Outputs { get; }
@@ -37,16 +36,15 @@ internal sealed class ConfigurationBuilder : IConfigBuilder
         Inputs = new(Updates);
         Outputs = new(Updates);
         Layer = new LayerRegistry(Updates, Outputs);
-        Registry = new(Updates);
         Workspaces = new(Updates);
     }
     public ICursor Cursor => Updates;
     public ICompositorEvents Events => Updates;
     public IPointer Pointer => Updates;
     public IRuntimeEnvironment Env => Updates;
-    public IProcesses Process => Registry;
+    public IProcesses Process => Updates;
 
-    public void Finish() { registering = false; Registry.Finish(); Workspaces.Finish(); }
+    public void Finish() { registering = false; Workspaces.Finish(); }
     public void Clear()
     {
         foreach (var server in Servers) server.Close();

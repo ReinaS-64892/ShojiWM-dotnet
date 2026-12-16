@@ -784,6 +784,38 @@ Test("debug controller merges enable defaults and skips unchanged snapshots", ()
     }
 });
 
+Test("live process registrations publish full snapshots and roll back rejected callbacks", () =>
+{
+    var updates = new RuntimeUpdates();
+    var args = new[] { "old", "two words" };
+    var env = new Dictionary<string, string> { ["VAR"] = "original" };
+    Check(Failure(() => updates.Once("a", ProcessSpec.Exec(args))).Contains("active"));
+    using (var call = updates.Begin()) {
+        updates.Once("z", ProcessSpec.Exec(args) with { Environment = env });
+        Check(call.Complete(includeRegistrations: false)?.ProcessEntries is null);
+    }
+    args[0] = "changed";
+    env.Clear();
+    using (updates.Begin()) {
+        updates.Service("z", ProcessSpec.Shell("rejected"));
+        updates.Once("discard", ProcessSpec.Exec("rejected"));
+    }
+    using (var call = updates.Begin()) {
+        updates.Once("a", ProcessSpec.Exec("old"));
+        updates.Service("a", ProcessSpec.Exec("new"));
+        var delta = call.Complete();
+        Check(delta?.ProcessEntries is [
+            { Id: "a", Service: true, Launch.Arguments: ["new"], Restart: RestartPolicy.OnExit, Reload: ReloadPolicy.KeepIfUnchanged },
+            { Id: "z", Service: false, Launch: { Arguments: ["old", "two words"], Env: [{ Value: "original" }] } },
+        ]);
+    }
+    using (var call = updates.Begin()) {
+        Check(Failure(() => updates.Service("a", ProcessSpec.Exec("bad"), (RestartPolicy)100)).Contains("policy"));
+        updates.Spawn(ProcessSpec.Exec("once"));
+        Check(call.Complete() is { ProcessEntries: null, Processes.Count: 1 });
+    }
+});
+
 Test("reactive key bindings publish sorted snapshots and roll back discarded edits", () =>
 {
     var updates = new RuntimeUpdates();
@@ -794,7 +826,7 @@ Test("reactive key bindings publish sorted snapshots and roll back discarded edi
         shortcut = updates.Create("Alt+F1");
         updates.Bind("z", "Super", () => { }, KeyPhase.Release);
         effect = updates.Effect(() => updates.Bind("a", shortcut.Value, () => updates.Unbind("a")));
-        Check(call.Complete(includeKeyBindings: false)?.KeyBindings is null);
+        Check(call.Complete(includeRegistrations: false)?.KeyBindings is null);
     }
     using (updates.Begin()) {
         Check(updates.Unbind("z"));

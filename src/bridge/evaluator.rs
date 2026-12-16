@@ -559,13 +559,6 @@ impl DotNetDecorationEvaluator {
         let background = config.background.map(TryInto::try_into).transpose()?;
         let mut updates = config.updates;
         let delta = &mut updates.delta;
-        if let Some(config) = &mut delta.process_config {
-            for entry in &mut config.entries {
-                let (RuntimeProcessEntry::Once { cwd, .. }
-                | RuntimeProcessEntry::Service { cwd, .. }) = entry;
-                self.resolve_cwd(cwd)?;
-            }
-        }
         self.validate_updates(delta)?;
         Ok((updates, background))
     }
@@ -597,6 +590,13 @@ impl DotNetDecorationEvaluator {
                 )?;
             }
         }
+        if let Some(config) = &mut delta.process_config {
+            for entry in &mut config.entries {
+                let (RuntimeProcessEntry::Once { cwd, .. }
+                | RuntimeProcessEntry::Service { cwd, .. }) = entry;
+                self.resolve_cwd(cwd)?;
+            }
+        }
         for action in &mut delta.process_actions {
             self.resolve_cwd(&mut action.cwd)?;
         }
@@ -605,14 +605,7 @@ impl DotNetDecorationEvaluator {
 
     fn resolve_cwd(&self, cwd: &mut Option<String>) -> Result<(), DecorationEvaluationError> {
         if let Some(path) = cwd {
-            *path = self
-                .config_dir
-                .join(&*path)
-                .into_os_string()
-                .into_string()
-                .map_err(|_| {
-                    DecorationEvaluationError::RuntimeProtocol("process cwd must be UTF-8".into())
-                })?;
+            Assets(&self.config_dir).resolve(path)?;
         }
         Ok(())
     }

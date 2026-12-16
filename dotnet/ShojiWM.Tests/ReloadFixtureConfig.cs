@@ -270,6 +270,9 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
                 config.Env.Set("SHOJI_TEST_SHARED", "wheel");
                 config.Cursor.Reload();
                 config.Pointer.BindWindowResizeModifier("Ctrl");
+                config.Process.Service("daemon", ProcessSpec.Exec("updated") with { WorkingDirectory = "missing/../work" },
+                    RestartPolicy.Never);
+                config.Process.Once("extra", ProcessSpec.Exec("extra"));
                 config.Process.Spawn(ProcessSpec.Exec("terminal", "two words") with { WorkingDirectory = "work" });
             });
             config.Process.Once("session", ProcessSpec.Exec("old"));
