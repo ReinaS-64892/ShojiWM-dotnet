@@ -224,10 +224,11 @@ reload 後の同じ Wayland クライアントの再描画、IPC の再接続、
 移動後に中央を基準に縦横を半分に縮小し、ボタンの当たり判定と、右端を固定して
 縦だけ等倍に戻したときの位置を確認します。さらに2つ目のクライアントを重ね、
 前面・背面の切り替えと、不透明度 50% で両方の装飾の色が混ざることを検証します。
-[Wayland テストクライアント](tests/clients/decoration.rs) では xdg-decoration v1 の初期設定、
-クライアントの希望の指定と解除、タイトル変更、reload を順に試します。
-クライアントが受信して承認した装飾方式と、`window.Signals.Decoration` の
-適用済みの方式に応じて描いた帯の色を照合します。
+[Wayland テストクライアント](tests/clients/decoration.rs) は KDE server-decoration と
+xdg-decoration v1 で初期設定、クライアントの希望の変更、タイトル変更を試します。
+KDE ではモード通知を、xdg-decoration では configure に応答した後の方式を、
+`window.Signals.Decoration` の適用済みの方式に応じて描いた帯の色と照合します。
+xdg-decoration では希望の解除と reload 後の再交渉も確認します。
 プロセス管理は一時ディレクトリで `sh` の子プロセスを起動し、共通・個別の環境変数と
 起動回数、`/proc` の PID を調べます。正常・異常終了、キー操作での登録と置換、
 reload によるサービスの維持・再起動、セッションと設定世代ごとの一度限りの起動を検証します。
@@ -253,7 +254,7 @@ reload によるサービスの維持・再起動、セッションと設定世�
 | output | 対応（拡張・ミラー・無効化、設定と変更通知） | 実機でのモード変更確認 |
 | cursor / pointer | 一部（テーマ、サイズ、再読込、修飾キー、移動・スワイプの同期・非同期購読、解除、変更ノード・次回実行時刻の通知） | 上流でのノード通知の利用、実機検証 |
 | window.composition | 一部（ManagedWindow、ShaderEffect、WindowBorder、Box、Label、Button、AppIcon、Image、ClientWindow、FontWeight、Fragment、キー付き子要素、ReactiveChildren、関数コンポーネントとフック、文字列・画像・スタイル・配置のシグナル） | 仮想画面でボタン・背景色・SVG・文字の描画を確認済み、空文字への変更時に残像が出る上流の制約あり |
-| window.decoration / event | 一部（装飾方針、評価、プレビュー、クリック、ホバー、押下状態、open、initial configure、first commit、focus、start close、close） | 仮想画面でボタン操作と xdg-decoration の切り替えを確認済み、KDE の装飾交渉は未検証 |
+| window.decoration / event | 一部（装飾方針、評価、プレビュー、クリック、ホバー、押下状態、open、initial configure、first commit、focus、start close、close） | 仮想画面でボタン操作、xdg-decoration と KDE の装飾交渉を確認済み、XWayland は未検証 |
 | window の操作と要求 | 一部（移動・リサイズ通知、最大化・最小化・全画面・activate 要求への応答、close、focus などの発行、スナップショットのシグナル、変形と透明度のシグナル追跡） | 仮想画面で平行移動・重なり順・縮小・原点変更・不透明度を確認済み、実機での確認 |
 | signals / scheduler / runtime | 一部（ウィンドウ単位の依存追跡・状態、派生値のキャッシュ、Map、読み取り専用シグナルの購読、同期 effect、装飾の再構築抑制、ルート・子要素の依存追跡、変更ノード・配置の通知、C ABI の部分木転送、SchedulerTick、次回実行時刻） | 仮想画面でシグナルによる色変更を確認済み、部分更新の描画負荷測定 |
 | animation / effect | 一部（数値シグナルの補間と繰り返し、配置・変形、矩形・オフセット・透明度のアニメーション予約と取消、装飾シェーダー、背景・ウィンドウ効果） | 仮想画面で移動の補間とシェーダーの描画を確認済み、実機 GPU での確認 |

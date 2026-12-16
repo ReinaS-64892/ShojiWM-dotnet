@@ -193,22 +193,32 @@ internal static class NestedValidation
             Until("signal updates SVG and label after release", () => frame.Assets(start + 64, assetsRow, true));
             Key("Super_L+F5");
             Until("removing the label clears previous glyphs", () => frame.Assets(start + 64, assetsRow, true, hidden: true));
-            probe = Start(probePath);
-            void Negotiate(string command, string expected, int color)
-            {
-                probe.StandardInput.WriteLine(command);
-                var mode = probe.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
-                if (mode != expected) throw new Exception($"xdg-decoration {command} expected {expected}, received {mode}");
-                Until($"xdg-decoration {command} commits {expected}", () => frame.Marker(color) == 460);
+            foreach (var protocol in new[] { "kde", "xdg" }) {
+                probe = Start(probePath, protocol);
+                void Negotiate(string command, string expected, int color)
+                {
+                    probe.StandardInput.WriteLine(command);
+                    var reply = probe.StandardOutput.ReadLineAsync();
+                    Until($"{protocol} decoration {command} commits {expected}", () => {
+                        if (!reply.IsCompleted) return false;
+                        var mode = reply.GetAwaiter().GetResult();
+                        if (mode != expected) throw new Exception($"{protocol} {command} expected {expected}, received {mode}");
+                        return frame.Marker(color) == 460;
+                    });
+                }
+                Negotiate("initial", "ServerSide", 0xf783ab);
+                Negotiate("request", "ClientSide", 0x27d598);
+                Negotiate(protocol == "kde" ? "server" : "unset", "ServerSide", 0xf783ab);
+                Negotiate("metadata", "ClientSide", 0x27d598);
+                if (protocol == "xdg") {
+                    Key("Super_L+Shift_L+r");
+                    Negotiate("reload", "ServerSide", 0xf783ab);
+                }
+                probe.StandardInput.WriteLine("quit");
+                if (!probe.WaitForExit(5000) || probe.ExitCode != 0) throw new Exception("Decoration probe failed");
+                probe.Dispose();
+                probe = null;
             }
-            Negotiate("initial", "ServerSide", 0xf783ab);
-            Negotiate("request", "ClientSide", 0x27d598);
-            Negotiate("unset", "ServerSide", 0xf783ab);
-            Negotiate("metadata", "ClientSide", 0x27d598);
-            Key("Super_L+Shift_L+r");
-            Negotiate("reload", "ServerSide", 0xf783ab);
-            probe.StandardInput.WriteLine("quit");
-            if (!probe.WaitForExit(5000) || probe.ExitCode != 0) throw new Exception("Decoration probe failed");
             Until("reload repaints the same client", () => frame.Marker(0x27b653) == start);
             Until("reload restores initial services and retains unchanged child", () =>
                 Reaped("failure", 4) && Reaped("never", 3) &&

@@ -99,11 +99,12 @@ public sealed class NestedConfig : IWindowConfig
     private WindowDecorationModeSnapshot DecorationPolicy(WaylandWindow window,
         WindowDecorationPolicyContextSnapshot context)
     {
-        if (window.AppId != ProbeId || !context.CanNegotiate || context.Protocol != WindowDecorationProtocolSnapshot.XdgDecorationV1)
+        if (window.AppId != ProbeId || !context.CanNegotiate || context.Protocol is not
+            (WindowDecorationProtocolSnapshot.XdgDecorationV1 or WindowDecorationProtocolSnapshot.KdeServerDecoration))
             return WindowDecorationModeSnapshot.Server;
         return context.Reason switch {
-            WindowDecorationPolicyReasonSnapshot.ClientRequest when context.ClientPreference == WindowDecorationModeSnapshot.Client
-                => WindowDecorationModeSnapshot.Client,
+            WindowDecorationPolicyReasonSnapshot.Initial => WindowDecorationModeSnapshot.Server,
+            WindowDecorationPolicyReasonSnapshot.ClientRequest when context.ClientPreference is { } requested => requested,
             WindowDecorationPolicyReasonSnapshot.MetadataChanged when window.Title == "prefer-client" && !reloaded
                 => WindowDecorationModeSnapshot.Client,
             WindowDecorationPolicyReasonSnapshot.ClientUnset when context.ClientPreference is null

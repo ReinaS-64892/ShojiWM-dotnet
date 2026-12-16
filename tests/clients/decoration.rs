@@ -1,5 +1,5 @@
-//! Driven by validate-nested through stdin. Each response follows the
-//! xdg_surface configure paired with the requested decoration mode.
+//! Driven by validate-nested through stdin. XDG pairs decoration mode with
+//! xdg_surface.configure. KDE sends independent mode events.
 use std::{
     io::{self, Write},
     os::fd::AsFd,
@@ -17,8 +17,19 @@ use wayland_protocols::xdg::{
     shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base},
 };
 
+use wayland_protocols_misc::server_decoration::client::{
+    org_kde_kwin_server_decoration as kde,
+    org_kde_kwin_server_decoration_manager::OrgKdeKwinServerDecorationManager,
+};
+
+enum Policy {
+    Xdg(decoration::ZxdgToplevelDecorationV1),
+    Kde(kde::OrgKdeKwinServerDecoration),
+}
+
 #[derive(Default)]
 struct State {
+    ready: bool,
     pending: Option<Mode>,
     configured: Option<Mode>,
 }
@@ -30,6 +41,26 @@ delegate_noop!(State: ignore wl_shm_pool::WlShmPool);
 delegate_noop!(State: ignore wl_buffer::WlBuffer);
 delegate_noop!(State: ignore xdg_toplevel::XdgToplevel);
 delegate_noop!(State: ignore ZxdgDecorationManagerV1);
+delegate_noop!(State: ignore OrgKdeKwinServerDecorationManager);
+
+impl Dispatch<kde::OrgKdeKwinServerDecoration, ()> for State {
+    fn event(
+        state: &mut Self,
+        _: &kde::OrgKdeKwinServerDecoration,
+        event: kde::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let kde::Event::Mode { mode } = event {
+            state.configured = Some(match mode {
+                WEnum::Value(kde::Mode::Client) => Mode::ClientSide,
+                WEnum::Value(kde::Mode::Server) => Mode::ServerSide,
+                other => panic!("unexpected KDE mode {other:?}"),
+            });
+        }
+    }
+}
 
 impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for State {
     fn event(
@@ -87,6 +118,7 @@ impl Dispatch<xdg_surface::XdgSurface, ()> for State {
     ) {
         if let xdg_surface::Event::Configure { serial } = event {
             surface.ack_configure(serial);
+            state.ready = true;
             if let Some(mode) = state.pending.take() {
                 state.configured = Some(mode);
             }
@@ -100,13 +132,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let q = &queue.handle();
     let compositor: wl_compositor::WlCompositor = globals.bind(q, 1..=4, ())?;
     let wm: xdg_wm_base::XdgWmBase = globals.bind(q, 1..=1, ())?;
-    let manager: ZxdgDecorationManagerV1 = globals.bind(q, 1..=1, ())?;
     let shm: wl_shm::WlShm = globals.bind(q, 1..=1, ())?;
     let surface = compositor.create_surface(q, ());
     let xdg = wm.get_xdg_surface(&surface, q, ());
     let top = xdg.get_toplevel(q, ());
     top.set_app_id("shoji.decoration.probe".into());
-    let policy = manager.get_toplevel_decoration(&top, q, ());
+    let policy = match std::env::args().nth(1).as_deref() {
+        Some("kde") => {
+            let manager: OrgKdeKwinServerDecorationManager = globals.bind(q, 1..=1, ())?;
+            Policy::Kde(manager.create(&surface, q, ()))
+        }
+        Some("xdg") => {
+            let manager: ZxdgDecorationManagerV1 = globals.bind(q, 1..=1, ())?;
+            Policy::Xdg(manager.get_toplevel_decoration(&top, q, ()))
+        }
+        _ => return Err("expected kde or xdg".into()),
+    };
     let file = tempfile::tempfile()?;
     const SIZE: i32 = 160;
     let bytes = SIZE * SIZE * 4;
@@ -116,16 +157,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut state = State::default();
     for command in io::stdin().lines() {
         state.configured = None;
-        match command?.as_str() {
-            "initial" => surface.commit(),
-            "request" => policy.set_mode(Mode::ClientSide),
-            "unset" => policy.unset_mode(),
-            "metadata" => top.set_title("prefer-client".into()),
-            "reload" => (),
-            "quit" => break,
-            other => panic!("unexpected probe command {other}"),
+        match (&policy, command?.as_str()) {
+            (_, "initial") => surface.commit(),
+            (Policy::Xdg(xdg), "request") => xdg.set_mode(Mode::ClientSide),
+            (Policy::Xdg(xdg), "unset") => xdg.unset_mode(),
+            (Policy::Kde(kde), "request") => kde.request_mode(kde::Mode::Client),
+            (Policy::Kde(kde), "server") => kde.request_mode(kde::Mode::Server),
+            (_, "metadata") => top.set_title("prefer-client".into()),
+            (_, "reload") => (),
+            (_, "quit") => break,
+            (_, other) => panic!("unexpected probe command {other}"),
         }
-        while state.configured.is_none() {
+        while !state.ready || state.configured.is_none() {
             queue.blocking_dispatch(&mut state)?;
         }
         surface.attach(Some(&buffer), 0, 0);
@@ -135,7 +178,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("{:?}", state.configured.unwrap());
         io::stdout().flush()?;
     }
-    policy.destroy();
+    match policy {
+        Policy::Xdg(xdg) => xdg.destroy(),
+        Policy::Kde(kde) => kde.release(),
+    }
     top.destroy();
     xdg.destroy();
     surface.destroy();
