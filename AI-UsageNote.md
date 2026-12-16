@@ -718,7 +718,7 @@ private readonly AnimationVariable fade = new("fade");
 public void Configure(IConfigBuilder config)
 {
     config.Events.Open += window => window.Animation.Start(fade, new() {
-        Duration = 180, From = 0, To = 1, Easing = t => 1 - (1 - t) * (1 - t),
+        Duration = 180, From = 0, To = 1, Easing = AnimationEasing.EaseOut,
     });
     config.Events.CreateLayer += layer => config.Layer.Animation(layer).Start(fade, new() {
         Duration = 500, Repeat = AnimationRepeatMode.PingPong,
@@ -737,6 +737,9 @@ public CompositionNode RenderWindow(WaylandWindow window, RenderContext context)
 `Repeat` は省略で 1 回、`Loop` で繰り返し、`PingPong` で往復します。
 `Running` で実行中かを確認し、`Stop` で現在値を保持、`Set` で停止して値を指定できます。
 レイヤーの効果には `config.Layer` を保持して `Animation(layer).Signal(fade).Value` を読みます。
+数値と `ScheduleAnimation` の両方で `AnimationEasing` の `Linear`、`Ease`、`EaseIn`、
+`EaseOut`、`EaseInOut`、`EaseOutCubic`、`EaseInOutCubic`、`EaseOutExpo`、
+`CubicBezier(x1, y1, x2, y2)` が使えます。数値には `Easing = t => t * t` のような関数も渡せます。
 同じ compositor 時刻での補間は 1 回です。対象の破棄で補間と購読が解除されます。
 
 ## ウィンドウのアニメーション

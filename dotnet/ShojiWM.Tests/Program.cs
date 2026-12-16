@@ -131,6 +131,27 @@ Test("invalid shader descriptors fail before crossing the ABI", () =>
     Check(Reject(recursive).Contains("depth"));
 });
 
+Test("animation easing matches upstream presets, flat tangents and overshoot", () =>
+{
+    // Reference samples from packages/shoji_wm/src/easing.ts.
+    void Sample(AnimationEasing curve, double expected, double x = .25) {
+        var options = new AnimationStartOptions { Duration = 100, Easing = curve };
+        Check(Math.Abs(options.Easing!(x) - expected) < 1e-12);
+        Check(curve.Sample(-1) == 0 && curve.Sample(2) == 1);
+        Check(curve.Sample(double.PositiveInfinity) == 0 && curve.Sample(double.NaN) == 0);
+    }
+    Sample(AnimationEasing.Linear, .25);
+    Sample(AnimationEasing.Ease, .40851059301560033);
+    Sample(AnimationEasing.EaseIn, .09346465099396767);
+    Sample(AnimationEasing.EaseOut, .378138130826099);
+    Sample(AnimationEasing.EaseInOut, .12916190056878776);
+    Sample(AnimationEasing.EaseOutCubic, .7648647197493043);
+    Sample(AnimationEasing.EaseInOutCubic, .07079657971776984);
+    Sample(AnimationEasing.EaseOutExpo, .8256230475093821);
+    Sample(AnimationEasing.CubicBezier(1, 0, 0, 1), .4796656856004894, .49999);
+    Sample(AnimationEasing.CubicBezier(.2, 2, .4, 2), 1.6395527643131247, .5);
+});
+
 Test("animation tracks isolate owners, retarget, loop, stop and roll back", () =>
 {
     var updates = new RuntimeUpdates();
