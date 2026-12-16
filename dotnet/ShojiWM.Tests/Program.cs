@@ -455,6 +455,46 @@ Test("failed close releases the last animation and clears native polling", () =>
     Check(frame.Complete() is { Animating: false });
 });
 
+Test("window animation tracks sample signals once per schedule without mutating queued actions", () =>
+{
+    var updates = new RuntimeUpdates();
+    using var call = updates.Begin();
+    var actions = new List<RuntimeWindowAction>();
+    var window = new WaylandWindow(snapshot, actions.Add);
+    var distance = updates.Create(20d);
+    var target = updates.Create(100d);
+    int reads = 0;
+    var animation = new WindowAnimation {
+        RectSignal = updates.Computed(() => new RectAnimation {
+            From = new() { X = distance.Value, Y = 0, Width = 320, Height = 240 },
+            To = new() { X = target.Value, Y = 10, Width = 640, Height = 480 },
+            Duration = 123.8,
+        }),
+        OffsetSignal = distance.Map(x => {
+            reads++;
+            return new OffsetAnimation { To = new() { X = -x, Y = 5 }, Duration = 50 };
+        }),
+        Opacity = new() { To = 0, Duration = 20 },
+        OpacitySignal = distance.Map(x => x == 0 ? null : new OpacityAnimation {
+            From = x / 100, To = 1, Duration = x,
+        }),
+    };
+    Check(reads == 0);
+    window.ScheduleAnimation(animation);
+    distance.Value = 0;
+    target.Value = 200;
+    window.ScheduleAnimation(animation);
+    Check(reads == 2 && actions.Count == 2);
+    Check(actions[0].Animation is {
+        Rect: { From.X: 20, To.X: 100, Duration: 123 }, Offset: { To.X: -20, From: null },
+        Opacity: { From: .2, To: 1, Duration: 20 },
+    });
+    Check(actions[1].Animation is { Rect: { From.X: 0, To.X: 200 }, Offset.To.X: 0, Opacity: null });
+    distance.Value = double.NaN;
+    Check(Failure(() => window.ScheduleAnimation(animation)).Contains("Duration"));
+    Check(reads == 3 && actions.Count == 2);
+});
+
 Test("window animations validate tracks before emitting actions", () =>
 {
     var actions = new List<RuntimeWindowAction>();

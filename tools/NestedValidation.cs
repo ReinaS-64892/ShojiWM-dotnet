@@ -260,6 +260,15 @@ internal static class NestedValidation
             Until("reload restores SVG and initial label", () => frame.Assets(start, assetsRow, false));
             Until("reload restores initial shader uniform", () =>
                 frame.Marker(0x00ff00) == start && frame.Marker(0xff00ff) < 0);
+            Key("Super_L+i");
+            Until("scheduled offset retains the signal value at dispatch", () =>
+                frame.Marker(0x27b653) - start is > 64 and < 140);
+            Key("Super_L+o");
+            Until("cancelling the entry channel restores placement", () => frame.Marker(0x27b653) == start);
+            Key("Super_L+i");
+            Until("rescheduling reads the new offset", () => frame.Marker(0x27b653) == start + 48);
+            Key("Super_L+o");
+            Until("second cancellation restores placement", () => frame.Marker(0x27b653) == start);
             Slide(socket);
             Until("animation after reload", () => frame.Marker(0x27b653) == start + 64);
             Key("Super_L+F3");

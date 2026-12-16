@@ -111,19 +111,31 @@ public sealed class WindowAnimation
     public OffsetAnimation? Offset { get; init; }
     public OpacityAnimation? Opacity { get; init; }
 
-    internal ManagedWindowAnimationSnapshot Snapshot() => new() {
-        Channel = Channel,
-        Rect = Rect is null ? null : new() {
-            From = Rect.From, To = Rect.To, Duration = Rect.Milliseconds,
-            Easing = Rect.Easing, Mode = Rect.GeometryMode(ManagedWindowAnimationMode.Override),
-        },
-        Offset = Offset is null ? null : new() {
-            From = Offset.From, To = Offset.To, Duration = Offset.Milliseconds,
-            Easing = Offset.Easing, Mode = Offset.GeometryMode(ManagedWindowAnimationMode.Add),
-        },
-        Opacity = Opacity is null ? null : new() {
-            From = Opacity.From, To = Opacity.To, Duration = Opacity.Milliseconds,
-            Easing = Opacity.Easing, Mode = Opacity.Mode ?? ManagedWindowAnimationMode.Multiply,
-        },
-    };
+    // Sample each track once per ScheduleAnimation call. A signal returning
+    // null omits that track even when a fixed value was supplied.
+    public IReadOnlySignal<RectAnimation?>? RectSignal { get; init; }
+    public IReadOnlySignal<OffsetAnimation?>? OffsetSignal { get; init; }
+    public IReadOnlySignal<OpacityAnimation?>? OpacitySignal { get; init; }
+
+    internal ManagedWindowAnimationSnapshot Snapshot()
+    {
+        var rect = RectSignal is null ? Rect : RectSignal.Value;
+        var offset = OffsetSignal is null ? Offset : OffsetSignal.Value;
+        var opacity = OpacitySignal is null ? Opacity : OpacitySignal.Value;
+        return new() {
+            Channel = Channel,
+            Rect = rect is null ? null : new() {
+                From = rect.From, To = rect.To, Duration = rect.Milliseconds,
+                Easing = rect.Easing, Mode = rect.GeometryMode(ManagedWindowAnimationMode.Override),
+            },
+            Offset = offset is null ? null : new() {
+                From = offset.From, To = offset.To, Duration = offset.Milliseconds,
+                Easing = offset.Easing, Mode = offset.GeometryMode(ManagedWindowAnimationMode.Add),
+            },
+            Opacity = opacity is null ? null : new() {
+                From = opacity.From, To = opacity.To, Duration = opacity.Milliseconds,
+                Easing = opacity.Easing, Mode = opacity.Mode ?? ManagedWindowAnimationMode.Multiply,
+            },
+        };
+    }
 }

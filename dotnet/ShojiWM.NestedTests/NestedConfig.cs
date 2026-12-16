@@ -84,6 +84,18 @@ public sealed class NestedConfig : IWindowConfig
         config.Events.Close += window => {
             if (client?.Id == window.Id) client = null;
         };
+        var distance = config.Signals.Create(144d);
+        var entry = new WindowAnimation {
+            Channel = "entry",
+            OffsetSignal = distance.Map(x => new OffsetAnimation {
+                From = new() { X = x, Y = 0 }, To = new() { X = 48, Y = 0 }, Duration = 2000,
+            }),
+        };
+        config.Key.Bind("schedule-entry", "Super+i", () => {
+            client!.ScheduleAnimation(entry);
+            distance.Value = 48;
+        });
+        config.Key.Bind("cancel-entry", "Super+o", () => client!.CancelAnimation(entry.Channel));
         config.CreateIpcServer().Handle("slide", (_, _) => {
             if (client is null) throw new InvalidOperationException("No live client");
             if (client.Rect is not { X: 80, Y: 80, Width: 256, Height: 256 })
