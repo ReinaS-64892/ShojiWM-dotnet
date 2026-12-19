@@ -14,6 +14,7 @@ public sealed class WindowSignals
     public IReadOnlySignal<double> PositionY { get; }
     public IReadOnlySignal<double> PositionWidth { get; }
     public IReadOnlySignal<double> PositionHeight { get; }
+    public LivePosition<double> LivePosition { get; }
     public IReadOnlySignal<WindowPositionSnapshot> Rect { get; }
     public IReadOnlySignal<bool> IsFocused { get; }
     public IReadOnlySignal<bool> IsFloating { get; }
@@ -84,6 +85,7 @@ public sealed class WindowSignals
         PositionY = Bind(snapshot.Position.Y);
         PositionWidth = Bind(snapshot.Position.Width);
         PositionHeight = Bind(snapshot.Position.Height);
+        LivePosition = new(PositionX, PositionY, PositionWidth, PositionHeight);
         Rect = Bind(snapshot.Rect);
         IsFocused = Bind(snapshot.IsFocused);
         IsFloating = Bind(snapshot.IsFloating);

@@ -154,19 +154,20 @@ Test("live layer fields track only changed sources, roll back and detach across 
             effects++;
         });
         updates.BeginRender();
-        _ = live.PositionX.Value;
+        _ = live.LivePosition.X;
         updates.EndRender("panel");
         updates.BeginRender();
-        _ = live.PositionY.Value;
+        _ = live.LivePosition.Y;
         updates.EndLayerRender("mirror");
         call.Complete();
     }
+    var position = live.LivePosition;
     var moved = panel with { Position = panel.Position with { X = 90, Y = 91 } };
     using (updates.Begin()) {
         updates.SyncLayers([moved]);
-        Check(live.PositionX.Value == 90);
+        Check(position.X == 90 && position.Y == 91);
     }
-    Check(live.PositionX.Peek() == 1 && live.PositionY.Peek() == 2);
+    Check(position.X == 1 && position.Y == 2);
     using (var call = updates.Begin()) {
         updates.SyncLayers([Parse<WaylandLayerSnapshot>(Json(panel))]);
         Check(call.Complete() is null && effects == 1);
@@ -177,7 +178,7 @@ Test("live layer fields track only changed sources, roll back and detach across 
     }
     using (var call = updates.Begin()) {
         updates.SyncLayers([moved]);
-        Check(ReferenceEquals(layers.Signals(panel), live) && live.PositionX.Value == 90);
+        Check(ReferenceEquals(layers.Signals(panel), live) && position.X == 90 && position.Y == 91);
         Check(call.Complete() is { DirtyWindowIds: ["panel"], DirtyLayerIds: [] });
     }
     Check(updatesSeen == 0);
@@ -1986,6 +1987,36 @@ Test("live window signals survive equivalent snapshots, previews and failed publ
     Check(config.Roots == 2 && !ReferenceEquals(config.Live, signals));
 });
 
+Test("live window position tracks individual coordinates across cached evaluation", () =>
+{
+    var config = new LivePositionConfig();
+    using var session = new RuntimeSession(config);
+    session.LifecycleEnable(new("initial"));
+    var first = session.Evaluate(Evaluate());
+    var retained = config.Opened!.LivePosition;
+    Check(retained is { X: 0.5, Y: 0, Width: 800, Height: 600 });
+    Check(first.Node.Props.Text == "800" && config.Renders == 1);
+
+    var json = System.Text.Json.Nodes.JsonNode.Parse(fixture)!;
+    var position = json["position"]!;
+    EvaluateCachedRequest CachedAt(ulong treeId) =>
+        Cached() with { TreeId = treeId, Snapshot = Parse<WaylandWindowSnapshot>(json.ToJsonString()) };
+
+    position["x"] = 42;
+    Check(session.EvaluateCached(CachedAt(first.TreeId)).ReuseTree && config.Renders == 1);
+    Check(retained.X == 42);
+
+    position["width"] = 1024;
+    var resized = session.EvaluateCached(CachedAt(first.TreeId));
+    Check(!resized.ReuseTree && resized.Node.Props.Text == "1024" && config.Renders == 2);
+    Check(retained.Width == 1024);
+
+    position["y"] = 24;
+    position["height"] = 720;
+    Check(session.EvaluateCached(CachedAt(resized.TreeId)).ReuseTree && config.Renders == 2);
+    Check(retained is { X: 42, Y: 24, Width: 1024, Height: 720 });
+});
+
 Test("retained windows expose current properties while snapshots and rejected renders stay isolated", () =>
 {
     var changedJson = System.Text.Json.Nodes.JsonNode.Parse(fixture)!;
@@ -3615,6 +3646,21 @@ sealed class LiveWindowConfig : IWindowConfig
             Roots++;
         }
         return new Label(window.Signals.Title);
+    }
+}
+
+sealed class LivePositionConfig : IWindowConfig
+{
+    public WaylandWindow? Opened { get; private set; }
+    public int Renders { get; private set; }
+
+    public void Configure(IConfigBuilder config) => config.Events.Open += window => Opened = window;
+    public object WindowRenderInputs(WaylandWindow window, RenderContext context) => true;
+
+    public CompositionNode RenderWindow(WaylandWindow window, RenderContext context)
+    {
+        Renders++;
+        return new Label { Text = window.LivePosition.Width.ToString(System.Globalization.CultureInfo.InvariantCulture) };
     }
 }
 
