@@ -1993,8 +1993,21 @@ fn exercise_preconfigured_component(
         } else if preview {
             assert!(result.actions.is_empty());
         } else {
-            assert!(matches!(result.actions.as_slice(), [action]
-                if action.window_id == "recipient" && action.action == WaylandWindowAction::Maximize));
+            // Registration order wins over cross-window emission order. The
+            // deferred action still precedes the fresh one for the same window.
+            let actions: Vec<_> = result
+                .actions
+                .iter()
+                .map(|action| (action.window_id.as_str(), action.action))
+                .collect();
+            assert_eq!(
+                actions,
+                [
+                    ("recipient", WaylandWindowAction::Maximize),
+                    ("recipient", WaylandWindowAction::Minimize),
+                    ("preconfigure", WaylandWindowAction::Focus),
+                ]
+            );
         }
     }
     for window_id in ["preconfigure", "recipient"] {

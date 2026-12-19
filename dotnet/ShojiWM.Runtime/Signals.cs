@@ -86,6 +86,7 @@ internal sealed partial class RuntimeUpdates : ISignals, IWindowStateStore
                 Local = Local.RemoveRange(keys),
                 PendingActions = removed.IsLayer ? PendingActions
                     : PendingActions.RemoveAll(action => action.WindowId == removed.Id),
+                WindowOrder = removed.IsLayer ? WindowOrder : WindowOrder.Remove(removed.Id),
             };
         }
 
@@ -451,7 +452,12 @@ internal sealed partial class RuntimeUpdates : ISignals, IWindowStateStore
         var id = snapshot.Id;
         signals = new(snapshot, this, current => Graph.Windows.GetValueOrDefault(id) == current);
         ScopeSources(signals.Sources, () => Graph.Windows.GetValueOrDefault(id) == signals, snapshot: true);
-        Graph = Graph with { Windows = Graph.Windows.Add(snapshot.Id, signals) };
+        var graph = Graph;
+        Graph = graph with {
+            Windows = graph.Windows.Add(id, signals),
+            WindowOrder = graph.WindowOrder.Add(id, graph.NextWindowOrder),
+            NextWindowOrder = checked(graph.NextWindowOrder + 1),
+        };
         return signals;
     }
 

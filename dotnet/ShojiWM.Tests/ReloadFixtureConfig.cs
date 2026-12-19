@@ -453,6 +453,10 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
         if (window.Id == "preconfigure") return new WindowBorder { Children = [
             new Component(hooks => {
                 var changes = hooks.UseState(0);
+                if (!context.IsPreview) {
+                    window.Focus();
+                    lastWindow!.Minimize();
+                }
                 hooks.UseEffect(() => {
                     window.Focus();
                     lastWindow!.Maximize();

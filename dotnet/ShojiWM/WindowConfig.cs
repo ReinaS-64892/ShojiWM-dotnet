@@ -77,14 +77,15 @@ public sealed class WaylandWindow(WaylandWindowSnapshot snapshot, Action<Runtime
     public void SetCloseAnimationDuration(ulong milliseconds)
     {
         if (setCloseDuration is null) throw new InvalidOperationException("No active window");
+        Signals.EnsureCurrent();
         setCloseDuration(milliseconds);
     }
-    public void ScheduleAnimation(WindowAnimation animation) => emit(new() {
-        WindowId = Id, Action = WaylandWindowAction.ScheduleAnimation, Animation = animation.Snapshot(),
-    });
-    public void CancelAnimation(string? channel = null) => emit(new() {
-        WindowId = Id, Action = WaylandWindowAction.CancelAnimation, Channel = channel,
-    });
+    public void ScheduleAnimation(WindowAnimation animation)
+    {
+        Signals.EnsureCurrent();
+        emit(new() { WindowId = Id, Action = WaylandWindowAction.ScheduleAnimation, Animation = animation.Snapshot() });
+    }
+    public void CancelAnimation(string? channel = null) => Send(WaylandWindowAction.CancelAnimation, channel);
     public void Close() => Send(WaylandWindowAction.Close);
     public void Maximize() => Send(WaylandWindowAction.Maximize);
     public void Unmaximize() => Send(WaylandWindowAction.Unmaximize);
@@ -92,5 +93,9 @@ public sealed class WaylandWindow(WaylandWindowSnapshot snapshot, Action<Runtime
     public void Fullscreen() => Send(WaylandWindowAction.Fullscreen);
     public void Unfullscreen() => Send(WaylandWindowAction.Unfullscreen);
     public void Focus() => Send(WaylandWindowAction.Focus);
-    private void Send(WaylandWindowAction action) => emit(new() { WindowId = Id, Action = action });
+    private void Send(WaylandWindowAction action, string? channel = null)
+    {
+        Signals.EnsureCurrent();
+        emit(new() { WindowId = Id, Action = action, Channel = channel });
+    }
 }

@@ -803,6 +803,59 @@ Test("initial previews defer actions for other windows until delivery or close",
     });
 });
 
+Test("window actions follow registration order and reject retired window handles", () =>
+{
+    var config = new OrderedWindowActionConfig();
+    using var session = new RuntimeSession(config);
+    session.LifecycleEnable(new("initial"));
+    EvaluateRequest ForWindow(string id) =>
+        Evaluate(Parse<WaylandWindowSnapshot>(fixture.Replace("\"id\": \"1\"", $"\"id\": \"{id}\"")));
+
+    var first = ForWindow("2");
+    session.Evaluate(first);
+    session.Evaluate(Evaluate());
+    session.Evaluate(ForWindow("3"));
+    CheckOrder("2", "1", "3");
+
+    var retired = config.Windows["2"];
+    Check(session.WindowClosed(new(retired.Id)).Invoked);
+    CheckRetired();
+    session.Evaluate(first);
+    Check(!ReferenceEquals(retired, config.Windows["2"]));
+    CheckOrder("1", "3", "2");
+    CheckRetired();
+    Check(session.StartClose(new(retired.Id)) is {
+        Invoked: true, CloseDurationMs: 0, Actions: [{ WindowId: "2", Action: WaylandWindowAction.FinalizeClose }],
+    });
+
+    void CheckOrder(params string[] registered)
+    {
+        config.Send = () => {
+            foreach (var id in new[] { "3", "1", "2" }) config.Windows[id].Focus();
+            foreach (var id in new[] { "3", "1", "2" }) config.Windows[id].Close();
+        };
+        var reply = session.InvokeKeyBinding(new("send"));
+        var expected = registered.SelectMany(id => new[] {
+            (id, WaylandWindowAction.Focus), (id, WaylandWindowAction.Close),
+        });
+        Check(reply.Invoked && reply.Actions.Select(action => (action.WindowId, action.Action)).SequenceEqual(expected));
+    }
+
+    void CheckRetired()
+    {
+        config.Send = () => {
+            ThrowsDisposed(retired.Focus);
+            ThrowsDisposed(retired.Close);
+            ThrowsDisposed(() => retired.ScheduleAnimation(new() {
+                Opacity = new() { To = 0, Duration = 50 },
+            }));
+            ThrowsDisposed(() => retired.CancelAnimation("fade"));
+            ThrowsDisposed(() => retired.SetCloseAnimationDuration(100));
+        };
+        Check(session.InvokeKeyBinding(new("send")) is { Invoked: true, Actions.Count: 0 });
+    }
+});
+
 Test("preview delegates do not replace live delegates; removed handlers are released", () =>
 {
     var config = new HandlerConfig();
@@ -3641,6 +3694,20 @@ sealed class PreviewActionConfig(string previewId, string otherId) : IWindowConf
 
     public CompositionNode RenderWindow(WaylandWindow window, RenderContext context) =>
         new Button { OnClick = () => Send(window), Children = [new ClientWindow()] };
+}
+
+sealed class OrderedWindowActionConfig : IWindowConfig
+{
+    public Dictionary<string, WaylandWindow> Windows { get; } = [];
+    public Action Send { get; set; } = static () => { };
+
+    public void Configure(IConfigBuilder config)
+    {
+        config.Events.Open += window => Windows[window.Id] = window;
+        config.Key.Bind("send", "Super+s", () => Send());
+    }
+
+    public CompositionNode RenderWindow(WaylandWindow window, RenderContext context) => new ClientWindow();
 }
 
 sealed class HandlerConfig : IWindowConfig
