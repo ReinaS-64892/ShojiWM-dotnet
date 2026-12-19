@@ -81,12 +81,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
     let before = args.next().unwrap();
     let after = args.next().unwrap();
+    let count: usize = args
+        .next()
+        .map(|value| value.parse())
+        .transpose()?
+        .unwrap_or(2);
     for expected in [&before, &after] {
         while !s.done {
             queue.blocking_dispatch(&mut s)?;
         }
         s.done = false;
-        assert_eq!(s.spaces.len(), 2);
+        assert_eq!(s.spaces.len(), count);
         let active: Vec<_> = s
             .spaces
             .values()

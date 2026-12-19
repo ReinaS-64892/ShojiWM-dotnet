@@ -12,7 +12,7 @@ internal static class NestedValidation
     {
         if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException("Linux is required");
         Validation.UpstreamClean(root);
-        foreach (var project in new[] { "ShojiWM.Runtime", "ShojiWM.NestedTests" })
+        foreach (var project in new[] { "ShojiWM.Runtime", "ShojiWM.NestedTests", "ShojiWM.Desktop" })
             Validation.RunProcess(root, "dotnet", ["build", $"dotnet/{project}", "-c", "Release"]);
 
         Validation.RunProcess(root, "cargo", ["build", "--locked", "--offline"]);
@@ -124,7 +124,7 @@ internal static class NestedValidation
         void Key(string chord) => Input("key", "--delay", "70", chord);
 
         string Dll(string project) => Path.Combine(root, $"dotnet/{project}/bin/Release/net10.0/{project}.dll");
-        using var x = Start("Xvfb", "-displayfd", "1", "-nolisten", "tcp", "-auth", auth,
+        using var x = Start("Xvfb", "-noreset", "-displayfd", "1", "-nolisten", "tcp", "-auth", auth,
             "-screen", "0", "1600x1000x24", "-fbdir", dir);
         Process? wm = null, client = null, second = null, probe = null, layer = null;
         try {
@@ -157,9 +157,9 @@ internal static class NestedValidation
             client = Start("weston-simple-shm");
             using var frame = new Frame(Path.Combine(dir, "Xvfb_screen0"));
             int start = -1;
-            void Activate(string previous, string target)
+            void Activate(string previous, string target, int count = 2)
             {
-                using var workspace = Start(Path.Combine(root, "target/debug/examples/workspace-probe"), previous, target);
+                using var workspace = Start(Path.Combine(root, "target/debug/examples/workspace-probe"), previous, target, count.ToString());
                 if (!workspace.WaitForExit(5000)) {
                     workspace.Kill();
                     workspace.WaitForExit();
@@ -437,6 +437,52 @@ internal static class NestedValidation
             if (!wm.WaitForExit(10000) || wm.ExitCode != 0 || File.Exists(socket))
                 throw new Exception("Compositor shutdown or IPC cleanup failed");
             Console.WriteLine("PASS compositor shutdown and IPC cleanup");
+
+            // Boot the public configuration unmodified. Use a real Wayland client
+            // as the terminal so this also checks process launch and its environment.
+            if (!second.WaitForExit(5000)) throw new Exception("Previous client did not disconnect");
+            second.Dispose();
+            second = null;
+            wm.Dispose();
+            wm = null;
+            env.Remove("WAYLAND_DISPLAY");
+            var terminal = Path.Combine(dir, "terminal");
+            File.WriteAllText(terminal, "#!/bin/sh\nweston-simple-shm && touch \"$HOME/terminal-closed\"\n");
+            if (OperatingSystem.IsLinux())
+                File.SetUnixFileMode(terminal, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            env["TERMINAL"] = terminal;
+            wm = Start(Path.Combine(root, "target/debug/ShojiWM-dotnet"), "--log-off",
+                "--decoration-runtime", Dll("ShojiWM.Runtime"), "--config", Dll("ShojiWM.Desktop"));
+            Until("desktop Wayland display", () => Wayland() is not null);
+            env["WAYLAND_DISPLAY"] = Wayland()!;
+            bool Decorated() => frame.Marker(0x1f2430) >= 0 || frame.Marker(0x2a2f3a) >= 0;
+            Until("desktop starts empty", () => !Decorated() && frame.Marker(0x4463bf) < 0);
+            Activate("1", "2", 4);
+            Input("search", "--sync", "--onlyvisible", "--name", "^Smithay$", "windowfocus", "--sync");
+            Key("Super_L+Return");
+            Until("desktop launches the configured terminal on workspace 2", Decorated);
+            Key("Super_L+1");
+            Until("desktop workspace shortcut hides the terminal", () => !Decorated());
+            Activate("1", "2", 4);
+            Until("desktop external workspace activation restores the terminal", Decorated);
+            Key("Super_L+Shift_L+3");
+            Until("desktop moves the terminal off workspace 2", () => !Decorated());
+            Key("Super_L+3");
+            Until("desktop workspace 3 contains the moved terminal", Decorated);
+            Key("Super_L+w");
+            Until("desktop closes the focused terminal", () => File.Exists(Path.Combine(dir, "terminal-closed")));
+            // Upstream winit skips empty scenes. Supply a transparent layer to
+            // verify that the closed window is absent from the next painted frame.
+            layer = Start(layerPath);
+            Until("desktop repaints without the closed window when a layer appears", () => !Decorated());
+            layer.StandardInput.Close();
+            if (!layer.WaitForExit(5000) || layer.ExitCode != 0) throw new Exception("Desktop layer probe failed");
+            layer.Dispose();
+            layer = null;
+            Key("Super_L+Shift_L+q");
+            if (!wm.WaitForExit(10000) || wm.ExitCode != 0)
+                throw new Exception("Desktop shutdown failed");
+            Console.WriteLine("PASS desktop shutdown");
         } finally {
             foreach (var process in new[] { layer, probe, second, client, wm, x }) {
                 if (process is null) continue;
