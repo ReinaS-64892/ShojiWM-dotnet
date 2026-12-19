@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Runtime.CompilerServices;
 using ShojiWM;
+using ShojiWM.Desktop;
 using ShojiWM.Example;
 using ShojiWM.Runtime;
 using ShojiWM.Wire;
@@ -922,6 +923,78 @@ Test("keyed decoration paths reject duplicates and distinguish interaction callb
     handlers[tree.Props.OnHoverChange!.TrueId]();
     handlers[tree.Children[0].Props.OnActiveChange!.FalseId]();
     Check(calls.SequenceEqual([true, false]));
+});
+
+Test("desktop keys operate on the focused visible window and preserve workspace assignments", () =>
+{
+    using var session = new RuntimeSession(new DesktopConfig());
+    session.LifecycleEnable(new("initial"));
+    CheckWorkspaces(session.ReadConfiguration(new(context, null)).Updates, "1");
+    Check(session.Evaluate(Evaluate()).ManagedWindow is { WorkspaceName: "1", Visible: true });
+    Check(session.Evaluate(Evaluate(Window("2", focused: false))).ManagedWindow is { WorkspaceName: "1", Visible: true });
+
+    CheckAction(Key("focus-next-window"), "2", WaylandWindowAction.Focus);
+    session.EvaluateCached(new(Window("1", focused: false), "1", context));
+    session.EvaluateCached(new(Window("2", focused: true), "2", context));
+    CheckAction(Key("toggle-maximize"), "2", WaylandWindowAction.Maximize);
+    CheckAction(Key("toggle-fullscreen"), "2", WaylandWindowAction.Fullscreen);
+    CheckAction(Key("close-window"), "2", WaylandWindowAction.Close);
+
+    var moved = Key("workspace-move-3");
+    CheckAction(moved, "1", WaylandWindowAction.Focus);
+    Check(moved.Updates?.Workspace is null);
+    Check(Managed("1") is { WorkspaceName: "1", Visible: true });
+    Check(Managed("2") is { WorkspaceName: "3", Visible: false, Interactive: false });
+    // Exercise key handling before the compositor reports the requested focus change.
+    foreach (var id in new[] { "close-window", "toggle-maximize", "toggle-fullscreen", "workspace-move-4" })
+        Check(Key(id) is { Invoked: true, Actions.Count: 0 });
+    Check(Managed("2") is { WorkspaceName: "3", Visible: false });
+    CheckAction(Key("focus-next-window"), "1", WaylandWindowAction.Focus);
+
+    var selected = Key("workspace-select-3");
+    CheckWorkspaces(selected.Updates, "3");
+    CheckAction(selected, "2", WaylandWindowAction.Focus);
+    Check(Managed("1") is { WorkspaceName: "1", Visible: false });
+    Check(Managed("2") is { WorkspaceName: "3", Visible: true });
+    CheckAction(Key("close-window"), "2", WaylandWindowAction.Close);
+
+    var persisted = session.CaptureReloadState();
+    Check(persisted is { Count: > 0 });
+    using (var replacement = new RuntimeSession(new DesktopConfig())) {
+        replacement.LifecycleEnable(new("reload"), persisted);
+        CheckWorkspaces(replacement.ReadConfiguration(new(context, null)).Updates, "3");
+        Check(replacement.Evaluate(Evaluate(Window("1", focused: false))).ManagedWindow is {
+            WorkspaceName: "1", Visible: false, Interactive: false,
+        });
+        Check(replacement.Evaluate(Evaluate(Window("2", focused: true))).ManagedWindow is {
+            WorkspaceName: "3", Visible: true, Interactive: true,
+        });
+    }
+
+    Check(session.WindowClosed(new("2")).Invoked);
+    Check(Key("close-window") is { Invoked: true, Actions.Count: 0 });
+
+    KeyBindingResult Key(string id) => session.InvokeKeyBinding(new(id));
+    WireManagedWindow? Managed(string id) => session.EvaluateCached(new(null, id, context)).ManagedWindow;
+
+    WaylandWindowSnapshot Window(string id, bool focused)
+    {
+        var json = System.Text.Json.Nodes.JsonNode.Parse(fixture)!;
+        json["id"] = id;
+        json["isFocused"] = focused;
+        return Parse<WaylandWindowSnapshot>(json.ToJsonString());
+    }
+
+    void CheckAction(KeyBindingResult result, string id, WaylandWindowAction action) =>
+        Check(result.Invoked && result.Actions.Count == 1 && result.Actions[0].WindowId == id && result.Actions[0].Action == action);
+
+    void CheckWorkspaces(WireUpdates? updates, string active)
+    {
+        var group = updates?.Workspace?.Groups.Single();
+        Check(group is { Id: "desk", Outputs.Count: 0 });
+        Check(group!.Workspaces.Select(workspace => workspace.Id).SequenceEqual(["1", "2", "3", "4"]));
+        Check(group.Workspaces.Single(workspace => workspace.Active).Id == active);
+    }
 });
 
 Test("example reuses a tree only while title, application and focus match", () =>

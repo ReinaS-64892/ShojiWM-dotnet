@@ -3,6 +3,7 @@
   <ItemGroup>
     <ProjectReference Include="../ShojiWM.Runtime/ShojiWM.Runtime.csproj" />
     <ProjectReference Include="../ShojiWM.Example/ShojiWM.Example.csproj" />
+    <ProjectReference Include="../ShojiWM.Desktop/ShojiWM.Desktop.csproj" />
     <None Update="Fixtures/window.json" TargetPath="window.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
