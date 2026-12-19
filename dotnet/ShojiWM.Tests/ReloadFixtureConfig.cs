@@ -265,6 +265,7 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
                     config.Scheduler.CreatePoll(50, _ => lastWindow?.Close(), invalidateRuntime: false);
                 });
                 other = config.Scheduler.CreatePoll(10, _ => throw new Exception("cancelled poll ran"));
+                config.Env.Set("REGISTERED_AT", other.NowMs.ToString(System.Globalization.CultureInfo.InvariantCulture));
             }, KeyPhase.Release);
             config.Key.Bind("wheel", "Super+WheelScrollUp", () => {
                 config.Env.Set("SHOJI_TEST_SHARED", "wheel");

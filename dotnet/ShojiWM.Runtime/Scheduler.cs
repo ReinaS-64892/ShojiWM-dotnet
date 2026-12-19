@@ -20,7 +20,7 @@ internal sealed partial class RuntimeUpdates : IScheduler
     internal sealed record Registration(IPoll Handle, Action<IPoll> Callback, bool Invalidate);
     private sealed class Poll(RuntimeUpdates owner, ulong id) : IPoll
     {
-        public double NowMs => owner.nowMs;
+        public double NowMs => NativeEntryPoint.FrameTime ?? owner.nowMs;
         public bool Cancelled => !owner.Polls.ContainsKey(id);
         public void Cancel()
         {

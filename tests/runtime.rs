@@ -470,6 +470,9 @@ fn real_launcher_lifecycle_host_reload_rollback_and_shutdown() {
         && reply.dirty_window_node_ids.len() == 1
         && reply.dirty_window_node_ids["5"] == ["root.Box[0]", "root.Label[2]"]
         && reply.next_poll_in_ms == Some(10)));
+    assert!(
+        matches!(host.pop(), Some(HostMessage::Env(env)) if env.operations[0].value.as_deref() == Some("2000.25"))
+    );
     assert!(matches!(runtime.request(2001., cached_opacity).unwrap(),
         RuntimeReply::CachedEvaluation(reply) if reply.managed_window_only && reply.node.is_none()
             && reply.node_patches.is_empty() && reply.managed_window.transform.opacity == 0.5));
