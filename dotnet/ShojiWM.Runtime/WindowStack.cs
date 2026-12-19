@@ -67,10 +67,12 @@ internal sealed partial class RuntimeUpdates
             owner.CheckActive();
             window.Signals.EnsureCurrent();
             var state = State;
-            if (state.Entries.TryGetValue(window.Id, out var entry)) return entry;
+            var id = window.Id;
+            if (state.Entries.TryGetValue(id, out var entry)) return entry;
             var source = owner.Create(baseZIndex);
+            owner.ScopeSources([source], () => ReferenceEquals(State.Entries.GetValueOrDefault(id)?.Source, source));
             entry = new(window, source, source.Map(static value => value));
-            State = state with { Entries = state.Entries.SetItem(window.Id, entry) };
+            State = state with { Entries = state.Entries.SetItem(id, entry) };
             return entry;
         }
 
@@ -98,6 +100,8 @@ internal sealed partial class RuntimeUpdates
 
         private void Move(WaylandWindow window, WaylandWindow target, bool after)
         {
+            owner.CheckActive();
+            target.Signals.EnsureCurrent();
             Ensure(window);
             var order = State.Order.Remove(window.Id);
             var index = order.IndexOf(target.Id);

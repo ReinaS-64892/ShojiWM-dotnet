@@ -2550,9 +2550,14 @@ Test("window stack order and per-window Z values match upstream edge and relativ
     Check(!stack.Has(d) && stack.Has(a) && ReferenceEquals(index, stack.ZIndex(a)));
     stack.Remove(a);
     Order("bc", 13, 16);
-    Check(!ReferenceEquals(index, stack.ZIndex(a)));
+    ThrowsDisposed(() => index.Subscribe(static () => { }));
+    var recreated = stack.ZIndex(a);
+    var stillStacked = stack.ZIndex(b);
+    Check(!ReferenceEquals(index, recreated));
     stack.Clear();
     Order("");
+    ThrowsDisposed(() => recreated.Subscribe(static () => { }));
+    ThrowsDisposed(() => stillStacked.Subscribe(static () => { }));
     call.Complete();
     Check(updates.Committed.Signals.Stacks.IsEmpty && updates.Committed.Signals.Values.IsEmpty);
 });
@@ -2564,7 +2569,7 @@ Test("stack edits roll back, invalidate placement only and release closed handle
     var a = new WaylandWindow(snapshot, _ => { });
     var b = new WaylandWindow(Parse<WaylandWindowSnapshot>(fixture.Replace("\"id\": \"1\"", "\"id\": \"2\"")), _ => { });
     IWindowStack stack;
-    IReadOnlySignal<int> index;
+    IReadOnlySignal<int> index, provisional;
     using (var call = updates.Begin()) {
         stack = builder.CreateWindowStack();
         stack.Add(a);
@@ -2583,21 +2588,34 @@ Test("stack edits roll back, invalidate placement only and release closed handle
         stack.Raise(a);
         Check(index.Value == 2);
         stack.Clear();
+        ThrowsDisposed(() => index.Subscribe(static () => { }));
+        stack.Add(a);
+        provisional = stack.ZIndex(a);
+        Check(!ReferenceEquals(index, provisional));
+        provisional.Subscribe(static () => { });
     }
     Check(stack.Front == b && index.Value == 0);
     using (var call = updates.Begin()) {
-        stack.Raise(a);
+        ThrowsDisposed(() => provisional.Subscribe(static () => { }));
+        int notifications = 0;
+        using (index.Subscribe(() => notifications++))
+            stack.Raise(a);
+        Check(notifications == 1);
         Check(ReferenceEquals(index, stack.ZIndex(a)));
         Check(call.Complete() is { DirtyWindowIds: ["1"], WindowScopes: [{ WindowId: "1", NodeIds: [] }] });
     }
     updates.ReleaseClosedWindow(a.Id);
     Check(!stack.Has(a) && stack.Front == b);
     using (var call = updates.Begin()) {
+        ThrowsDisposed(() => index.Subscribe(static () => { }));
+        var closing = stack.ZIndex(b);
         updates.ForgetWindow(b.Id);
+        ThrowsDisposed(() => closing.Subscribe(static () => { }));
         call.Complete();
     }
     var graph = updates.Committed.Signals;
     Check(graph.Stacks.IsEmpty && graph.Values.IsEmpty && graph.Readers.IsEmpty && graph.Scopes.IsEmpty);
+    Check(graph.Subscriptions.IsEmpty);
 });
 
 Test("stack handles follow live snapshots without capturing previews or retired windows", () =>
@@ -2615,6 +2633,7 @@ Test("stack handles follow live snapshots without capturing previews or retired 
     Check(config.Stack.Front is null);
     session.Evaluate(Evaluate());
     Check(Failure(() => session.InvokeKeyBinding(new("stale"))).Contains("disposed"));
+    Check(Failure(() => session.InvokeKeyBinding(new("stale-target"))).Contains("disposed"));
     Check(config.Stack.Front!.Title == snapshot.Title);
 });
 
@@ -3945,6 +3964,7 @@ sealed class StackConfig : IWindowConfig
         Stack = config.CreateWindowStack();
         config.Events.Open += w => { first ??= w; Stack.Add(w); };
         config.Key.Bind("stale", "Super+F9", () => Stack.Remove(first!));
+        config.Key.Bind("stale-target", "Super+F10", () => Stack.MoveAfter(Stack.Front!, first!));
     }
     public object WindowRenderInputs(WaylandWindow window, RenderContext context) => true;
     public CompositionNode RenderWindow(WaylandWindow window, RenderContext context) => new ManagedWindow {

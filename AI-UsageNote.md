@@ -1082,6 +1082,7 @@ public CompositionNode RenderWindow(WaylandWindow window, RenderContext context)
 `Has` で登録を確認でき、`ZIndexValue` は購読せず現在値を取得します。
 `Remove` と `Clear` は登録とシグナルを解放します。ウィンドウの終了時にも自動で解放します。
 手動で削除したウィンドウを再登録するときは `ZIndex(window)` を再取得してください。
+削除前の Z 値への新規購読や、閉じたウィンドウを移動先に指定する操作は `ObjectDisposedException` になります。
 
 ### 配置だけを更新する
 
