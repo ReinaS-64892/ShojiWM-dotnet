@@ -484,6 +484,7 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
         if (context.IsPreview) processes?.Spawn(ProcessSpec.Exec("preview"));
         if (failure == "tree") return new WindowBorder();
         if (failure == "render") throw new InvalidOperationException("fixture render failure");
+        if (window.Snapshot.Title == "default-composition") return DefaultWindowComposition.Render(window);
         if (window.Snapshot.Title == "move-button") {
             var step = window.State(handlerPosition);
             return new ManagedWindow {

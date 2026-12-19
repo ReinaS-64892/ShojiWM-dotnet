@@ -841,6 +841,73 @@ Test("composition, styles and untagged unions roundtrip", () =>
     Check(Nodes(tree).Single(node => node.Kind == "Label").Props.Text!.Contains(snapshot.Title));
 });
 
+Test("default window composition renders chrome, interaction and client-decoration policy", () =>
+{
+    using var session = new RuntimeSession(new DefaultCompositionConfig());
+    session.LifecycleEnable(new("initial"));
+    var tree = session.Evaluate(Evaluate()).Node;
+    Check(tree is {
+        Kind: "WindowBorder", Children: [{
+            Kind: "Box", Props.Direction: "column", Children: [
+                { Kind: "Box", Props.Direction: "row", Children: [
+                    { Kind: "AppIcon" }, { Kind: "Label" }, { Kind: "Box" }, { Kind: "Button" },
+                ] },
+                { Kind: "Window" },
+            ],
+        }],
+    });
+    Check(tree.Props.Style is { Background: "#101319", BorderRadius: 20, Border: { Px: 2, Color: "#d7ba7d" } });
+    var titlebar = tree.Children[0].Children[0];
+    var barStyle = titlebar.Props.Style;
+    Check(barStyle.Height?.Pixels == 30 && barStyle is { PaddingX: 20, Gap: 8, AlignItems: "center", Background: "#1f2430" });
+    var icon = titlebar.Children[0].Props.Style;
+    Check(icon.Width?.Pixels == 16 && icon.Height?.Pixels == 16);
+    var title = titlebar.Children[1].Props;
+    Check(title.Text == snapshot.Title && title.Style is { Color: "#f5f7fa", FontSize: 13 } && title.Style.FontWeight?.Number == 600);
+    Check(titlebar.Children[2].Props.Style.FlexGrow == 1);
+    var close = titlebar.Children[3].Props;
+    Check(close.Style.Width?.Pixels == 18 && close.Style.Height?.Pixels == 18);
+    Check(close.Style is { BorderRadius: 9, Background: "#8a1c1c", Border: { Px: 1, Color: "#f5f7fa" } });
+    Check(close.OnClick is { Action: WireWindowAction.Close, Handler: null });
+    ChangeButtonState(close.OnHoverChange!.TrueId, "#b32626");
+    ChangeButtonState(close.OnActiveChange!.TrueId, "#d63b3b");
+    ChangeButtonState(close.OnActiveChange!.FalseId, "#b32626");
+    ChangeButtonState(close.OnHoverChange!.FalseId, "#8a1c1c");
+
+    var json = System.Text.Json.Nodes.JsonNode.Parse(fixture)!;
+    json["isFocused"] = false;
+    json["title"] = "Renamed";
+    var unfocused = Render();
+    Check(unfocused.Props.Style.Border is { Color: "#4f5666" });
+    Check(unfocused.Children[0].Children[0].Props.Style.Background == "#2a2f3a");
+    Check(Nodes(unfocused).Single(node => node.Kind == "Label").Props is { Text: "Renamed", Style.Color: "#c9d1d9" });
+    Check(CloseButton(unfocused).Style.Border is { Px: 0, Color: "#f5f7fa" });
+
+    var decoration = json["decoration"]!;
+    decoration["mode"] = "client";
+    decoration["configuredMode"] = "client";
+    decoration["clientPreference"] = "server";
+    Check(Render() is { Kind: "Window", Children.Count: 0 });
+    decoration["configuredMode"] = "server";
+    decoration["clientPreference"] = "client";
+    Check(Render() is { Kind: "Window", Children.Count: 0 });
+    decoration["clientPreference"] = "server";
+    Check(Render() is { Kind: "WindowBorder" });
+
+    WireDecorationNode Render() => session.EvaluateCached(Cached() with {
+        Snapshot = Parse<WaylandWindowSnapshot>(json.ToJsonString()),
+    }).Node;
+
+    WireProps CloseButton(WireDecorationNode node) => Nodes(node).Single(child => child.Kind == "Button").Props;
+
+    void ChangeButtonState(string handler, string background)
+    {
+        var result = session.InvokeHandler(Invoke(handler));
+        Check(result is { Invoked: true, Node: not null, Actions.Count: 0 });
+        Check(CloseButton(result.Node!).Style.Background == background);
+    }
+});
+
 Test("keyed decoration paths reject duplicates and distinguish interaction callbacks", () =>
 {
     var duplicate = new Box { Children = [new ClientWindow { Key = "a" }, new ClientWindow { Key = "a" }] };
@@ -4178,6 +4245,12 @@ sealed class PreviewActionConfig(string previewId, string otherId) : IWindowConf
 
     public CompositionNode RenderWindow(WaylandWindow window, RenderContext context) =>
         new Button { OnClick = () => Send(window), Children = [new ClientWindow()] };
+}
+
+sealed class DefaultCompositionConfig : IWindowConfig
+{
+    public object WindowRenderInputs(WaylandWindow window, RenderContext context) => true;
+    public CompositionNode RenderWindow(WaylandWindow window, RenderContext context) => DefaultWindowComposition.Render(window);
 }
 
 sealed class OrderedWindowActionConfig : IWindowConfig

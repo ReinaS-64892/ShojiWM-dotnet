@@ -1757,6 +1757,7 @@ fn exercise_interactions(runtime: &mut dyn ConfigRuntime, window: &WaylandWindow
             assert_eq!(cached.transform, managed.transform);
         }
     }
+    exercise_default_composition(runtime, window);
     changed.title = "buttons-first".into();
     let tree = evaluate(runtime, &changed);
     let button = &tree.children[0];
@@ -1791,6 +1792,43 @@ fn exercise_interactions(runtime: &mut dyn ConfigRuntime, window: &WaylandWindow
         matches!(runtime.request(0., removed).unwrap(), RuntimeReply::Handler(result)
         if !result.invoked && result.actions.is_empty())
     );
+}
+
+fn exercise_default_composition(runtime: &mut dyn ConfigRuntime, original: &WaylandWindowSnapshot) {
+    use shojiwm_lib::ssd::WindowDecorationModeSnapshot;
+    let mut window = original.clone();
+    window.title = "default-composition".into();
+    window.decoration.mode = WindowDecorationModeSnapshot::Server;
+    let tree = evaluate(runtime, &window);
+    assert!(matches!(tree.kind, DecorationNodeKind::WindowBorder));
+    assert_eq!(label(&tree), Some(window.title.as_str()));
+    let button = &tree.children[0].children[0].children[3];
+    assert!(
+        matches!(&button.kind, DecorationNodeKind::Button(b) if b.action == WindowAction::Close)
+    );
+    let hover = button.interaction.hover_change.as_ref().unwrap();
+    let active = button.interaction.active_change.as_ref().unwrap();
+    for (id, rgb) in [
+        (hover.handler_for(true), [0xb3, 0x26, 0x26]),
+        (active.handler_for(true), [0xd6, 0x3b, 0x3b]),
+        (active.handler_for(false), [0xb3, 0x26, 0x26]),
+        (hover.handler_for(false), [0x8a, 0x1c, 0x1c]),
+    ] {
+        let request = RuntimeRequest::Decoration(DecorationRequest::InvokeHandler {
+            window_id: &window.id,
+            handler_id: id,
+        });
+        let RuntimeReply::Handler(reply) = runtime.request(0., request).unwrap() else {
+            panic!("expected default button reply")
+        };
+        assert!(reply.invoked && reply.actions.is_empty());
+        let tree = reply.node.unwrap();
+        let color = tree.children[0].children[0].children[3]
+            .style
+            .background
+            .unwrap();
+        assert_eq!([color.r, color.g, color.b], rgb);
+    }
 }
 
 fn exercise_images(

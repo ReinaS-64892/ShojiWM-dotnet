@@ -20,6 +20,26 @@ cargo run -- --dev
 通常起動時は `--runtime-dir` で `ShojiWM.Runtime.dll` を含むディレクトリを指定できます。
 `--decoration-runtime` で bootstrap DLL を指定した場合はそちらを優先します。
 
+## 上流と同じ標準装飾を使う
+
+[上流の標準装飾](ShojiWM/packages/shoji_wm/src/default-composition.tsx) は、C# では次のように選べます。
+
+```csharp
+using ShojiWM;
+
+public sealed class Config : IWindowConfig
+{
+    public CompositionNode RenderWindow(WaylandWindow window, RenderContext context) =>
+        DefaultWindowComposition.Render(window);
+}
+```
+
+タイトルバーにアプリアイコン、タイトル、閉じるボタンを表示します。
+フォーカスに応じて枠とタイトルの色が変わり、閉じるボタンはホバー中と押下中で色が変わります。
+閉じる操作はコンポジターが直接処理します。
+クライアント装飾モードではクライアント領域だけを返します。
+ただし、クライアントの希望と設定済みのモードが両方ともサーバー装飾ならタイトルバーを表示します。
+
 ## 非同期 reload
 
 `--config=/path/to/Config.csproj` を指定すると、起動時と reload 時に C# をコンパイルし、
