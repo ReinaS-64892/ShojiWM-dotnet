@@ -402,6 +402,37 @@ internal static class NestedValidation
                 Input("keyup", "Super_L");
                 Input("mousemove", "700", "500");
             }
+            Key("Super_L+d");
+            // The titlebar can move vertically when the decoration insets change.
+            // Its 18px close button is centered just before the 20px right padding.
+            int closeX = start + 64 + 256 - 20 - 9;
+            int closeY = -1;
+            Until("default titlebar and close button", () =>
+                (closeY = frame.DefaultCloseRow(closeX, top)) >= 0);
+            Input("mousemove", closeX.ToString(), closeY.ToString());
+            Until("default close button hovered", () => frame.ButtonColor(closeX, closeY, 0xb32626));
+            // Close is sent on press. Hold only our test client so it cannot
+            // destroy its surface before the compositor paints the pressed state.
+            void SignalClient(string signal)
+            {
+                using var command = Process.Start("kill", [signal, client.Id.ToString()])!;
+                command.WaitForExit();
+                if (command.ExitCode != 0) throw new Exception($"Cannot send {signal} to the test client");
+            }
+            SignalClient("-STOP");
+            try {
+                Input("mousedown", "1");
+                Until("default close button pressed", () => frame.ButtonColor(closeX, closeY, 0xd63b3b));
+            } finally {
+                SignalClient("-CONT");
+                Input("mouseup", "1");
+            }
+            if (!client.WaitForExit(10000) || client.ExitCode != 0)
+                throw new Exception("Default close button did not close the primary client");
+            client.Dispose();
+            client = null;
+            Input("mousemove", "700", "500");
+            Until("default close button reveals the second client", () => frame.Marker(0x4463bf) == start);
             Key("Super_L+Shift_L+q");
             if (!wm.WaitForExit(10000) || wm.ExitCode != 0 || File.Exists(socket))
                 throw new Exception("Compositor shutdown or IPC cleanup failed");
@@ -496,6 +527,30 @@ internal static class NestedValidation
                 if (Rgb(x, 10) != bar || Rgb(x, 50) != popup) return false;
             }
             return true;
+        }
+
+        internal int DefaultCloseRow(int x, int top)
+        {
+            Read();
+            int run = 0;
+            for (int y = top; y < top + 64; y++) {
+                // Require the button fill and adjacent titlebar padding in one frame.
+                bool inside = Rgb(x, y) == 0x8a1c1c && Rgb(x + 14, y) is 0x1f2430 or 0x2a2f3a;
+                run = inside ? run + 1 : 0;
+                if (run == 12) return y - 5;
+            }
+            return -1;
+        }
+
+        internal bool ButtonColor(int x, int y, int color)
+        {
+            Read();
+            int matching = 0;
+            // Sample an area inside the small button, since the cursor can cover its center.
+            for (int row = y - 4; row <= y + 4; row++)
+                for (int column = x - 4; column <= x + 4; column++)
+                    if (Rgb(column, row) == color && ++matching >= 12) return true;
+            return false;
         }
 
         internal int Marker(int color)

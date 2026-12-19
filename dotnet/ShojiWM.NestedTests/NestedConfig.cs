@@ -10,6 +10,7 @@ public sealed class NestedConfig : IWindowConfig
     private const string ProbeId = "shoji.decoration.probe";
     private readonly AnimationVariable slide = new("slide");
     private readonly WindowStateKey<string> markerColor = new("marker", "#1375cd");
+    private readonly WindowStateKey<bool> defaultDecoration = new("default-decoration", false);
     private bool reloaded;
     private ISignal<bool> tint = null!;
     private ISignal<bool> popupGreen = null!;
@@ -97,6 +98,11 @@ public sealed class NestedConfig : IWindowConfig
         });
         config.Key.Bind("raise", "Super+F9", () => stack.Raise(client!));
         config.Key.Bind("lower", "Super+F10", () => stack.Lower(client!));
+        config.Key.Bind("toggle-default-decoration", "Super+d", () => {
+            if (client is not { } window) return;
+            var useDefault = window.State(defaultDecoration);
+            useDefault.Value = !useDefault.Peek();
+        });
         const string wheelUpBinding = "recolor-wheel-up";
         const string wheelUpShortcut = "Super+WheelScrollUp";
         config.Key.Bind("recolor", "Super+F8", () => Recolor("#de3174"));
@@ -257,7 +263,8 @@ public sealed class NestedConfig : IWindowConfig
             };
         }
         var color = window.State(markerColor);
-        var primary = client is null || client.Id == window.Id;
+        var primary = client?.Id == window.Id;
+        var useDefaultDecoration = primary && window.State(defaultDecoration).Value;
         var bright = new ShaderUniformScalar(highlight.Map(on => on ? 1f : 0f));
         return new ManagedWindow {
             Transform = new() {
@@ -276,7 +283,7 @@ public sealed class NestedConfig : IWindowConfig
                 RectHeight = moved.Map(on => on ? 288d : 256),
                 ForceRectSize = moved,
             },
-            Children = [new WindowBorder {
+            Children = useDefaultDecoration ? [DefaultWindowComposition.Render(window)] : [new WindowBorder {
                 Children = [new Box {
                     Direction = LayoutDirection.Column,
                     Children = [
