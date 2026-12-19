@@ -400,6 +400,31 @@ Test("animation easing matches upstream presets, flat tangents and overshoot", (
     Sample(AnimationEasing.CubicBezier(.2, 2, .4, 2), 1.6395527643131247, .5);
 });
 
+Test("animation signals are lazy and coalesce frame notifications until read", () =>
+{
+    var updates = new RuntimeUpdates();
+    using var call = updates.Begin();
+    updates.Tick(new() { NowMs = 0, Due = [] });
+    var controller = updates.Animation(new("window"));
+    var variable = new AnimationVariable();
+    var signal = controller.Signal(variable);
+    var calls = 0;
+    signal.Subscribe(() => calls++);
+    controller.Set(variable, 2);
+    Check(calls == 0 && signal.Peek() == 2 && calls == 1);
+    controller.Start(variable, new() { Duration = 10, To = 4 });
+    updates.Tick(new() { NowMs = 2, Due = [] });
+    updates.Tick(new() { NowMs = 4, Due = [] });
+    Check(calls == 2 && signal.Value == 2.8 && calls == 3);
+    updates.Tick(new() { NowMs = 10, Due = [] });
+    Check(calls == 4 && signal.Peek() == 4 && calls == 5);
+    controller.Signal(new()).Subscribe(() => calls++);
+    updates.ForgetWindow("window");
+    call.Complete();
+    var graph = updates.Committed.Signals;
+    Check(graph.Subscriptions.IsEmpty && graph.Observations.IsEmpty && graph.Listeners.IsEmpty);
+});
+
 Test("animation tracks isolate owners, retarget, loop, stop and roll back", () =>
 {
     var updates = new RuntimeUpdates();
@@ -465,6 +490,7 @@ Test("animation tracks isolate owners, retarget, loop, stop and roll back", () =
         var currentLayerProgress = reopenedLayer.Signal(fade);
         ThrowsDisposed(() => progress.Subscribe(static () => { }));
         ThrowsDisposed(() => layerProgress.Subscribe(static () => { }));
+        Check(currentWindowProgress.Peek() == 0 && currentLayerProgress.Peek() == 0);
         int windowChanges = 0, layerChanges = 0;
         using (currentWindowProgress.Subscribe(() => windowChanges++))
         using (currentLayerProgress.Subscribe(() => layerChanges++)) {
@@ -614,6 +640,7 @@ Test("reanchoring respects animation ownership and synchronous retargeting", () 
     window.Start(stopped, new() { Duration = 100 });
     updates.Tick(new() { NowMs = 50, Due = [] });
     window.Stop(stopped);
+    Check(window.Signal(first).Peek() == .5);
     using (window.Signal(first).Subscribe(() => window.Start(second, new() { Duration = 100, From = 20, To = 40 })))
         updates.ReanchorAnimations("one", 50);
     updates.Tick(new() { NowMs = 75, Due = [] });
@@ -3037,6 +3064,7 @@ Test("window close detaches snapshot, animation and computed subscriptions", () 
         length.Subscribe(() => changes++);
         var animation = updates.Animation(new(snapshot.Id));
         var slide = new AnimationVariable("slide");
+        Check(animation.Signal(slide).Peek() == 0);
         animation.Signal(slide).Subscribe(() => changes++);
         animation.Start(slide, new() { From = 1, To = 2, Duration = 100 });
         Check(changes == 1);

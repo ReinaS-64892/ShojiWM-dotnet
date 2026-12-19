@@ -28,13 +28,20 @@ internal sealed partial class RuntimeUpdates
         }
     }
 
-    internal sealed class Progress(ulong id, ISignal<double> source) : IReadOnlySignal<double>
+    internal sealed class Progress(RuntimeUpdates owner, ulong id, ISignal<double> source) : IReadOnlySignal<double>
     {
         internal ulong Id => id;
         internal ISignal<double> Source => source;
-        public double Value => source.Value;
-        public double Peek() => source.Peek();
-        public IDisposable Subscribe(Action listener) => source.Subscribe(listener);
+        // Keep the public computed signal lazy. Controller reads must not
+        // initialize it or deliver a pending recomputation to its subscribers.
+        private Derived<double> Signal => field ??= new(owner, () => source.Value, this);
+        public double Value => Signal.Value;
+        public double Peek() => Signal.Peek();
+        public IDisposable Subscribe(Action listener)
+        {
+            ((ISource)source).CheckSubscription();
+            return Signal.Subscribe(listener);
+        }
     }
 
     internal sealed record Timeline(SignalTarget Target, Progress Track, double StartMs, double Duration,
@@ -66,7 +73,7 @@ internal sealed partial class RuntimeUpdates
             if (Find(variable) is { } track) return track;
             var runtime = owner;
             var key = (target, variable);
-            track = new(checked(++owner.nextTrack), owner.Create(0d));
+            track = new(owner, checked(++owner.nextTrack), owner.Create(0d));
             runtime.ScopeSources([track.Source], () => runtime.Graph.Tracks.GetValueOrDefault(key) == track);
             owner.Graph = owner.Graph with { Tracks = owner.Graph.Tracks.Add(key, track) };
             return track;
@@ -86,7 +93,7 @@ internal sealed partial class RuntimeUpdates
                 options.Repeat is { } repeat && !Enum.IsDefined(repeat))
                 throw new ArgumentOutOfRangeException(nameof(options));
             var track = Ensure(variable);
-            var from = options.From ?? track.Peek();
+            var from = options.From ?? track.Source.Peek();
             var now = NativeEntryPoint.FrameTime ?? owner.nowMs;
             var timeline = new Timeline(target, track, now, Math.Max(1, Math.Floor(options.Duration)), from, options);
             var graph = owner.Graph;
@@ -111,7 +118,7 @@ internal sealed partial class RuntimeUpdates
             if (!double.IsFinite(value)) throw new ArgumentOutOfRangeException(nameof(value));
             var track = Ensure(variable);
             owner.Graph = owner.Graph.WithoutTimeline(track.Id);
-            if (SignalValuesEqual(track.Peek(), value)) return;
+            if (SignalValuesEqual(track.Source.Peek(), value)) return;
             track.Source.Value = value;
             Invalidate();
         }

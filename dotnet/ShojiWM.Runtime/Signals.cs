@@ -71,7 +71,8 @@ internal sealed partial class RuntimeUpdates : ISignals, IWindowStateStore
             var sources = keys.Select(k => Local[k])
                 .Concat((removed.IsLayer ? LayerSources.GetValueOrDefault(removed.Id)?.Sources
                     : Windows.GetValueOrDefault(removed.Id)?.Sources) ?? [])
-                .Concat(tracks.Select(k => Tracks[k].Source)).ToArray();
+                .Concat(tracks.Select(k => Tracks[k].Source))
+                .Concat(tracks.Select(k => Tracks[k])).ToArray();
             var graph = WithReads(removed, ImmutableHashSet<object>.Empty).ForgetSuppressionTarget(removed);
             if (!removed.IsLayer) graph = graph.WithoutComponents(removed.Id);
             if (!removed.IsLayer)

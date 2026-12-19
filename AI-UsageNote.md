@@ -1161,6 +1161,8 @@ public CompositionNode RenderWindow(WaylandWindow window, RenderContext context)
 `Repeat` は省略で 1 回、`Loop` で繰り返し、`PingPong` で往復します。
 `Running` で実行中かを確認し、`Stop` で現在値を保持、`Set` で停止して値を指定できます。
 各フレームでは開始順に処理します。実行中の再指定では順番を維持し、停止・完了後の再開では末尾に回ります。
+`Signal` は同じ変数に対して同じ派生シグナルを返します。購読だけでは初回の読み取りまで通知しません。
+読み取り後は次の変更時に無効化を通知し、その後の変更を次の読み取りまでまとめます。再計算で値が変わるともう一度通知します。
 レイヤーの効果には `config.Layer` を保持して `Animation(layer).Signal(fade).Value` を読みます。
 数値と `ScheduleAnimation` の両方で `AnimationEasing` の `Linear`、`Ease`、`EaseIn`、
 `EaseOut`、`EaseInOut`、`EaseOutCubic`、`EaseInOutCubic`、`EaseOutExpo`、
