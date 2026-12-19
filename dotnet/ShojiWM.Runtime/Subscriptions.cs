@@ -118,7 +118,7 @@ internal sealed partial class RuntimeUpdates
         foreach (var source in old.Except(inputs)) Listen(source, invalidate, false);
         foreach (var source in inputs.Except(old)) Listen(source, invalidate, true);
         Graph = Graph with { Observations = Graph.Observations.SetItem(signal, new(result.Value, inputs, invalidate)) };
-        if (notify && (previous is null || !EqualityComparer<T>.Default.Equals((T)previous.Value!, result.Value)))
+        if (notify && (previous is null || !SignalValuesEqual((T)previous.Value!, result.Value)))
             Notify(signal);
     }
 }

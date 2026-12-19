@@ -2782,6 +2782,66 @@ Test("aborted window removal restores subscription ownership", () =>
     Check(updates.Committed.Signals.Subscriptions.IsEmpty);
 });
 
+Test("floating-point signals distinguish signed zero and coalesce NaN payloads", () =>
+{
+    VerifyRepresentations(0d, BitConverter.Int64BitsToDouble(long.MinValue), double.NaN,
+        BitConverter.Int64BitsToDouble(0x7ff8_0000_0000_0001), double.IsNegative);
+    VerifyRepresentations(0f, BitConverter.Int32BitsToSingle(int.MinValue), float.NaN,
+        BitConverter.Int32BitsToSingle(0x7fc0_0001), float.IsNegative);
+    VerifyRepresentations((Half)0, BitConverter.Int16BitsToHalf(short.MinValue), Half.NaN,
+        BitConverter.Int16BitsToHalf(0x7e01), Half.IsNegative);
+
+    void VerifyRepresentations<T>(T positiveZero, T negativeZero, T nan, T otherNan, Func<T, bool> isNegative)
+        where T : struct
+    {
+        Verify(positiveZero, negativeZero, nan, otherNan, isNegative);
+        Verify<object>(positiveZero, negativeZero, nan, otherNan, value => isNegative((T)value));
+        Verify<T?>(positiveZero, negativeZero, nan, otherNan, value => isNegative(value.GetValueOrDefault()));
+    }
+
+    void Verify<T>(T positiveZero, T negativeZero, T nan, T otherNan, Func<T, bool> isNegative)
+    {
+        var updates = new RuntimeUpdates();
+        using var call = updates.Begin();
+        var writable = updates.Create(positiveZero);
+        var writes = 0;
+        writable.Subscribe(() => writes++);
+        writable.Value = positiveZero;
+        Check(writes == 0);
+        writable.Value = negativeZero;
+        Check(writes == 1 && isNegative(writable.Peek()));
+        writable.Value = positiveZero;
+        Check(writes == 2 && !isNegative(writable.Peek()));
+        writable.Value = nan;
+        Check(writes == 3);
+        writable.Value = otherNan;
+        Check(writes == 3);
+
+        T[] values = [positiveZero, negativeZero, positiveZero, nan, otherNan];
+        var index = updates.Create(0);
+        var computed = updates.Computed(() => values[index.Value]);
+        _ = computed.Peek();
+        var notifications = 0;
+        computed.Subscribe(() => notifications++);
+        Select(1, changed: true);
+        Check(isNegative(computed.Peek()));
+        Select(2, changed: true);
+        Check(!isNegative(computed.Peek()));
+        Select(3, changed: true);
+        Select(4, changed: false);
+        call.Complete();
+
+        void Select(int next, bool changed)
+        {
+            var previous = notifications;
+            index.Value = next;
+            Check(notifications == previous + 1);
+            _ = computed.Peek();
+            Check(notifications == previous + (changed ? 2 : 1));
+        }
+    }
+});
+
 Test("window close detaches snapshot, animation and computed subscriptions", () =>
 {
     var updates = new RuntimeUpdates();

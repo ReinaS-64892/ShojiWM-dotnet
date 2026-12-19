@@ -181,6 +181,20 @@ internal sealed partial class RuntimeUpdates : ISignals, IWindowStateStore
         foreach (ISource source in sources) source.CheckSubscription();
     }
 
+    private static bool SignalValuesEqual<T>(T left, T right)
+    {
+        // Default equality already coalesces NaNs. Object.is additionally
+        // distinguishes the two zeros, including in nullable and boxed signals.
+        if (!EqualityComparer<T>.Default.Equals(left, right)) return false;
+        if (left is double d && d == 0 && right is double otherDouble)
+            return double.IsNegative(d) == double.IsNegative(otherDouble);
+        if (left is float f && f == 0 && right is float otherFloat)
+            return float.IsNegative(f) == float.IsNegative(otherFloat);
+        if (left is Half h && h == Half.Zero && right is Half otherHalf)
+            return Half.IsNegative(h) == Half.IsNegative(otherHalf);
+        return true;
+    }
+
     private sealed class Source<T>(RuntimeUpdates owner, T initial, bool component = false,
         (string Window, object Key)? local = null) : ISignal<T>, ISource
     {
@@ -201,7 +215,7 @@ internal sealed partial class RuntimeUpdates : ISignals, IWindowStateStore
             set {
                 owner.CheckActive();
                 CheckMounted();
-                if (EqualityComparer<T>.Default.Equals(Peek(), value)) return;
+                if (SignalValuesEqual(Peek(), value)) return;
                 var graph = owner.Graph;
                 owner.Graph = graph with { Values = graph.Values.SetItem(this, new(++owner.nextVersion, value)) };
                 owner.SignalChanged(this);
