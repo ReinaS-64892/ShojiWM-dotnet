@@ -210,11 +210,26 @@ internal sealed partial class RuntimeUpdates
         public void UseEffect(Func<Action?> run, params object?[] dependencies) => Queue(Phase.Effect, run, dependencies);
         public void OnCleanup(Action cleanup) => Queue(Phase.Cleanup, () => cleanup, []);
 
+        private static bool SameDependencies(object?[] previous, object?[] next)
+        {
+            if (previous.Length != next.Length) return false;
+            for (var i = 0; i < previous.Length; i++) {
+                var left = previous[i];
+                var right = next[i];
+                if (ReferenceEquals(left, right)) continue;
+                if (left is null || right is null) return false;
+                var type = left.GetType();
+                if (type != right.GetType() || (!type.IsValueType && left is not string) ||
+                    !SignalValuesEqual<object?>(left, right)) return false;
+            }
+            return true;
+        }
+
         private void Queue(Phase phase, Func<Action?> run, object?[] dependencies)
         {
             var old = Prior<EffectSlot>();
             if (old is not null && old.Kind != phase) throw new InvalidOperationException("Component hook order changed");
-            if (phase != Phase.Cleanup && old is not null && old.Dependencies.SequenceEqual(dependencies)) {
+            if (phase != Phase.Cleanup && old is not null && SameDependencies(old.Dependencies, dependencies)) {
                 Save(old);
                 return;
             }
@@ -225,7 +240,7 @@ internal sealed partial class RuntimeUpdates
         public T UseMemo<T>(Func<T> compute, params object?[] dependencies)
         {
             var memo = Prior<Memo<T>>();
-            if (memo is null || !memo.Dependencies.SequenceEqual(dependencies))
+            if (memo is null || !SameDependencies(memo.Dependencies, dependencies))
                 memo = new(compute(), [.. dependencies]);
             return Save(memo).Value;
         }

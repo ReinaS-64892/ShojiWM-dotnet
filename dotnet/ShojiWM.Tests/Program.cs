@@ -2466,6 +2466,42 @@ Test("component effects run after render in phase order and release on removal, 
     Check(config.Log.Count == count);
 });
 
+Test("component dependencies use identity for references and SameValue for numbers", () =>
+{
+    var config = new ComponentDependencyConfig();
+    using var session = new RuntimeSession(config);
+    session.LifecycleEnable(new("initial"));
+
+    var first = new ComponentDependencyConfig.Record(42);
+    var equal = new ComponentDependencyConfig.Record(42);
+    Check(first == equal && !ReferenceEquals(first, equal));
+    Render(first, 1);
+    Render(first, 1);
+    Render(equal, 2);
+    Render(equal, 2);
+
+    var text = new string('x', 3);
+    var equalText = new string('x', 3);
+    Check(text == equalText && !ReferenceEquals(text, equalText));
+    Render(text, 3);
+    Render(equalText, 3);
+    Render(double.NaN, 4);
+    Render(BitConverter.Int64BitsToDouble(0x7ff8_0000_0000_0001), 4);
+    Render(0d, 5);
+    var negativeZero = BitConverter.Int64BitsToDouble(long.MinValue);
+    Render(negativeZero, 6);
+    Render(negativeZero, 6);
+    Render(0d, 7);
+
+    void Render(object dependency, int runs)
+    {
+        config.Dependency = dependency;
+        var result = session.Evaluate(Evaluate());
+        Check(result.Node.Props.Text == runs.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Check(config.MemoRuns == runs && config.EffectRuns == runs && config.LayoutRuns == runs);
+    }
+});
+
 Test("preconfigured components retain state, refs and memos through the first live render", () =>
 {
     var config = new ComponentConfig { Keys = "a" };
@@ -3821,6 +3857,22 @@ sealed class ComponentEffectConfig : IWindowConfig
             return new Label { Text = ready.Value ? "ready" : "waiting" };
         });
     }
+}
+
+sealed class ComponentDependencyConfig : IWindowConfig
+{
+    internal sealed record Record(int Value);
+    public object? Dependency { get; set; }
+    public int MemoRuns { get; private set; }
+    public int EffectRuns { get; private set; }
+    public int LayoutRuns { get; private set; }
+
+    public CompositionNode RenderWindow(WaylandWindow window, RenderContext context) => new Component(hooks => {
+        var memo = hooks.UseMemo(() => ++MemoRuns, Dependency);
+        hooks.UseEffect(() => EffectRuns++, Dependency);
+        hooks.UseLayoutEffect(() => LayoutRuns++, Dependency);
+        return new Label { Text = memo.ToString(System.Globalization.CultureInfo.InvariantCulture) };
+    });
 }
 
 sealed class ComponentConfig : IWindowConfig
