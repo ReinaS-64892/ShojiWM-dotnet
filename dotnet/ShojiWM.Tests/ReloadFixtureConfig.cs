@@ -452,7 +452,7 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
         }
         if (window.Id == "preconfigure") return new WindowBorder { Children = [
             new Component(hooks => {
-                var changes = hooks.UseState(0);
+                var changes = hooks.UseState((Count: 0, Title: window.Snapshot.Title));
                 if (!context.IsPreview) {
                     window.Focus();
                     lastWindow!.Minimize();
@@ -460,13 +460,13 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
                 hooks.UseEffect(() => {
                     window.Focus();
                     lastWindow!.Maximize();
-                    var subscription = window.Signals.Title.Subscribe(() => changes.Value++);
+                    var subscription = window.Signals.Title.Subscribe(() => changes.Value = (changes.Value.Count + 1, window.Title));
                     return () => {
                         subscription.Dispose();
                         Trace("preconfigure-cleanup");
                     };
                 });
-                return new Label { Text = $"changes={changes.Value}" };
+                return new Label { Text = $"changes={changes.Value.Count}/{changes.Value.Title}" };
             }),
             new ClientWindow(),
         ] };
@@ -476,14 +476,14 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
                 new Label(signals!.Computed(() => window.Animation.Signal(fade).Value.ToString(System.Globalization.CultureInfo.InvariantCulture))),
                 new ClientWindow(),
             ] };
-        if (window.Title == "reload-state")
+        if (window.Snapshot.Title == "reload-state")
             return new WindowBorder { Children = [
                 new Label { Text = $"{saved.Generation}/{saved.Name}{savedCount}" }, new ClientWindow(),
             ] };
         if (context.IsPreview) processes?.Spawn(ProcessSpec.Exec("preview"));
         if (failure == "tree") return new WindowBorder();
         if (failure == "render") throw new InvalidOperationException("fixture render failure");
-        if (window.Title == "move-button") {
+        if (window.Snapshot.Title == "move-button") {
             var step = window.State(handlerPosition);
             return new ManagedWindow {
                 Signals = new() { ZIndex = step },
@@ -494,17 +494,17 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
                 ] }],
             };
         }
-        if (window.Title.StartsWith("buttons-", StringComparison.Ordinal)) {
+        if (window.Snapshot.Title.StartsWith("buttons-", StringComparison.Ordinal)) {
             var button = new Button {
                 Id = "focus", Key = "先頭", OnClick = window.Focus,
                 OnHoverChange = hovered => { if (hovered) window.Maximize(); else window.Unmaximize(); },
                 OnActiveChange = active => { if (active) window.Fullscreen(); else window.Unfullscreen(); },
             };
             var other = new Button { Key = "other", OnClick = window.Close };
-            return new Fragment { Children = window.Title == "buttons-first"
+            return new Fragment { Children = window.Snapshot.Title == "buttons-first"
                 ? [button, other, new ClientWindow()] : [other, button, new ClientWindow()] };
         }
-        if (window.Title == "image-fixture")
+        if (window.Snapshot.Title == "image-fixture")
             return new WindowBorder { Children = [
                 new AppIcon { Id = "app", Style = new() { Width = 16, Height = 16 } },
                 new Image { Src = "画像.png" },
@@ -514,7 +514,7 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
                 new Label { Text = window.Title, Style = new() { FontWeight = 550 } },
                 new ClientWindow(),
             ] };
-        if (window.Title.StartsWith("shader-", StringComparison.Ordinal)) {
+        if (window.Snapshot.Title.StartsWith("shader-", StringComparison.Ordinal)) {
             var state = new StateTexture { Name = "history", Format = "rgba16f", Scale = .5f };
             var intensity = window.Signals.Title.Map(title => title == "shader-bright" ? .8f : .4f);
             return new ShaderEffect {
@@ -548,7 +548,7 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
                 Children = [new ClientWindow()],
             };
         }
-        if (window.Title == "reject-native-render")
+        if (window.Snapshot.Title == "reject-native-render")
             return new WindowBorder { Children = [
                 new Label { Text = "rejected", Style = new() { FontWeight = "invalid" } },
                 new ClientWindow(), new Button { OnClick = window.Focus }

@@ -1972,9 +1972,9 @@ fn exercise_preconfigured_component(
     evaluate(runtime, &window);
     window.id = "preconfigure".into();
     for (title, preview, expected) in [
-        ("opening", true, "changes=0"),
-        ("sizing", true, "changes=1"),
-        ("visible", false, "changes=2"),
+        ("opening", true, "changes=0/opening"),
+        ("sizing", true, "changes=1/sizing"),
+        ("visible", false, "changes=2/visible"),
     ] {
         window.title = title.into();
         let request = RuntimeRequest::Decoration(DecorationRequest::Evaluate {

@@ -40,7 +40,7 @@ public sealed record RenderContext(
     IReadOnlyDictionary<string, WaylandOutputSnapshot> Displays,
     IReadOnlyDictionary<string, RuntimeInputDeviceSnapshot> Inputs);
 
-/// A snapshot and commands for this turn, with live properties under Signals.
+/// Window commands and live properties, with the original snapshot for this turn.
 public sealed class WaylandWindow(WaylandWindowSnapshot snapshot, Action<RuntimeWindowAction> emit, Action<ulong>? setCloseDuration = null)
 {
     public WaylandWindowSnapshot Snapshot { get; } = snapshot;
@@ -63,14 +63,20 @@ public sealed class WaylandWindow(WaylandWindowSnapshot snapshot, Action<Runtime
         set => Signals.Transform = value ?? throw new ArgumentNullException(nameof(value));
     }
     public string Id => Snapshot.Id;
-    public string Title => Snapshot.Title;
-    public string? AppId => Snapshot.AppId;
-    public WindowIconSnapshot? Icon => Snapshot.Icon;
-    public DecorationInteractionSnapshot Interaction => Snapshot.Interaction;
-    public bool IsFocused => Snapshot.IsFocused;
-    public bool IsFloating => Snapshot.IsFloating;
-    public bool IsMaximized => Snapshot.IsMaximized;
-    public bool IsFullscreen => Snapshot.IsFullscreen;
+    public string Title => Signals.Title.Value;
+    public string? AppId => Signals.AppId.Value;
+    public WindowIconSnapshot? Icon => Signals.Icon.Value;
+    public DecorationInteractionSnapshot Interaction => Signals.Interaction.Value;
+    public bool IsFocused => Signals.IsFocused.Value;
+    public bool IsFloating => Signals.IsFloating.Value;
+    public bool IsMaximized => Signals.IsMaximized.Value;
+    public bool IsFullscreen => Signals.IsFullscreen.Value;
+    public bool IsXwayland => Signals.IsXwayland.Value;
+    public WindowSizeConstraintsSnapshot SizeConstraints => Signals.SizeConstraints.Value;
+    public bool IsResizable => Signals.IsResizable.Value;
+    public bool IsTransient => Signals.IsTransient.Value;
+    public string? ParentId => Signals.ParentId.Value;
+    public WindowDecorationStateSnapshot Decoration => Signals.Decoration.Value;
     public WindowPositionSnapshot Position => Signals.Position.Value;
     /// The most recent managed placement, falling back to the live compositor rect.
     public WindowPositionSnapshot Rect => Signals.EffectiveRect;

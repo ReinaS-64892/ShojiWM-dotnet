@@ -754,8 +754,10 @@ public CompositionNode RenderWindow(WaylandWindow window, RenderContext context)
 
 ### ウィンドウ情報を購読する
 
-`window.Title` はその呼び出しの値です。`window.Signals.Title` は同じウィンドウの
-次のスナップショットでも更新される読み取り専用シグナルです。
+`Open` で保持した `window` でも、`window.Title` や `window.IsFocused` は最新の値を返します。
+描画中に読むと、その値の変更時に読み取った箇所が再評価されます。
+従来どおり参照を受け取った時点の値を使うには `window.Snapshot.Title` を指定します。
+`window.Signals.Title` は購読やラベルへの直接指定に使える読み取り専用シグナルです。
 例えば次の設定では、タイトル変更時にラベルだけを更新します。
 
 ```csharp
@@ -909,7 +911,7 @@ return new WindowBorder {
             Key = "caption",
             ReactiveChildren = new(() => [
                 new Label { Text = $"{window.Title} · {title.Value}" }
-            ], Inputs: window.Title)
+            ])
         },
         new ClientWindow()
     ]
@@ -919,7 +921,7 @@ return new WindowBorder {
 キャッシュ評価とハンドラー実行時は、同じウィンドウ・ノードパス・描画メソッドについて、
 読んだシグナルと `Inputs` が同じなら前回の子要素とコールバックを再利用します。
 シグナル以外の値を参照するときは、コールバックで使う値も含めて `Inputs` に渡してください。
-複数なら `(window.Title, window.IsFocused)` などのタプルを使えます。比較には `Equals` を使います。
+複数なら `(window.Snapshot.Title, window.Snapshot.IsFocused)` などのタプルを使えます。比較には `Equals` を使います。
 同じノードに空でない `Children` と `ReactiveChildren` を同時に指定することはできません。
 
 通常の全評価と強制再評価では再構築し、プレビューは本描画のキャッシュを更新しません。
@@ -941,10 +943,10 @@ return new WindowBorder {
 
 ### ルートの再構築を省く
 
-上の例で、シグナル以外に使う値がウィンドウ名だけなら、設定クラスに次を追加します。
+上の例のように、描画に使う可変の値をすべてシグナルから読むなら、設定クラスに次を追加します。
 
 ```csharp
-public object WindowRenderInputs(WaylandWindow window, RenderContext context) => window.Title;
+public object WindowRenderInputs(WaylandWindow window, RenderContext context) => true;
 ```
 
 キャッシュ評価とハンドラー実行時に、戻り値が前回と等しく、ルートで読んだシグナルにも

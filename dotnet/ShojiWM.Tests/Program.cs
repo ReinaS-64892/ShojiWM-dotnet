@@ -1986,6 +1986,61 @@ Test("live window signals survive equivalent snapshots, previews and failed publ
     Check(config.Roots == 2 && !ReferenceEquals(config.Live, signals));
 });
 
+Test("retained windows expose current properties while snapshots and rejected renders stay isolated", () =>
+{
+    var changedJson = System.Text.Json.Nodes.JsonNode.Parse(fixture)!;
+    changedJson["title"] = "Updated";
+    changedJson["appId"] = "other";
+    changedJson["isFocused"] = false;
+    changedJson["isFloating"] = false;
+    changedJson["isMaximized"] = true;
+    changedJson["isFullscreen"] = true;
+    changedJson["isXwayland"] = true;
+    changedJson["isTransient"] = true;
+    changedJson["isResizable"] = false;
+    changedJson["parentId"] = "parent";
+    changedJson["sizeConstraints"] = System.Text.Json.Nodes.JsonNode.Parse("""{"min":{"width":320,"height":200},"max":null}""");
+    changedJson["decoration"]!["protocol"] = "xwayland";
+    changedJson["decoration"]!["mode"] = "client";
+    changedJson["icon"] = System.Text.Json.Nodes.JsonNode.Parse("""{"name":"other","bytes":[1,2]}""");
+    changedJson["interaction"]!["hoveredIds"]!.AsArray().Add("close");
+    var changed = Parse<WaylandWindowSnapshot>(changedJson.ToJsonString());
+
+    var config = new DirectWindowPropertiesConfig();
+    using var session = new RuntimeSession(config);
+    session.LifecycleEnable(new("initial"));
+    var first = session.Evaluate(Evaluate());
+    var retained = config.Opened!;
+    CheckProperties(snapshot);
+    var result = session.EvaluateCached(Cached() with { Snapshot = changed, TreeId = first.TreeId });
+    Check(!result.ReuseTree && result.Node.Props.Text == "Updated:False" && config.Renders == 2);
+    CheckProperties(changed);
+
+    var cached = Cached() with { Snapshot = changed, TreeId = result.TreeId };
+    Check(Failure(() => session.Publish<EvaluateCachedRequest, int>(snapshot.Id, cached with { Snapshot = snapshot }, (s, r) => {
+        Check(s.EvaluateCached(r).Node.Props.Text == $"{snapshot.Title}:True");
+        CheckProperties(snapshot);
+        throw new InvalidOperationException("rejected");
+    })) == "rejected");
+    CheckProperties(changed);
+    Check(session.EvaluateCached(cached) is { ReuseTree: true, Node.Props.Text: "Updated:False" });
+    Check(config.Renders == 3);
+
+    void CheckProperties(WaylandWindowSnapshot expected)
+    {
+        Check(ReferenceEquals(retained.Snapshot, snapshot));
+        Check(retained.Title == expected.Title && retained.AppId == expected.AppId);
+        Check(retained.IsFocused == expected.IsFocused && retained.IsFloating == expected.IsFloating);
+        Check(retained.IsMaximized == expected.IsMaximized && retained.IsFullscreen == expected.IsFullscreen);
+        Check(retained.IsXwayland == expected.IsXwayland && retained.IsTransient == expected.IsTransient);
+        Check(retained.IsResizable == expected.IsResizable && retained.ParentId == expected.ParentId);
+        Check(retained.SizeConstraints == expected.SizeConstraints && retained.Decoration == expected.Decoration);
+        Check((retained.Icon is null) == (expected.Icon is null) && retained.Icon?.Name == expected.Icon?.Name);
+        Check((retained.Icon?.Bytes ?? []).SequenceEqual(expected.Icon?.Bytes ?? []));
+        Check(retained.Interaction.HoveredIds.SequenceEqual(expected.Interaction.HoveredIds));
+    }
+});
+
 Test("window signal effects ignore equal icon and interaction contents and detach on close", () =>
 {
     var updates = new RuntimeUpdates();
@@ -3560,6 +3615,21 @@ sealed class LiveWindowConfig : IWindowConfig
             Roots++;
         }
         return new Label(window.Signals.Title);
+    }
+}
+
+sealed class DirectWindowPropertiesConfig : IWindowConfig
+{
+    public WaylandWindow? Opened { get; private set; }
+    public int Renders { get; private set; }
+
+    public void Configure(IConfigBuilder config) => config.Events.Open += window => Opened = window;
+    public object WindowRenderInputs(WaylandWindow window, RenderContext context) => true;
+
+    public CompositionNode RenderWindow(WaylandWindow window, RenderContext context)
+    {
+        Renders++;
+        return new Label { Text = $"{window.Title}:{window.IsFocused}" };
     }
 }
 
