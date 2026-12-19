@@ -20,6 +20,45 @@ cargo run -- --dev
 通常起動時は `--runtime-dir` で `ShojiWM.Runtime.dll` を含むディレクトリを指定できます。
 `--decoration-runtime` で bootstrap DLL を指定した場合はそちらを優先します。
 
+## C# だけでデスクトップを設定する
+
+[DesktopConfig.cs](dotnet/ShojiWM.Desktop/DesktopConfig.cs) は、標準装飾付きのフローティング WM として使える設定例です。
+リポジトリのルートで次のように起動します。設定のビルドと再読み込みには .NET 10 SDK が必要です。
+
+```sh
+dotnet build dotnet/ShojiWM.Runtime -c Release
+TERMINAL=foot cargo run -- --dev --config "$PWD/dotnet/ShojiWM.Desktop/ShojiWM.Desktop.csproj"
+```
+
+`TERMINAL` はインストール済みの端末の実行ファイル名または絶対パスにします。
+引数を指定する場合は設定内の `ProcessSpec.Exec` に分けて渡します。
+キーやワークスペースを変えるには `DesktopConfig.cs` を編集し、Super+Shift+R で再読み込みします。
+
+| 操作 | キー |
+|---|---|
+| 端末を起動 | Super+Return |
+| ワークスペースを選択 | Super+1〜4 |
+| ウィンドウを指定したワークスペースに移動し、現在の画面に留まる | Super+Shift+1〜4 |
+| 表示中の次のウィンドウにフォーカス | Super+Tab |
+| 最大化を切り替え | Super+M |
+| 全画面を切り替え | Super+F |
+| ウィンドウを閉じる | Super+W |
+| 移動・リサイズ | Super+左ドラッグ・右ドラッグ |
+| WM を終了 | Super+Shift+Q |
+
+再読み込み時には選択中のワークスペースと各ウィンドウの割り当てを引き継ぎます。
+ワークスペースは全出力で共通の1グループです。パネルやランチャーは自動起動しません。
+必要な常駐アプリは `Configure` 内の `config.Process.Service` で登録できます。
+
+### 対応範囲と制約
+
+- 設定は C# だけで記述できます。起動と描画には Rust の ShojiWM と .NET ランタイムを使います。
+- 標準の `AppIcon` はクライアントのアイコンを表示します。ノードごとに別の画像を使う場合は `Image` を指定します。
+- 上流の winit ではレイヤーとポップアップの `Replace` に入力画像が渡りません。背景効果の `Behind` は仮想画面で検証しています。
+- パネルや壁紙がない状態で最後の窓を閉じると、winit ではクライアントの正常終了後も直前の画像が残ることがあります。[上流の描画処理](ShojiWM/src/shojiwm_lib/src/backend/winit.rs) は描画要素がないフレームを送出しません。
+- 空文字への変更で以前の文字が残る場合は、ラベル自体をツリーから外してください。
+- 仮想画面の検証は単一出力の Wayland とソフトウェア描画が対象です。XWayland、複数出力、実機の入力機器と GPU での動作は未検証です。
+
 ## 上流と同じ標準装飾を使う
 
 [上流の標準装飾](ShojiWM/packages/shoji_wm/src/default-composition.tsx) は、C# では次のように選べます。
@@ -233,6 +272,11 @@ Linux で `Xvfb`、`xdotool`、`weston-simple-shm` を PATH に用意し、Mesa 
 ```sh
 dotnet run --project tools/ShojiWM.Tools.csproj -- validate-nested
 ```
+
+通常の検証後に、同じ仮想画面で `ShojiWM.Desktop` を起動します。
+`TERMINAL` にテスト用の Wayland クライアントを指定し、キーによる起動、ワークスペースの切り替え、
+外部からの選択、窓の移動と終了を確認します。最後の窓が閉じた後は、透明なレイヤーを表示して
+次の描画に閉じた窓が残っていないことを検証します。
 
 専用の Xvfb と一時ディレクトリで ShojiWM の winit バックエンドを起動し、
 `dotnet/ShojiWM.NestedTests` の C# 設定と実際の Wayland クライアントを使います。
