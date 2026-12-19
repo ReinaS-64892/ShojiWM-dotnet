@@ -46,6 +46,8 @@ TERMINAL=foot cargo run -- --dev --config "$PWD/dotnet/ShojiWM.Desktop/ShojiWM.D
 | 移動・リサイズ | Super+左ドラッグ・右ドラッグ |
 | WM を終了 | Super+Shift+Q |
 
+フォーカス中の窓がないときは、現在のワークスペースに新しい窓が初めて表示された時点でフォーカスを要求します。
+プレビューや再読み込みで復元した窓には、この要求を送りません。
 再読み込み時には選択中のワークスペースと各ウィンドウの割り当てを引き継ぎます。
 ワークスペースは全出力で共通の1グループです。パネルやランチャーは自動起動しません。
 必要な常駐アプリは `Configure` 内の `config.Process.Service` で登録できます。
@@ -264,6 +266,10 @@ native response allocation が一回であることは回帰テストでも検�
 コンパイル失敗後は修正を保存すると再試行します。手動 reload と同じく
 `ReloadReady` で compositor に通知し、反映時にだけ世代を切り替えます。
 
+`validate` の [ランチャー統合テスト](tests/runtime.rs) では、開発モードで
+`ShojiWM.Desktop.csproj` をビルドし、2つの窓を別々のワークスペースに割り当てて設定を再読み込みします。
+再読み込み前後と切り替え後の各窓について、所属先、表示状態、入力の可否を確認します。
+
 ## 仮想画面での統合検証
 
 Linux で `Xvfb`、`xdotool`、`weston-simple-shm` を PATH に用意し、Mesa のソフトウェア描画と
@@ -274,7 +280,7 @@ dotnet run --project tools/ShojiWM.Tools.csproj -- validate-nested
 ```
 
 通常の検証後に、同じ仮想画面で `ShojiWM.Desktop` を起動します。
-`TERMINAL` にテスト用の Wayland クライアントを指定し、キーによる起動、ワークスペースの切り替え、
+`TERMINAL` にテスト用の Wayland クライアントを指定し、キーによる起動と直後のフォーカス表示、ワークスペースの切り替え、
 外部からの選択、窓の移動と終了を確認します。最後の窓が閉じた後は、透明なレイヤーを表示して
 次の描画に閉じた窓が残っていないことを検証します。
 

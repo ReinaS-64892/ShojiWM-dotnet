@@ -1055,6 +1055,69 @@ fn test_window() -> WaylandWindowSnapshot {
 
 #[test]
 #[ignore = "requires .NET 10 SDK and the built development runtime"]
+fn desktop_project_restores_workspace_assignments_across_reload() {
+    let host = RuntimeHost::detached();
+    let mut runtime = DotNetLauncher.launch(LaunchContext {
+        config_path: Some(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("dotnet/ShojiWM.Desktop/ShojiWM.Desktop.csproj"),
+        ),
+        runtime_dir: None,
+        dev: true,
+        extra: BTreeMap::new(),
+        host: host.clone(),
+    });
+    runtime.preload().unwrap();
+    runtime.enable().unwrap();
+    let runtime = runtime.as_mut();
+    let check = |runtime: &mut dyn ConfigRuntime,
+                 window: &WaylandWindowSnapshot,
+                 workspace: &str,
+                 visible: bool| {
+        let RuntimeReply::Evaluation(result) = runtime
+            .request(
+                0.,
+                RuntimeRequest::Decoration(DecorationRequest::Evaluate {
+                    window,
+                    preview: false,
+                }),
+            )
+            .unwrap()
+        else {
+            panic!("missing evaluation")
+        };
+        let managed = result.managed_window;
+        assert_eq!(managed.workspace.unwrap(), workspace);
+        assert_eq!(managed.visible, visible);
+        assert_eq!(managed.interactive, visible);
+    };
+    let mut first = test_window();
+    check(runtime, &first, "1", true);
+    for id in ["workspace-move-3", "workspace-select-2"] {
+        assert!(
+            matches!(runtime.request(0., key(id)).unwrap(), RuntimeReply::KeyBinding(reply) if reply.invoked)
+        );
+    }
+    first.is_focused = false;
+    let second = WaylandWindowSnapshot {
+        id: "2".into(),
+        ..test_window()
+    };
+    check(runtime, &first, "3", false);
+    check(runtime, &second, "2", true);
+    reload(runtime, &host).unwrap();
+    check(runtime, &first, "3", false);
+    check(runtime, &second, "2", true);
+    assert!(
+        matches!(runtime.request(0., key("workspace-select-3")).unwrap(), RuntimeReply::KeyBinding(reply) if reply.invoked)
+    );
+    check(runtime, &first, "3", true);
+    check(runtime, &second, "2", false);
+    runtime.shutdown();
+}
+
+#[test]
+#[ignore = "requires .NET 10 SDK and the built development runtime"]
 fn dev_boot_builds_and_renders_default_config_without_overrides() {
     use shojiwm_lib::runtime_api::{RuntimeBoot, cli::CommonArgs};
     let args = CommonArgs {
