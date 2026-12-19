@@ -460,7 +460,7 @@ internal static class NestedValidation
             Activate("1", "2", 4);
             Input("search", "--sync", "--onlyvisible", "--name", "^Smithay$", "windowfocus", "--sync");
             Key("Super_L+Return");
-            Until("desktop launches the configured terminal on workspace 2", Decorated);
+            Until("desktop launches and focuses the configured terminal on workspace 2", () => frame.Marker(0x1f2430) >= 0);
             Key("Super_L+1");
             Until("desktop workspace shortcut hides the terminal", () => !Decorated());
             Activate("1", "2", 4);

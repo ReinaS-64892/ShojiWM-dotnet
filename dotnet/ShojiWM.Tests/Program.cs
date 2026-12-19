@@ -997,6 +997,51 @@ Test("desktop keys operate on the focused visible window and preserve workspace 
     }
 });
 
+Test("desktop requests focus on the first commit of an unfocused new workspace window", () =>
+{
+    using var session = new RuntimeSession(new DesktopConfig());
+    session.LifecycleEnable(new("initial"));
+    Check(session.InvokeKeyBinding(new("workspace-select-3")) is { Invoked: true, Actions.Count: 0 });
+
+    var first = UnfocusedWindow("1");
+    Check(session.EvaluatePreview(Preview(first)) is {
+        ManagedWindow: { WorkspaceName: "3", Visible: true }, Actions.Count: 0,
+    });
+    Check(session.EvaluatePreview(Preview(first)).Actions.Count == 0);
+    Check(session.Evaluate(Evaluate(first)) is {
+        ManagedWindow: { WorkspaceName: "3", Visible: true },
+        Actions: [{ WindowId: "1", Action: WaylandWindowAction.Focus }],
+    });
+    Check(session.Evaluate(Evaluate(first)).Actions.Count == 0);
+
+    session.EvaluateCached(Cached() with { Snapshot = snapshot });
+    var second = UnfocusedWindow("2");
+    Check(session.Evaluate(Evaluate(second)) is {
+        ManagedWindow: { WorkspaceName: "3", Visible: true }, Actions.Count: 0,
+    });
+
+    var persisted = session.CaptureReloadState();
+    Check(persisted is { Count: > 0 });
+    using var replacement = new RuntimeSession(new DesktopConfig());
+    replacement.LifecycleEnable(new("reload"), persisted);
+    Check(replacement.EvaluatePreview(Preview(first)).Actions.Count == 0);
+    Check(replacement.Evaluate(Evaluate(first)) is {
+        ManagedWindow: { WorkspaceName: "3", Visible: true }, Actions.Count: 0,
+    });
+    Check(replacement.Evaluate(Evaluate(UnfocusedWindow("3"))) is {
+        ManagedWindow: { WorkspaceName: "3", Visible: true },
+        Actions: [{ WindowId: "3", Action: WaylandWindowAction.Focus }],
+    });
+
+    WaylandWindowSnapshot UnfocusedWindow(string id)
+    {
+        var json = System.Text.Json.Nodes.JsonNode.Parse(fixture)!;
+        json["id"] = id;
+        json["isFocused"] = false;
+        return Parse<WaylandWindowSnapshot>(json.ToJsonString());
+    }
+});
+
 Test("example reuses a tree only while title, application and focus match", () =>
 {
     using var session = new RuntimeSession(new ExampleConfig());

@@ -20,6 +20,7 @@ public sealed class DesktopConfig : IWindowConfig
             restoredWorkspaces.TryGetValue(window.Id, out var workspace) ? workspace : activeWorkspace.Peek());
         config.Events.Open += OnOpen;
         config.Events.Focus += OnFocus;
+        config.Events.FirstCommit += OnFirstCommit;
         config.Events.Close += OnClose;
 
         var workspaces = config.Workspace;
@@ -95,7 +96,6 @@ public sealed class DesktopConfig : IWindowConfig
     private void OnOpen(WaylandWindow window)
     {
         _ = window.State(windowWorkspace);
-        restoredWorkspaces.Remove(window.Id);
         windows.Add(window);
     }
 
@@ -105,8 +105,15 @@ public sealed class DesktopConfig : IWindowConfig
         else if (focusedWindow?.Id == window.Id) focusedWindow = null;
     }
 
+    private void OnFirstCommit(WaylandWindow window)
+    {
+        if (restoredWorkspaces.Remove(window.Id) || focusedWindow is not null) return;
+        if (window.State(windowWorkspace).Peek() == activeWorkspace.Peek()) window.Focus();
+    }
+
     private void OnClose(WaylandWindow window)
     {
+        restoredWorkspaces.Remove(window.Id);
         windows.RemoveAll(item => item.Id == window.Id);
         if (focusedWindow?.Id == window.Id) focusedWindow = null;
     }
