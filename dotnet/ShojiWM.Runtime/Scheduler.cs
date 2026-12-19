@@ -80,7 +80,7 @@ public sealed partial class RuntimeSession
             var dirty = enabled && registrations.Updates.Tick(request.Tick);
             if (enabled && !request.Tick.FrameOnly)
                 foreach (var server in registrations.Servers) dirty |= server.Drain();
-            return new(dirty, null, [.. actions]) { Updates = changes.Complete() };
+            return new(dirty, null, request.Tick.FrameOnly ? [.. actions] : registrations.Updates.DrainActions(actions)) { Updates = changes.Complete() };
         } finally { actions.Clear(); }
     }
 }

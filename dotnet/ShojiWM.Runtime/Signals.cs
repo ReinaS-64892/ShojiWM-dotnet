@@ -84,6 +84,8 @@ internal sealed partial class RuntimeUpdates : ISignals, IWindowStateStore
                 Active = Active.RemoveRange(tracks.Select(k => Tracks[k].Id)),
                 Tracks = Tracks.RemoveRange(tracks),
                 Local = Local.RemoveRange(keys),
+                PendingActions = removed.IsLayer ? PendingActions
+                    : PendingActions.RemoveAll(action => action.WindowId == removed.Id),
             };
         }
 

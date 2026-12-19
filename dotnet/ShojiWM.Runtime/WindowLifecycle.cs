@@ -118,7 +118,7 @@ public sealed partial class RuntimeSession
             else return new(false, null, []);
             var listener = select(registrations.Updates.Events);
             listener?.Invoke(window, data);
-            return new(listener is not null, null, [.. actions]) { Updates = changes.Complete() };
+            return new(listener is not null, null, listener is null ? [.. actions] : registrations.Updates.DrainActions(actions)) { Updates = changes.Complete() };
         } finally { actions.Clear(); }
     }
 
@@ -137,7 +137,7 @@ public sealed partial class RuntimeSession
                 if (entry.DurationMs == 0)
                     actions.Add(new() { WindowId = request.WindowId, Action = WaylandWindowAction.FinalizeClose });
             }
-            return new(true, null, [.. actions]) { CloseDurationMs = entry.DurationMs, Updates = changes.Complete() };
+            return new(true, null, registrations.Updates.DrainActions(actions)) { CloseDurationMs = entry.DurationMs, Updates = changes.Complete() };
         } finally { actions.Clear(); }
     }
 
@@ -153,6 +153,8 @@ public sealed partial class RuntimeSession
                 registrations.Updates.Events.Close?.Invoke(Window(entry.Snapshot));
                 current.OnWindowClosed(request.WindowId);
             } finally { registrations.Updates.UnmountComponents(request.WindowId); }
+            // Closed has no action payload. Only the closing window's commands expire.
+            if (actions.Count != 0) registrations.Updates.DrainActions(actions, request.WindowId);
             registrations.Updates.ForgetWindow(request.WindowId);
             return new(true, null, []) { Updates = changes.Complete() };
         } catch {

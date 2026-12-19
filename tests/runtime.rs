@@ -1968,6 +1968,8 @@ fn exercise_preconfigured_component(
     traces: &Path,
 ) {
     let mut window = original.clone();
+    window.id = "recipient".into();
+    evaluate(runtime, &window);
     window.id = "preconfigure".into();
     for (title, preview, expected) in [
         ("opening", true, "changes=0"),
@@ -1988,21 +1990,23 @@ fn exercise_preconfigured_component(
                 matches!(result.actions.as_slice(), [action] if action.window_id == window.id
                 && action.action == WaylandWindowAction::Focus)
             );
-        } else {
+        } else if preview {
             assert!(result.actions.is_empty());
+        } else {
+            assert!(matches!(result.actions.as_slice(), [action]
+                if action.window_id == "recipient" && action.action == WaylandWindowAction::Maximize));
         }
     }
-    runtime
-        .request(
-            0.,
-            RuntimeRequest::Decoration(DecorationRequest::Closed {
-                window_id: &window.id,
-            }),
-        )
-        .unwrap();
-    assert!(
-        matches!(host.pop(), Some(HostMessage::Env(env)) if env.operations[0].value.as_deref() == Some("preconfigure"))
-    );
+    for window_id in ["preconfigure", "recipient"] {
+        runtime
+            .request(
+                0.,
+                RuntimeRequest::Decoration(DecorationRequest::Closed { window_id }),
+            )
+            .unwrap();
+        assert!(matches!(host.pop(), Some(HostMessage::Env(env))
+            if env.operations[0].value.as_deref() == Some(window_id)));
+    }
     assert_eq!(
         fs::read_to_string(traces)
             .unwrap()

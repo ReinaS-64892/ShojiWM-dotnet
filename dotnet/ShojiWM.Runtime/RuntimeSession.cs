@@ -58,8 +58,11 @@ public sealed partial class RuntimeSession : IDisposable
     {
         using var changes = registrations.Updates.Begin();
         actions.Clear();
-        try { return Render(ValidateSnapshot(request.Snapshot, request.WindowId), request.Context, false) with { Updates = changes.Complete() }; }
-        finally { actions.Clear(); }
+        try {
+            return Render(ValidateSnapshot(request.Snapshot, request.WindowId), request.Context, false) with {
+                Actions = registrations.Updates.DrainActions(actions), Updates = changes.Complete(),
+            };
+        } finally { actions.Clear(); }
     }
     public EvaluationResult EvaluatePreview(EvaluatePreviewRequest request)
     {
@@ -82,7 +85,7 @@ public sealed partial class RuntimeSession : IDisposable
             var tree = Render(snapshot, request.Context, true, preconfiguredWindow: preconfiguredWindow);
             if (trace) RuntimeUpdates.WriteSuppressionDebug("runtime-preconfigure-result",
                 new { windowId = snapshot.Id, managedWindow = tree.ManagedWindow });
-            return tree with { Actions = tree.Actions.Where(a => a.WindowId == snapshot.Id).ToArray(), Updates = changes.Complete() };
+            return tree with { Actions = registrations.Updates.DrainActions(actions, snapshot.Id), Updates = changes.Complete() };
         } finally { actions.Clear(); }
     }
     public EvaluationResult EvaluateCandidatePreview(EvaluateCandidatePreviewRequest request)
@@ -112,7 +115,7 @@ public sealed partial class RuntimeSession : IDisposable
                 else if (TreeChanges(prior, result.Node) is { } changeset)
                     result = result with { BaseTreeId = request.TreeId, Replacements = changeset };
             }
-            return result with { Updates = changes.Complete() };
+            return result with { Actions = registrations.Updates.DrainActions(actions), Updates = changes.Complete() };
         } finally { actions.Clear(); }
     }
     // A replacement owns all descendants. Different sibling identities
@@ -155,7 +158,7 @@ public sealed partial class RuntimeSession : IDisposable
                     var placementOnly = registrations.Updates.PlacementOnly(request.WindowId);
                     var result = Render(entry.Snapshot, request.Context, false, reuse: true);
                     var reuseTree = placementOnly && result.ManagedWindow is not null && entry.TreeId == result.TreeId;
-                    return new(true, reuseTree ? null : result.Node, result.Actions) {
+                    return new(true, reuseTree ? null : result.Node, registrations.Updates.DrainActions(actions, request.WindowId)) {
                         ManagedWindow = result.ManagedWindow, WindowEffects = result.WindowEffects, Updates = changes.Complete(),
                     };
                 }
@@ -200,7 +203,7 @@ public sealed partial class RuntimeSession : IDisposable
                 if (asynchronous) HookContext.Invoke(asyncHandler!, snapshot);
                 else sync!(snapshot);
             }
-            return new(invoked, null, [.. actions]) { Updates = changes.Complete() };
+            return new(invoked, null, invoked ? registrations.Updates.DrainActions(actions) : [.. actions]) { Updates = changes.Complete() };
         } finally { actions.Clear(); }
     }
 
@@ -211,7 +214,7 @@ public sealed partial class RuntimeSession : IDisposable
         actions.Clear();
         try {
             var invoked = enabled && registrations.Workspaces.Activate(request.Event);
-            return new(invoked, null, [.. actions]) { Updates = changes.Complete() };
+            return new(invoked, null, invoked ? registrations.Updates.DrainActions(actions) : [.. actions]) { Updates = changes.Complete() };
         } finally { actions.Clear(); }
     }
 
@@ -222,7 +225,7 @@ public sealed partial class RuntimeSession : IDisposable
         actions.Clear();
         try {
             var invoked = enabled && registrations.Updates.InvokeKey(request.BindingId);
-            return new(invoked, [.. actions]) { Updates = changes.Complete() };
+            return new(invoked, invoked ? registrations.Updates.DrainActions(actions) : [.. actions]) { Updates = changes.Complete() };
         } finally { actions.Clear(); }
     }
 
@@ -381,7 +384,7 @@ public sealed partial class RuntimeSession : IDisposable
                 Placement = composition as ManagedWindow, Uniforms = uniforms,
             };
         }
-        return new(tree, [.. actions]) {
+        return new(tree, []) {
             TreeId = treeId,
             WindowEffects = effects,
             ManagedWindow = managed,

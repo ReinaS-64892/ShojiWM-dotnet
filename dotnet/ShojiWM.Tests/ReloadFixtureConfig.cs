@@ -446,11 +446,16 @@ public sealed class ReloadFixtureConfig : IWindowConfig, IAsyncDisposable
     public CompositionNode RenderWindow(WaylandWindow window, RenderContext context)
     {
         Trace("render");
+        if (window.Id == "recipient") {
+            lastWindow = window;
+            return new ClientWindow();
+        }
         if (window.Id == "preconfigure") return new WindowBorder { Children = [
             new Component(hooks => {
                 var changes = hooks.UseState(0);
                 hooks.UseEffect(() => {
                     window.Focus();
+                    lastWindow!.Maximize();
                     var subscription = window.Signals.Title.Subscribe(() => changes.Value++);
                     return () => {
                         subscription.Dispose();

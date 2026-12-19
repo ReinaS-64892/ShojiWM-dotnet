@@ -718,6 +718,91 @@ Test("callback IDs stable across render and isolated from preview/window close",
     Check(session.InvokeHandler(Invoke(id)).Invoked == false);
 });
 
+Test("initial previews defer actions for other windows until delivery or close", () =>
+{
+    var other = Parse<WaylandWindowSnapshot>(fixture.Replace("\"id\": \"1\"", "\"id\": \"2\""));
+    var preview = Preview();
+    var otherRender = Evaluate(other);
+    const string rejected = "encoding rejected";
+
+    IReadOnlyList<RuntimeWindowAction> Tick(RuntimeSession session) =>
+        session.SchedulerTick(new(new() { NowMs = context.NowMs, Due = [] })).Actions;
+
+    void CheckPreviewAction(IReadOnlyList<RuntimeWindowAction> actions) =>
+        Check(actions is [{ Action: WaylandWindowAction.Focus }] && actions[0].WindowId == snapshot.Id);
+
+    void CheckDeferredAction(IReadOnlyList<RuntimeWindowAction> actions) =>
+        Check(actions is [{ Action: WaylandWindowAction.Close }] && actions[0].WindowId == other.Id);
+
+    void WithKnownWindow(Action<RuntimeSession> test)
+    {
+        using var session = new RuntimeSession(new PreviewActionConfig(snapshot.Id, other.Id));
+        session.LifecycleEnable(new("initial"));
+        Check(session.Evaluate(otherRender).Actions.Count == 0);
+        test(session);
+    }
+
+    void WithPendingAction(Action<RuntimeSession> test) => WithKnownWindow(session => {
+        CheckPreviewAction(session.EvaluatePreview(preview).Actions);
+        test(session);
+    });
+
+    Func<RuntimeSession, IReadOnlyList<RuntimeWindowAction>>[] deliveries = [
+        session => session.Evaluate(Evaluate()).Actions,
+        session => session.EvaluatePreview(Preview(other)).Actions,
+        Tick,
+    ];
+    foreach (var deliver in deliveries)
+        WithPendingAction(session => {
+            Check(session.EvaluatePreview(preview).Actions.Count == 0);
+            Check(session.EvaluateCandidatePreview(new(other, other.Id, context)).Actions.Count == 0);
+            Check(session.SchedulerTick(new(new() { NowMs = context.NowMs, Due = [], FrameOnly = true })).Actions.Count == 0);
+            Check(session.InvokeKeyBinding(new("missing")).Actions.Count == 0);
+            CheckDeferredAction(deliver(session));
+            Check(deliver(session).Count == 0 && Tick(session).Count == 0);
+        });
+
+    WithKnownWindow(session => {
+        Check(Failure(() => session.Publish<EvaluatePreviewRequest, int>(snapshot.Id, preview, (s, r) => {
+            CheckPreviewAction(s.EvaluatePreview(r).Actions);
+            throw new InvalidOperationException(rejected);
+        })) == rejected);
+        Check(Tick(session).Count == 0);
+        CheckPreviewAction(session.EvaluatePreview(preview).Actions);
+        Check(Failure(() => session.Publish<EvaluateRequest, int>(other.Id, otherRender, (s, r) => {
+            CheckDeferredAction(s.Evaluate(r).Actions);
+            throw new InvalidOperationException(rejected);
+        })) == rejected);
+        CheckDeferredAction(session.Evaluate(otherRender).Actions);
+        Check(Tick(session).Count == 0);
+    });
+
+    WithPendingAction(session => {
+        var first = session.Evaluate(Evaluate());
+        CheckDeferredAction(first.Actions);
+        var handler = first.Node.Props.OnClick!.Handler!.Id;
+        CheckPreviewAction(session.InvokeHandler(Invoke(handler)).Actions);
+        Check(session.InvokeKeyBinding(new("restore")).Actions is [
+            { WindowId: "2", Action: WaylandWindowAction.Close },
+            { WindowId: "2", Action: WaylandWindowAction.Maximize },
+        ]);
+        Check(Tick(session).Count == 0);
+    });
+
+    WithPendingAction(session => {
+        session.WindowClosed(new(snapshot.Id));
+        Check(Tick(session) is [
+            { WindowId: "2", Action: WaylandWindowAction.Close },
+            { WindowId: "2", Action: WaylandWindowAction.Focus },
+        ]);
+    });
+
+    WithPendingAction(session => {
+        Check(session.WindowClosed(new(other.Id)) is { Invoked: true, Actions.Count: 0 });
+        Check(Tick(session).Count == 0 && session.Evaluate(otherRender).Actions.Count == 0);
+    });
+});
+
 Test("preview delegates do not replace live delegates; removed handlers are released", () =>
 {
     var config = new HandlerConfig();
@@ -3530,6 +3615,32 @@ sealed class ReactiveConfig : IWindowConfig
             }, Prefix) : null,
         };
     }
+}
+
+sealed class PreviewActionConfig(string previewId, string otherId) : IWindowConfig
+{
+    private WaylandWindow? other;
+
+    private void Send(WaylandWindow window)
+    {
+        window.Focus();
+        other!.Close();
+    }
+
+    public void Configure(IConfigBuilder config)
+    {
+        config.Events.Open += window => {
+            if (window.Id == otherId) other = window;
+            if (window.Id == previewId) Send(window);
+        };
+        config.Events.Close += window => {
+            if (window.Id == previewId) other!.Focus();
+        };
+        config.Key.Bind("restore", "Super+r", () => other!.Maximize());
+    }
+
+    public CompositionNode RenderWindow(WaylandWindow window, RenderContext context) =>
+        new Button { OnClick = () => Send(window), Children = [new ClientWindow()] };
 }
 
 sealed class HandlerConfig : IWindowConfig
