@@ -561,6 +561,88 @@ Test("active animation frames keep start order across restarts and rollback", ()
     }
 });
 
+Test("animation frames use the latest timeline for each scheduled entry", () =>
+{
+    var updates = new RuntimeUpdates();
+    using var call = updates.Begin();
+    var animation = updates.Animation(new("window"));
+    var first = new AnimationVariable("first");
+    var restarted = new AnimationVariable("restarted");
+    var stopped = new AnimationVariable("stopped");
+    var added = new AnimationVariable("added");
+    var frames = new List<(string Name, double Progress)>();
+    animation.Start(first, new() { Duration = 100, Easing = progress => {
+        frames.Add(("first", progress));
+        if (progress == .25) {
+            Start(restarted, "new timeline");
+            animation.Stop(stopped);
+            Start(added, "added");
+        }
+        return progress;
+    } });
+    Start(restarted, "old timeline");
+    Start(stopped, "stopped");
+
+    updates.Tick(new() { NowMs = 25, Due = [] });
+    Check(frames.SequenceEqual([("first", .25), ("new timeline", 0d)]));
+    Check(!animation.Running(stopped) && animation.Running(added));
+    frames.Clear();
+    updates.Tick(new() { NowMs = 50, Due = [] });
+    Check(frames.SequenceEqual([("first", .5), ("new timeline", .25), ("added", .25)]));
+    call.Complete();
+
+    void Start(AnimationVariable variable, string name) =>
+        animation.Start(variable, new() { Duration = 100, Easing = progress => {
+            frames.Add((name, progress));
+            return progress;
+        } });
+});
+
+Test("animation progress notifications see the running state before timeline changes", () =>
+{
+    var updates = new RuntimeUpdates();
+    using var call = updates.Begin();
+    var animation = updates.Animation(new("window"));
+    var variable = new AnimationVariable("progress");
+    var progress = animation.Signal(variable);
+    Check(progress.Peek() == 0);
+    var notifications = new List<(double Value, bool Running)>();
+    progress.Subscribe(() => notifications.Add((progress.Peek(), animation.Running(variable))));
+
+    animation.Start(variable, new() { From = 10, To = 20, Duration = 50 });
+    Check(notifications.SequenceEqual([(10d, false), (10d, false)]));
+    Check(animation.Running(variable));
+    notifications.Clear();
+
+    updates.Tick(new() { NowMs = 50, Due = [] });
+    Check(notifications.SequenceEqual([(20d, true), (20d, true)]));
+    Check(!animation.Running(variable) && progress.Peek() == 20);
+    call.Complete();
+});
+
+Test("completion retires a synchronous restart and start cannot resurrect a closed target", () =>
+{
+    var updates = new RuntimeUpdates();
+    using var call = updates.Begin();
+    var controller = updates.Animation(new("window"));
+    var variable = new AnimationVariable();
+    var progress = controller.Signal(variable);
+    controller.Start(variable, new() { Duration = 10 });
+    Check(progress.Peek() == 0);
+    var restarted = false;
+    using (progress.Subscribe(() => {
+        controller.Start(variable, new() { Duration = 50, To = 2 });
+        restarted = true;
+    })) updates.Tick(new() { NowMs = 10, Due = [] });
+    Check(restarted && !controller.Running(variable) && progress.Peek() == 1);
+
+    progress.Subscribe(() => updates.ForgetWindow("window"));
+    controller.Start(variable, new() { Duration = 10, From = 2 });
+    call.Complete();
+    var graph = updates.Committed.Signals;
+    Check(graph.Tracks.IsEmpty && graph.Active.IsEmpty && graph.ActiveOrder.IsEmpty && graph.Subscriptions.IsEmpty);
+});
+
 Test("setting animation progress treats a change in zero sign as dirty", () =>
 {
     var updates = new RuntimeUpdates();

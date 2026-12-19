@@ -94,15 +94,17 @@ internal sealed partial class RuntimeUpdates
                 throw new ArgumentOutOfRangeException(nameof(options));
             var track = Ensure(variable);
             var from = options.From ?? track.Source.Peek();
+            track.Source.Value = from;
+            var graph = owner.Graph;
+            // A listener can close the target while observing the starting value.
+            if (!ReferenceEquals(graph.Tracks.GetValueOrDefault((target, variable)), track)) return;
             var now = NativeEntryPoint.FrameTime ?? owner.nowMs;
             var timeline = new Timeline(target, track, now, Math.Max(1, Math.Floor(options.Duration)), from, options);
-            var graph = owner.Graph;
             owner.Graph = graph with {
                 Active = graph.Active.SetItem(track.Id, timeline),
                 ActiveOrder = graph.Active.ContainsKey(track.Id) ? graph.ActiveOrder : graph.ActiveOrder.Add(track.Id),
                 LastFrame = graph.Active.IsEmpty ? now : graph.LastFrame,
             };
-            track.Source.Value = from;
             Invalidate();
         }
 
@@ -140,11 +142,9 @@ internal sealed partial class RuntimeUpdates
     {
         if (Graph.Active.IsEmpty || Graph.LastFrame >= now) return;
         Graph = Graph with { LastFrame = now };
-        // A signal effect may stop or retarget another track during this pass.
-        var active = Graph.Active;
+        // Take the order for this frame, then read each timeline when its turn comes.
         foreach (var id in Graph.ActiveOrder) {
-            var timeline = active[id];
-            if (!ReferenceEquals(Graph.Active.GetValueOrDefault(id), timeline)) continue;
+            if (!Graph.Active.TryGetValue(id, out var timeline)) continue;
             var options = timeline.Options;
             var raw = Math.Max(0, now - timeline.StartMs) / timeline.Duration;
             var cycle = raw % 2;
@@ -157,11 +157,11 @@ internal sealed partial class RuntimeUpdates
             if (!ReferenceEquals(Graph.Active.GetValueOrDefault(id), timeline)) continue;
             if (!double.IsFinite(eased)) eased = progress;
             var next = timeline.From + (options.To - timeline.From) * eased;
-            if (options.Repeat is null && (raw >= 1 || Math.Abs(next - options.To) <= 1e-4)) {
-                next = options.To;
-                Graph = Graph.WithoutTimeline(id);
-            }
-            timeline.Track.Source.Value = next;
+            var finished = options.Repeat is null && (raw >= 1 || Math.Abs(next - options.To) <= 1e-4);
+            timeline.Track.Source.Value = finished ? options.To : next;
+            // The final write notifies while running. Completion then retires
+            // this entry even if a listener restarted it during the write.
+            if (finished) Graph = Graph.WithoutTimeline(id);
         }
     }
 }
