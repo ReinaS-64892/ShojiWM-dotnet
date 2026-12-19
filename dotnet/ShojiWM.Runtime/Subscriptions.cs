@@ -117,7 +117,10 @@ internal sealed partial class RuntimeUpdates
         var old = previous?.Inputs ?? ImmutableHashSet<object>.Empty;
         foreach (var source in old.Except(inputs)) Listen(source, invalidate, false);
         foreach (var source in inputs.Except(old)) Listen(source, invalidate, true);
-        Graph = Graph with { Observations = Graph.Observations.SetItem(signal, new(result.Value, inputs, invalidate)) };
+        // Attaching to a cached computation must preserve an invalidation that
+        // happened before subscription. Further writes coalesce until a read.
+        var dirty = !notify && !result.TryReuse(this, subscribe: false);
+        Graph = Graph with { Observations = Graph.Observations.SetItem(signal, new(result.Value, inputs, invalidate, dirty)) };
         if (notify && (previous is null || !SignalValuesEqual((T)previous.Value!, result.Value)))
             Notify(signal);
     }

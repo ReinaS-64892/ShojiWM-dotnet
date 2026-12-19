@@ -2740,6 +2740,33 @@ Test("computed subscriptions are lazy, coalesce invalidations and follow conditi
     Check(graph.Subscriptions.IsEmpty && graph.Observations.IsEmpty && graph.Listeners.IsEmpty);
 });
 
+Test("subscribing to an already dirty computed coalesces writes until the next read", () =>
+{
+    var updates = new RuntimeUpdates();
+    using var call = updates.Begin();
+    var source = updates.Create(0);
+    var runs = 0;
+    var calls = 0;
+    var derived = updates.Computed(() => { runs++; return source.Value % 2; });
+    Check(derived.Peek() == 0);
+    source.Value = 1;
+    var subscription = derived.Subscribe(() => calls++);
+    source.Value = 3;
+    Check(calls == 0 && runs == 1);
+    Check(derived.Peek() == 1 && calls == 1 && runs == 2);
+    source.Value = 4;
+    Check(calls == 2);
+    subscription.Dispose();
+    source.Value = 5;
+    subscription = derived.Subscribe(() => calls++);
+    source.Value = 7;
+    Check(calls == 2 && derived.Value == 1 && calls == 2 && runs == 3);
+    source.Value = 8;
+    Check(calls == 3);
+    subscription.Dispose();
+    call.Complete();
+});
+
 Test("computed listeners may read immediately and retry an aborted first read", () =>
 {
     var updates = new RuntimeUpdates();
