@@ -2563,6 +2563,32 @@ Test("component effect rollback releases new subscriptions and restores previous
     Check(!session.WindowClosed(new(snapshot.Id)).Invoked);
 });
 
+Test("keyed components clean up in mount order after reordering and remounting", () =>
+{
+    var config = new ComponentConfig();
+    using var session = new RuntimeSession(config);
+    session.LifecycleEnable(new("initial"));
+    session.Evaluate(Evaluate());
+    config.Keys = "cba";
+    session.EvaluateCached(Cached());
+    Check(config.Unmounted.Count == 0);
+    config.Keys = "ca";
+    session.EvaluateCached(Cached());
+    Check(config.Unmounted.SequenceEqual(['b']));
+    config.Keys = "bca";
+    session.EvaluateCached(Cached());
+    session.WindowClosed(new(snapshot.Id));
+    Check(config.Unmounted.SequenceEqual(['b', 'a', 'c', 'b']));
+    config.Unmounted.Clear();
+    config.Keys = "ab";
+    session.Evaluate(Evaluate());
+    config.Keys = "cba";
+    session.EvaluateCached(Cached());
+    config.Keys = "";
+    session.EvaluateCached(Cached());
+    Check(config.Unmounted.SequenceEqual(['a', 'b', 'c']));
+});
+
 Test("component state follows keys and windows across cache, preview, rollback and removal", () =>
 {
     var config = new ComponentConfig();
@@ -3878,6 +3904,7 @@ sealed class ComponentDependencyConfig : IWindowConfig
 sealed class ComponentConfig : IWindowConfig
 {
     public string Keys = "ab";
+    public List<char> Unmounted { get; } = [];
     public int Initialized, Memos;
     public ISignal<int> State = null!;
     public IReadOnlySignal<int> Derived = null!;
@@ -3886,6 +3913,7 @@ sealed class ComponentConfig : IWindowConfig
     public CompositionNode RenderWindow(WaylandWindow window, RenderContext context) => new Box {
         Children = Keys.Select(key => new Component(hooks => {
             var state = hooks.UseState(() => { Initialized++; return 0; });
+            hooks.UseEffect(() => () => Unmounted.Add(key));
             var twice = hooks.UseComputed(() => state.Value * 2);
             var handle = hooks.UseRef(0);
             if (key == 'a') (State, Derived, Handle) = (state, twice, handle);

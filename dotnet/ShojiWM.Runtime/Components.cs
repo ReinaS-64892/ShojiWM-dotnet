@@ -4,8 +4,11 @@ namespace ShojiWM.Runtime;
 
 internal sealed partial class RuntimeUpdates
 {
-    internal sealed class Instance
+    private long nextMountOrder;
+
+    internal sealed class Instance(long mountOrder)
     {
+        internal readonly long MountOrder = mountOrder;
         internal readonly List<object> Slots = [];
         internal readonly List<object> Sources = [];
     }
@@ -40,7 +43,7 @@ internal sealed partial class RuntimeUpdates
         internal CompositionNode Expand(string path, Component component)
         {
             var previous = preview ? null : owner.Graph.Components.GetValueOrDefault(id)?.GetValueOrDefault(path);
-            var next = new Instance();
+            var next = new Instance(previous?.MountOrder ?? ++owner.nextMountOrder);
             if (!Next.TryAdd(path, next)) throw new InvalidOperationException($"duplicate component path: {path}");
             var hooks = new Hooks(owner, previous, next, this);
             try {
@@ -98,7 +101,9 @@ internal sealed partial class RuntimeUpdates
     }
 
     private static IEnumerable<EffectSlot> Slots(IEnumerable<Instance> instances) =>
-        instances.SelectMany(instance => instance.Slots.OfType<EffectSlot>());
+        // The upstream instance map keeps insertion order across keyed moves.
+        instances.OrderBy(instance => instance.MountOrder)
+            .SelectMany(instance => instance.Slots.OfType<EffectSlot>());
 
     // Close and disable are final. A faulty cleanup must not skip later callbacks.
     internal void UnmountComponents(string? id = null)
