@@ -14,7 +14,7 @@ public sealed class LayerSignals
     public IReadOnlySignal<int> PositionY { get; }
     public IReadOnlySignal<int> PositionWidth { get; }
     public IReadOnlySignal<int> PositionHeight { get; }
-    public LivePosition<int> LivePosition { get; }
+    public LivePosition<int> Position { get; }
     public IReadOnlySignal<LayerAnchorSnapshot> Anchor { get; }
     public IReadOnlySignal<LayerExclusiveZone> ExclusiveZone { get; }
     public IReadOnlySignal<LayerEdgeSnapshot?> ExclusiveEdge { get; }
@@ -35,7 +35,7 @@ public sealed class LayerSignals
         PositionY = Bind(snapshot.Position.Y);
         PositionWidth = Bind(snapshot.Position.Width);
         PositionHeight = Bind(snapshot.Position.Height);
-        LivePosition = new(PositionX, PositionY, PositionWidth, PositionHeight);
+        Position = new(PositionX, PositionY, PositionWidth, PositionHeight);
         Anchor = Bind(snapshot.Anchor);
         ExclusiveZone = Bind(snapshot.ExclusiveZone);
         ExclusiveEdge = Bind(snapshot.ExclusiveEdge);

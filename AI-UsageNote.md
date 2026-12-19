@@ -774,12 +774,12 @@ public CompositionNode RenderWindow(WaylandWindow window, RenderContext context)
 
 `window.Signals` はアプリ ID、位置・矩形、フォーカス、最大化、全画面、親 ID、
 サイズ制約、装飾、アイコン、ホバー・押下状態なども公開します。
-`Position` と `Rect` はそれぞれ矩形単位で追跡します。位置やサイズの一部だけを使う場合は
+`Rect` は矩形単位で追跡します。位置やサイズの一部だけを使う場合は
 `PositionX`、`PositionY`、`PositionWidth`、`PositionHeight` を個別に購読できます。
 アイコンのバイト列や操作対象の一覧が同じ内容なら、別インスタンスでも変更通知を抑えます。
 
-`window.Position` は `window.Signals.Position.Value` と同じ最新の位置です。
-一度取得した位置を保持する場合は `var position = window.LivePosition;` を使います。
+`var position = window.Position;` で位置への参照を保持できます。
+固定値が必要な場合は `window.Snapshot.Position` を使います。
 `position.X`、`Y`、`Width`、`Height` は読むたびに最新値を返します。
 例えば描画中に `position.Width` だけを読むと、座標だけが変わっても再描画の対象になりません。
 `window.Rect` は直近の初期サイズ評価または本描画で決めた `ManagedWindow.Rect` を返し、配置の指定がなければ
@@ -1386,7 +1386,7 @@ reload で再評価されるときに最新の値を読みます。レイヤー�
 
 `config.Layer.Signals(layer)` でレイヤーごとの読み取り専用シグナルを取得できます。
 `PositionX`、`PositionY`、`PositionWidth`、`PositionHeight` は個別に購読できます。
-レイヤーでも `config.Layer.Signals(layer).LivePosition` を保持して、座標とサイズを個別に追跡できます。
+レイヤーでも `config.Layer.Signals(layer).Position` を保持して、座標とサイズを個別に追跡できます。
 次の例は `UpdateLayer` が発生しない位置だけの変更も検出します。
 
 ```csharp

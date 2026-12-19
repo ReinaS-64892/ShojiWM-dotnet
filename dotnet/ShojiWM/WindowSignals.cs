@@ -9,12 +9,11 @@ public sealed class WindowSignals
     public IReadOnlySignal<string> Id { get; }
     public IReadOnlySignal<string> Title { get; }
     public IReadOnlySignal<string?> AppId { get; }
-    public IReadOnlySignal<WindowPositionSnapshot> Position { get; }
     public IReadOnlySignal<double> PositionX { get; }
     public IReadOnlySignal<double> PositionY { get; }
     public IReadOnlySignal<double> PositionWidth { get; }
     public IReadOnlySignal<double> PositionHeight { get; }
-    public LivePosition<double> LivePosition { get; }
+    public LivePosition<double> Position { get; }
     public IReadOnlySignal<WindowPositionSnapshot> Rect { get; }
     public IReadOnlySignal<bool> IsFocused { get; }
     public IReadOnlySignal<bool> IsFloating { get; }
@@ -80,12 +79,11 @@ public sealed class WindowSignals
         Id = Bind(snapshot.Id);
         Title = Bind(snapshot.Title);
         AppId = Bind(snapshot.AppId);
-        Position = Bind(snapshot.Position);
         PositionX = Bind(snapshot.Position.X);
         PositionY = Bind(snapshot.Position.Y);
         PositionWidth = Bind(snapshot.Position.Width);
         PositionHeight = Bind(snapshot.Position.Height);
-        LivePosition = new(PositionX, PositionY, PositionWidth, PositionHeight);
+        Position = new(PositionX, PositionY, PositionWidth, PositionHeight);
         Rect = Bind(snapshot.Rect);
         IsFocused = Bind(snapshot.IsFocused);
         IsFloating = Bind(snapshot.IsFloating);
@@ -105,7 +103,6 @@ public sealed class WindowSignals
     {
         Set(Title, snapshot.Title);
         Set(AppId, snapshot.AppId);
-        Set(Position, snapshot.Position);
         Set(PositionX, snapshot.Position.X);
         Set(PositionY, snapshot.Position.Y);
         Set(PositionWidth, snapshot.Position.Width);

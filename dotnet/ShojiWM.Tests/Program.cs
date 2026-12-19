@@ -154,14 +154,14 @@ Test("live layer fields track only changed sources, roll back and detach across 
             effects++;
         });
         updates.BeginRender();
-        _ = live.LivePosition.X;
+        _ = live.Position.X;
         updates.EndRender("panel");
         updates.BeginRender();
-        _ = live.LivePosition.Y;
+        _ = live.Position.Y;
         updates.EndLayerRender("mirror");
         call.Complete();
     }
-    var position = live.LivePosition;
+    var position = live.Position;
     var moved = panel with { Position = panel.Position with { X = 90, Y = 91 } };
     using (updates.Begin()) {
         updates.SyncLayers([moved]);
@@ -961,7 +961,11 @@ void CheckPlacement(bool fields)
     session.LifecycleEnable(new("initial"));
     var first = session.Evaluate(Evaluate());
     var retained = config.Opened!;
-    Check(config.RenderRect == snapshot.Rect && retained.Position == snapshot.Position);
+    Check(config.RenderRect == snapshot.Rect);
+    var position = retained.Position;
+    var expected = snapshot.Position;
+    Check((position.X, position.Y, position.Width, position.Height) ==
+        (expected.X, expected.Y, expected.Width, expected.Height));
     Check(retained.Rect is { X: 10, Y: 20, Width: 300, Height: 200 });
     Check(config.EffectRect == retained.Rect && retained.Signals.Rect.Peek() == snapshot.Rect);
     Check(first.Updates?.DirtyWindowIds.Count is null or 0);
@@ -1993,7 +1997,7 @@ Test("live window position tracks individual coordinates across cached evaluatio
     using var session = new RuntimeSession(config);
     session.LifecycleEnable(new("initial"));
     var first = session.Evaluate(Evaluate());
-    var retained = config.Opened!.LivePosition;
+    var retained = config.Opened!.Position;
     Check(retained is { X: 0.5, Y: 0, Width: 800, Height: 600 });
     Check(first.Node.Props.Text == "800" && config.Renders == 1);
 
@@ -2095,7 +2099,7 @@ Test("window signal effects ignore equal icon and interaction contents and detac
         _ = live.Icon.Value;
         _ = live.SizeConstraints.Value;
         _ = live.Decoration.Value;
-        _ = live.Position.Value;
+        _ = (live.Position.X, live.Position.Width);
         runs++;
     });
     updates.ObserveSignals(Read());
@@ -3747,7 +3751,7 @@ sealed class LivePositionConfig : IWindowConfig
     public CompositionNode RenderWindow(WaylandWindow window, RenderContext context)
     {
         Renders++;
-        return new Label { Text = window.LivePosition.Width.ToString(System.Globalization.CultureInfo.InvariantCulture) };
+        return new Label { Text = window.Position.Width.ToString(System.Globalization.CultureInfo.InvariantCulture) };
     }
 }
 

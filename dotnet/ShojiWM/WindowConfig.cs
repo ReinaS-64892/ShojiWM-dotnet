@@ -77,8 +77,7 @@ public sealed class WaylandWindow(WaylandWindowSnapshot snapshot, Action<Runtime
     public bool IsTransient => Signals.IsTransient.Value;
     public string? ParentId => Signals.ParentId.Value;
     public WindowDecorationStateSnapshot Decoration => Signals.Decoration.Value;
-    public WindowPositionSnapshot Position => Signals.Position.Value;
-    public LivePosition<double> LivePosition => Signals.LivePosition;
+    public LivePosition<double> Position => Signals.Position;
     /// The most recent managed placement, falling back to the live compositor rect.
     public WindowPositionSnapshot Rect => Signals.EffectiveRect;
     public void SetCloseAnimationDuration(ulong milliseconds)
