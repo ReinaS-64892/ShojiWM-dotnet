@@ -12,9 +12,20 @@ internal sealed partial class RuntimeUpdates
             ImmutableDictionary<SignalTarget, AnimationController>.Empty;
         internal ImmutableDictionary<(SignalTarget Target, AnimationVariable Variable), Progress> Tracks { get; init; } =
             ImmutableDictionary<(SignalTarget, AnimationVariable), Progress>.Empty;
+        // Starting an identical timeline still replaces the instance examined by the current frame.
         internal ImmutableSortedDictionary<ulong, Timeline> Active { get; init; } =
-            ImmutableSortedDictionary<ulong, Timeline>.Empty;
+            ImmutableSortedDictionary<ulong, Timeline>.Empty.WithComparers(null, ReferenceEqualityComparer.Instance);
+        internal ImmutableList<ulong> ActiveOrder { get; init; } = [];
         internal double? LastFrame { get; init; }
+
+        internal SignalGraph WithoutTimeline(ulong id)
+        {
+            var active = Active.Remove(id);
+            return ReferenceEquals(active, Active) ? this : this with {
+                Active = active,
+                ActiveOrder = ActiveOrder.Remove(id),
+            };
+        }
     }
 
     internal sealed class Progress(ulong id, ISignal<double> source) : IReadOnlySignal<double>
@@ -78,9 +89,11 @@ internal sealed partial class RuntimeUpdates
             var from = options.From ?? track.Peek();
             var now = NativeEntryPoint.FrameTime ?? owner.nowMs;
             var timeline = new Timeline(target, track, now, Math.Max(1, Math.Floor(options.Duration)), from, options);
-            owner.Graph = owner.Graph with {
-                Active = owner.Graph.Active.SetItem(track.Id, timeline),
-                LastFrame = owner.Graph.Active.IsEmpty ? now : owner.Graph.LastFrame,
+            var graph = owner.Graph;
+            owner.Graph = graph with {
+                Active = graph.Active.SetItem(track.Id, timeline),
+                ActiveOrder = graph.Active.ContainsKey(track.Id) ? graph.ActiveOrder : graph.ActiveOrder.Add(track.Id),
+                LastFrame = graph.Active.IsEmpty ? now : graph.LastFrame,
             };
             track.Source.Value = from;
             Invalidate();
@@ -89,7 +102,7 @@ internal sealed partial class RuntimeUpdates
         public void Stop(AnimationVariable variable)
         {
             if (Find(variable) is not { } track || !owner.Graph.Active.ContainsKey(track.Id)) return;
-            owner.Graph = owner.Graph with { Active = owner.Graph.Active.Remove(track.Id) };
+            owner.Graph = owner.Graph.WithoutTimeline(track.Id);
             Invalidate();
         }
 
@@ -97,8 +110,8 @@ internal sealed partial class RuntimeUpdates
         {
             if (!double.IsFinite(value)) throw new ArgumentOutOfRangeException(nameof(value));
             var track = Ensure(variable);
-            owner.Graph = owner.Graph with { Active = owner.Graph.Active.Remove(track.Id) };
-            if (track.Peek() == value) return;
+            owner.Graph = owner.Graph.WithoutTimeline(track.Id);
+            if (SignalValuesEqual(track.Peek(), value)) return;
             track.Source.Value = value;
             Invalidate();
         }
@@ -121,7 +134,9 @@ internal sealed partial class RuntimeUpdates
         if (Graph.Active.IsEmpty || Graph.LastFrame >= now) return;
         Graph = Graph with { LastFrame = now };
         // A signal effect may stop or retarget another track during this pass.
-        foreach (var (id, timeline) in Graph.Active) {
+        var active = Graph.Active;
+        foreach (var id in Graph.ActiveOrder) {
+            var timeline = active[id];
             if (!ReferenceEquals(Graph.Active.GetValueOrDefault(id), timeline)) continue;
             var options = timeline.Options;
             var raw = Math.Max(0, now - timeline.StartMs) / timeline.Duration;
@@ -137,7 +152,7 @@ internal sealed partial class RuntimeUpdates
             var next = timeline.From + (options.To - timeline.From) * eased;
             if (options.Repeat is null && (raw >= 1 || Math.Abs(next - options.To) <= 1e-4)) {
                 next = options.To;
-                Graph = Graph with { Active = Graph.Active.Remove(id) };
+                Graph = Graph.WithoutTimeline(id);
             }
             timeline.Track.Source.Value = next;
         }

@@ -479,6 +479,93 @@ Test("animation tracks isolate owners, retarget, loop, stop and roll back", () =
     Check(updates.Committed.Signals.Subscriptions.IsEmpty);
 });
 
+Test("active animation frames keep start order across restarts and rollback", () =>
+{
+    var updates = new RuntimeUpdates();
+    var a = new AnimationVariable("a");
+    var b = new AnimationVariable("b");
+    var c = new AnimationVariable("c");
+    var frames = new List<string>();
+    IAnimationController animation;
+    using (var call = updates.Begin()) {
+        animation = updates.Animation(new("window"));
+        _ = animation.Signal(a);
+        _ = animation.Signal(b);
+        _ = animation.Signal(c);
+        Start(c, "c");
+        Start(b, "b");
+        Start(a, "a");
+        Frame(10, "c", "b", "a");
+        call.Complete();
+    }
+    using (var call = updates.Begin()) {
+        Start(b, "b restarted", duration: 20);
+        Frame(20, "c", "b restarted", "a");
+
+        animation.Stop(c);
+        Start(c, "c resumed");
+        Frame(30, "b restarted", "a", "c resumed");
+        Check(!animation.Running(b));
+
+        Start(b, "b resumed");
+        Frame(40, "a", "c resumed", "b resumed");
+        call.Complete();
+    }
+    using (updates.Begin()) {
+        animation.Stop(a);
+        Start(a, "a rolled back");
+        animation.Stop(c);
+    }
+    using (var call = updates.Begin()) {
+        Frame(50, "a", "c resumed", "b resumed");
+        call.Complete();
+    }
+
+    void Start(AnimationVariable variable, string name, double duration = 200) =>
+        animation.Start(variable, new() { Duration = duration, From = 0, To = 1, Easing = progress => {
+            frames.Add(name);
+            return progress;
+        } });
+
+    void Frame(double now, params string[] expected)
+    {
+        frames.Clear();
+        updates.Tick(new() { NowMs = now, Due = [] });
+        Check(frames.SequenceEqual(expected), string.Join(", ", frames));
+    }
+});
+
+Test("setting animation progress treats a change in zero sign as dirty", () =>
+{
+    var updates = new RuntimeUpdates();
+    var variable = new AnimationVariable("progress");
+    IAnimationController controller;
+    IReadOnlySignal<double> progress;
+    using (var call = updates.Begin()) {
+        controller = updates.Animation(new("window"));
+        progress = controller.Signal(variable);
+        updates.BeginRender();
+        _ = progress.Value;
+        updates.EndRender("window");
+        call.Complete();
+    }
+    var negativeZero = BitConverter.Int64BitsToDouble(long.MinValue);
+    Set(0, dirty: false);
+    Set(negativeZero, dirty: true);
+    Set(negativeZero, dirty: false);
+    Set(0, dirty: true);
+
+    void Set(double value, bool dirty)
+    {
+        using var call = updates.Begin();
+        controller.Set(variable, value);
+        Check(BitConverter.DoubleToInt64Bits(progress.Peek()) == BitConverter.DoubleToInt64Bits(value));
+        var result = call.Complete();
+        if (dirty) Check(result is { DirtyWindowIds: ["window"] });
+        else Check(result is null);
+    }
+});
+
 Test("initial preview animations reanchor once before the first committed render", () =>
 {
     var config = new PreconfiguredAnimationConfig();
